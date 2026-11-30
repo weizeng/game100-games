@@ -78,9 +78,13 @@
     el.textContent = text;
     el.hidden = false;
     clearTimeout(showPlayTip.t);
+    clearTimeout(showPlayTip.arm);
     var hide = function () { el.hidden = true; };
-    showPlayTip.t = setTimeout(hide, 2800);
-    document.addEventListener('pointerdown', hide, { once: true, capture: true });
+    showPlayTip.t = setTimeout(hide, 3600);
+    // Keep tip visible for at least 1.2s so the player's very first tap doesn't dismiss it unread.
+    showPlayTip.arm = setTimeout(function () {
+      if (!el.hidden) document.addEventListener('pointerdown', hide, { once: true, capture: true });
+    }, 1200);
   }
   function labelButtons(scope) {
     scope.querySelectorAll('button').forEach(function (button) {
@@ -91,6 +95,7 @@
       if (name) button.setAttribute('aria-label', name);
     });
   }
+  var defer = typeof queueMicrotask === 'function' ? queueMicrotask : function (fn) { Promise.resolve().then(fn); };
   function wireInstantPlay(panel, primary) {
     if (!primary || primary.dataset.uiInstant || !document.getElementById('lvlScr')) return;
     primary.dataset.uiInstant = '1';
@@ -103,18 +108,18 @@
       lvlBtn.addEventListener('click', function () {
         wantLevels = true;
         primary.click();
-        setTimeout(function () {
+        defer(function () {
           var skip = document.getElementById('tutSkip');
           if (isVis(document.getElementById('tutScr')) && isVis(skip)) skip.click();
           wantLevels = false;
-        }, 0);
+        });
       });
       primary.insertAdjacentElement('afterend', lvlBtn);
     }
     primary.addEventListener('click', function () {
       if (wantLevels) return;
-      // After the game's own start listener runs, skip blocking tutorial & level-select walls on Play.
-      setTimeout(function () {
+      // After the game's own start listener runs, skip blocking tutorial & level-select walls in the same microtask checkpoint (zero flicker, zero tap race).
+      defer(function () {
         var tipText = '';
         var tutScr = document.getElementById('tutScr');
         var tutSkip = document.getElementById('tutSkip');
@@ -129,22 +134,20 @@
           if (unlocked.length) {
             // Jump straight into the latest unlocked level (level 1 for new players).
             unlocked[unlocked.length - 1].click();
-            setTimeout(function () {
-              if (isVis(tutScr) && isVis(tutSkip)) {
-                var tp2 = document.getElementById('tutP');
-                if (!tipText && tp2 && tp2.textContent.trim()) tipText = tp2.textContent.trim();
-                tutSkip.click();
-              }
-              if (!tipText) {
-                var h = document.querySelector('.hint,#hint');
-                if (h && h.textContent.trim()) tipText = h.textContent.trim();
-              }
-              if (tipText) showPlayTip(tipText.slice(0, 42));
-              window.dispatchEvent(new Event('resize'));
-            }, 0);
+            if (isVis(tutScr) && isVis(tutSkip)) {
+              var tp2 = document.getElementById('tutP');
+              if (!tipText && tp2 && tp2.textContent.trim()) tipText = tp2.textContent.trim();
+              tutSkip.click();
+            }
+            if (!tipText) {
+              var h = document.querySelector('.hint,#hint');
+              if (h && h.textContent.trim()) tipText = h.textContent.trim();
+            }
+            if (tipText) showPlayTip(tipText.slice(0, 42));
+            window.dispatchEvent(new Event('resize'));
           }
         }
-      }, 0);
+      });
     });
   }
   function decorate(container) {
@@ -220,10 +223,46 @@
   }
   document.addEventListener('pointerdown', assistEvent, true);
   document.addEventListener('click', assistEvent, true);
+  var runBestBase = 0, runRecordShown = false;
+  function readCurrentBest() {
+    var bEl = document.querySelector('#best,#bestV,.topbar [id*="best" i],#hud [id*="best" i],.stats [id*="best" i]');
+    if (bEl) {
+      var n = parseInt((bEl.textContent || '').replace(/[^\d]/g, ''), 10);
+      if (n > 0) return n;
+    }
+    try {
+      var hs = +(window.GameUI.storageGet('g100_' + config.id + '_hs') || window.GameUI.storageGet(config.id + '_hs') || 0);
+      if (hs > 0) return hs;
+    } catch (_) {}
+    return 0;
+  }
+  function syncUpgradeBadge(container) {
+    if (!container || !/over|end/i.test(container.id)) return;
+    var menuBtn = container.querySelector('#menu2Btn,#menuBtn');
+    if (!menuBtn) return;
+    var canBuy = false;
+    var shopReady = document.querySelector('#shop button:not(:disabled)');
+    if (shopReady) canBuy = true;
+    else if (document.getElementById('shopBtn')) {
+      try {
+        var p = JSON.parse(window.GameUI.storageGet('g100_' + config.id + '_prog') || '{}');
+        if (p && p.coins >= 40) canBuy = true;
+      } catch (_) {}
+    }
+    menuBtn.classList.toggle('ui-up-ready', canBuy && isVis(container));
+  }
+  function releaseCanvasPointers() {
+    document.querySelectorAll('canvas').forEach(function (c) {
+      try { c.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true })); } catch (_) {}
+    });
+  }
+  window.addEventListener('blur', releaseCanvasPointers);
+  document.addEventListener('visibilitychange', function () { if (document.hidden) releaseCanvasPointers(); });
   function resetAssist(event) {
     var b = event.target.closest('button');
-    if (b && /^(startBtn|btnStart|restartBtn|againBtn|retryBtn|btnAgain|btnRestart|playAgain)$/i.test(b.id)) {
+    if (b && /^(startBtn|btnStart|restartBtn|againBtn|retryBtn|btnAgain|btnRestart|playAgain|nextBtn)$/i.test(b.id)) {
       used = { hint: 0, undo: 0 }; gesture = new WeakMap();
+      setTimeout(function () { runBestBase = readCurrentBest(); runRecordShown = false; }, 30);
     }
   }
   document.addEventListener('pointerdown', resetAssist, true);
@@ -232,11 +271,12 @@
     var selector = '.overlay,.ov,#ov,#overlay,#pauseOv,.screen';
     document.querySelectorAll(selector).forEach(function (container) {
       decorate(container);
-      // Only dynamic overlay children are observed; animated scores never trigger this work.
-      new MutationObserver(function () { decorate(container); cleanCopy(container); }).observe(container, { childList: true });
+      // Only dynamic overlay children & class toggles are observed; animated scores never trigger this work.
+      new MutationObserver(function () { decorate(container); cleanCopy(container); syncUpgradeBadge(container); }).observe(container, { childList: true, attributes: true, attributeFilter: ['class', 'hidden'] });
     });
     cleanCopy(document);
     labelButtons(document);
+    runBestBase = readCurrentBest();
     if (config.skin) watchScores();
     // 玩家首次触摸画布后柔和隐藏底部纯文字提示，释放竖屏视野（不影响任何交互按钮）
     var cv = document.querySelector('body>.wrap canvas:not(#fx)');
@@ -249,13 +289,22 @@
     }
     setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 0);
   });
-  // Score pop: only discrete jumps animate. Counters that tick every frame (distance, timers)
+  // Score pop & new-record celebration: only discrete jumps animate. Counters that tick every frame
   // change faster than the 300ms gate and therefore never trigger, so there is no per-frame cost.
   function watchScores() {
     document.querySelectorAll('#score,.topbar b,#hud b,.hud .score,.pill b,.hudbox b').forEach(function (el) {
+      var isMainScore = el.id === 'score' || el.id === 'scoreV' || el.classList.contains('score');
       var last = 0;
       new MutationObserver(function () {
         var now = performance.now(), quiet = now - last > 300; last = now;
+        if (isMainScore && !runRecordShown && runBestBase > 0) {
+          var v = parseInt((el.textContent || '').trim(), 10);
+          if (v > runBestBase) {
+            runRecordShown = true;
+            showPlayTip('🏆 新纪录！突破 ' + runBestBase + ' 分');
+            if (window.GameUI && GameUI.sfx) GameUI.sfx.play('combo', 5);
+          }
+        }
         if (!quiet) return;
         el.classList.remove('ui-pop'); void el.offsetWidth; el.classList.add('ui-pop');
       }).observe(el, { childList: true, characterData: true, subtree: true });

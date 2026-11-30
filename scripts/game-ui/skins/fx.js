@@ -124,16 +124,33 @@
       cv.width = Math.round(w * d); cv.height = Math.round(h * d);
       ctx.setTransform(d, 0, 0, d, 0, 0); return d;
     },
-    // Crisp sparkly particle bursts (glint diamonds + glowing sparks).
+    // Crisp sparkly particle bursts (shockwave ring + glint diamonds + glowing sparks).
     burst: function (list, x, y, color, n) {
-      for (var i = 0; i < (n || 12); i++) {
+      var count = n || 12;
+      if (count >= 8 && list.length < 180) {
+        list.push({ x: x, y: y, vx: 0, vy: 0, life: 1, c: color, r: 5, maxR: Math.min(44, 15 + count * 1.35), ring: 1 });
+      }
+      for (var i = 0; i < count; i++) {
         var a = Math.random() * 6.283, v = 1.2 + Math.random() * 2.8;
         list.push({ x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1.1, life: 1, c: color, r: 1.6 + Math.random() * 2.4, star: i % 3 === 0 });
       }
     },
     drawBurst: function (ctx, list) {
       for (var i = list.length - 1; i >= 0; i--) {
-        var p = list[i]; p.x += p.vx; p.y += p.vy; p.vx *= .97; p.vy += .11; p.life -= .034;
+        var p = list[i];
+        if (p.ring) {
+          p.r += (p.maxR - p.r) * .22 + .9;
+          p.life -= .055;
+          if (p.life <= 0) { list.splice(i, 1); continue; }
+          ctx.save();
+          ctx.globalAlpha = p.life * .65;
+          ctx.strokeStyle = p.c;
+          ctx.lineWidth = Math.max(1, 2.6 * p.life);
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.stroke();
+          ctx.restore();
+          continue;
+        }
+        p.x += p.vx; p.y += p.vy; p.vx *= .97; p.vy += .11; p.life -= .034;
         if (p.life <= 0) { list.splice(i, 1); continue; }
         var r = p.r * (.45 + p.life * .75);
         ctx.globalAlpha = p.life;

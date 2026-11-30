@@ -133,4 +133,14 @@ value('paperfly','飞鸟刷新更密，飞行中需要主动修正姿态','birdT
 value('puzzle15','初始打乱次数提高到 600，仍由合法滑动保证可解','k<300',300,600);
 value('rhythm','Perfect 判定窗口收窄至 45 毫秒，保持节拍赢得连击','dtMs<=70',70,45);
 add('xiangqi','电脑追加一步应手评估，吃子前要防反击与将军',['const e=evaluate(applyMove(nb,r));','const replyBoard=applyMove(nb,r);let e=evaluate(replyBoard);if(GameUI.expert){const counters=genAllLegal(replyBoard,\'b\');if(counters.length)e=Math.min(...counters.map(c=>evaluate(applyMove(replyBoard,c))));}']);
+add('bladeflash','居合完美窗口收窄 25%，影武者与重甲敌刷新加快');
+add('tapnova','音符流速加快 20%，长按与双倍星谱面密度提升');
+add('frostforge','淬火温区移动更快且甜蜜心缩窄，失误容错减 1');
+add('spellraid','敌人意图伤害提高 25%，初始法力减少 1 点');
+add('bossrush','霸主弹幕速度与护盾频率提升，初始护甲降低');
+add('drumraid','战鼓危险槽上涨更快，双押重拍与首领咆哮更密集');
+add('shadowraid','守卫警戒视野扩大 22%，巡逻转身更快');
+add('pulsearena','电磁脉冲环扩张加速，精英冲锋怪提前登场');
+add('chaincut','交叠锁扣层数增加，限时爆裂环倒计时收紧');
+add('cafempire','节庆客流耐心缩短 20%，复合特调订单占比提升');
 module.exports = c;
