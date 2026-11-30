@@ -1962,10 +1962,10 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
     </span>
   </div>
   <div class="stagebox"><canvas id="cv"></canvas></div>
-  <p class="hint" id="hint">选房间 · 出牌清怪</p>
+  <p class="hint" id="hint">点牌打出 · 看穿意图 · 连招斩敌</p>
 </div>
-<div class="overlay" id="startScr"><h1>🔮 符文地窟</h1><p>地窟抽牌打攻盾愈雷。<br>胜后选强化，连招制胜。<br>Boss：血厚需连击。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
-<div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
+<div class="overlay" id="startScr"><h1>🔮 符文地窟</h1><p>每回合抽 5 张、3 点能量。<br>先看敌人意图，出牌叠连招，再结束回合。<br>格挡只挡本回合；Boss 血厚靠连击击破。</p><p id="bestLine"></p><div class="rowbtns"><button class="btn" id="startBtn">开始游戏</button><button class="btn ghost" id="helpBtn">怎么玩</button></div></div>
+<div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="helpBtn2">怎么玩</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
 <div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="menuBtn">选关</button></div></div>
@@ -1978,15 +1978,22 @@ const W=360,H=540;
 const cv=$('cv'),ctx=cv.getContext('2d');
 const UI=window.GameUI||{pick:a=>a,storageGet:k=>localStorage.getItem(k),storageSet:(k,v)=>localStorage.setItem(k,v)};
 const FX=UI.fx&&UI.fx.on?UI.fx:null;
+const SPR=UI.sprites||null;
 if(FX)FX.hidpi(cv,ctx,W,H);else{cv.width=W;cv.height=H;}
+
 function show(id,on){$(id).classList.toggle('hidden',!on);}
-function toast(t){const el=$('toast');el.textContent=t;el.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('on'),1200);}
+function toast(t){const el=$('toast');el.textContent=t;el.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('on'),1400);}
 function posOf(e){const r=cv.getBoundingClientRect();const t=(e.touches&&e.touches[0])||(e.changedTouches&&e.changedTouches[0])||e;return{x:(t.clientX-r.left)*W/r.width,y:(t.clientY-r.top)*H/r.height};}
 function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};}
+function rr(g,x,y,w,h,r){r=Math.min(r,w/2,h/2);g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();}
+function spr(name,x,y,r,o){if(SPR&&SPR[name]){SPR[name](ctx,x,y,r,o||{});return true;}return false;}
+function glyph(emoji,x,y,size){ctx.font=size+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(emoji,x,y);}
+
 const PK='g100_runecrawl_prog',HK='g100_runecrawl_hs',MK='g100_runecrawl_mute';
 let muted=UI.storageGet(MK)==='1',ac=null;$('muteBtn').textContent=muted?'🔇':'🔊';
 function beep(f,d,type){if(muted)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.value=f;g.gain.setValueAtTime(.12,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){}}
 $('muteBtn').onclick=()=>{muted=!muted;UI.storageSet(MK,muted?'1':'0');$('muteBtn').textContent=muted?'🔇':'🔊';};
+
 function loadProg(){try{return JSON.parse(UI.storageGet(PK)||'{}');}catch(e){return{};}}
 function saveProg(p){UI.storageSet(PK,JSON.stringify(p));}
 let prog=loadProg();
@@ -1994,51 +2001,491 @@ if(!prog.stars)prog.stars={};if(prog.coins==null)prog.coins=0;if(prog.unlock==nu
 if(!prog.seenTut)prog.seenTut=0;
 let best=+UI.storageGet(HK)||0;$('best').textContent=best;$('bestLine').textContent='解锁 '+prog.unlock+'/15 · 币 '+prog.coins;
 const TOTAL=15;
-let state='menu',lvl=1,score=0,sparks=[],last=performance.now(),boss=false;
+let state='menu',lvl=1,score=0,sparks=[],last=performance.now(),boss=false,pulse=0;
 
-const TUT=[["探索","点牌选择下一房间。"],["战斗","出符文牌攻击或防御。"],["拾取","胜后选一张强化牌。"],["Boss","Boss房血厚需连招。"]];
-const SHOP=[{k:'hpLv',name:'符心加持',max:3,cost(){return 40+(prog.hpLv|0)*30;},desc(){return '最大生命+';}},{k:'drawLv',name:'符袋扩容',max:3,cost(){return 45+(prog.drawLv|0)*30;},desc(){return '手牌上限+';}},{k:'atkLv',name:'符刃锋利',max:3,cost(){return 50+(prog.atkLv|0)*35;},desc(){return '攻击伤害+'}}];
-const KINDS=[{t:'atk',c:'#ff6b9d',n:'刃'},{t:'blk',c:'#7df9ff',n:'盾'},{t:'heal',c:'#93e46c',n:'愈'},{t:'bolt',c:'#a78bfa',n:'雷'}];
-let deck=[],hand=[],discard=[],php=0,pmax=0,ehp=0,emax=0,block=0,room=0,rooms=0,phase='pick',choices=[],rng,combo=0;
-function mkCard(bias){const k=KINDS[(rng()*KINDS.length)|0];const v=2+(rng()*3|0)+((prog.atkLv|0)*(k.t==='atk'||k.t==='bolt'?1:0));return{...k,v};}
-function reshuffle(){while(discard.length)deck.push(discard.pop());for(let i=deck.length-1;i>0;i--){const j=rng()*(i+1)|0;[deck[i],deck[j]]=[deck[j],deck[i]];}}
-function drawN(n){for(let i=0;i<n;i++){if(!deck.length)reshuffle();if(!deck.length)break;hand.push(deck.pop());}}
-function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];rng=mulberry32(n*5527+9);deck=[];discard=[];hand=[];for(let i=0;i<10;i++)deck.push(mkCard());reshuffle();pmax=28+(prog.hpLv|0)*8;php=pmax;block=0;combo=0;room=0;rooms=4+((lvl/3)|0)+(boss?1:0);phase='pick';buildChoices();show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent='选房间 · 出牌清怪';}
-function buildChoices(){choices=[];const types=boss&&room===rooms-1?['boss']:['fight','fight','elite','rest','event'];for(let i=0;i<3;i++){const t=types[rng()*types.length|0];choices.push({t,label:t==='fight'?'遭遇':t==='elite'?'精英':t==='rest'?'休整':t==='event'?'奇遇':'Boss'});}}
-function enterRoom(ch){phase='fight';ehp=0;if(ch.t==='rest'){php=Math.min(pmax,php+8+(prog.hpLv|0)*2);score+=5;toast('休整回复');beep(700,.08);phase='loot';buildLoot();return;}if(ch.t==='event'){if(rng()<0.5){php=Math.min(pmax,php+5);score+=8;toast('奇遇增益');}else{php-=4;toast('陷阱！');}beep(500,.08);if(php<=0)return lose('力竭');phase='loot';buildLoot();return;}emax=ch.t==='boss'?40+lvl*5:(ch.t==='elite'?20+lvl*3:12+lvl*2);ehp=emax;hand=[];drawN(3+(prog.drawLv|0));block=0;combo=0;}
-function buildLoot(){choices=[];for(let i=0;i<3;i++)choices.push(mkCard());}
-function winRoom(){score+=20+((emax/2)|0);$('score').textContent=score;room++;if(room>=rooms)return win();phase='loot';buildLoot();beep(880,.1);}
+const TUT=[
+  ["探索","每层挑选房间：遭遇、精英、休整或奇遇。第 5 / 10 / 15 关的最后一间是 Boss。"],
+  ["出牌","每回合抽 5 张、获得 3 点能量。点手牌打出；能量不够或要结算时，点右下「结束回合」。"],
+  ["格挡","敌人头顶会预告下回合伤害。盾牌只抵挡本回合攻击，结束回合后清空。"],
+  ["连招","同一回合里每打出一张刃或雷，连招加成就越高。Boss 血厚，靠连击才能高效击破。"]
+];
+const SHOP=[
+  {k:'hpLv',name:'符心加持',max:3,cost(){return 40+(prog.hpLv|0)*30;},desc(){return '最大生命 +8（'+(prog.hpLv|0)+'/3）';}},
+  {k:'drawLv',name:'符袋扩容',max:3,cost(){return 45+(prog.drawLv|0)*30;},desc(){return '每回再多抽 1 张（'+(prog.drawLv|0)+'/3）';}},
+  {k:'atkLv',name:'符刃锋利',max:3,cost(){return 50+(prog.atkLv|0)*35;},desc(){return '刃/雷伤害 +1（'+(prog.atkLv|0)+'/3）';}}
+];
+
+const KINDS={
+  atk:{t:'atk',c:'#ff6b9d',n:'刃',icon:'⚔',cost:1,desc:'造成伤害并叠连招'},
+  blk:{t:'blk',c:'#7df9ff',n:'盾',icon:'🛡',cost:1,desc:'获得格挡，抵挡本回合伤害'},
+  heal:{t:'heal',c:'#93e46c',n:'愈',icon:'❤',cost:1,desc:'回复生命'},
+  bolt:{t:'bolt',c:'#a78bfa',n:'雷',icon:'⚡',cost:2,desc:'高伤攻击，连招中再加伤害'},
+  draw:{t:'draw',c:'#ffd166',n:'抽',icon:'✦',cost:1,rare:1,desc:'再抽 2 张牌'},
+  energy:{t:'energy',c:'#fbbf24',n:'能',icon:'◆',cost:0,rare:1,desc:'获得 1 点能量'}
+};
+const FIGHT_NAMES=['符鼠','泥俑','影蝠','爬虫','幽火','岩蝎'];
+const ELITE_NAMES=['骨卫','咒刃','裂岩魔','暗殿使'];
+const BOSS_NAMES={5:'咒印守卫',10:'深窟领主',15:'符文魔神'};
+
+let deck=[],hand=[],discard=[],php=0,pmax=0,ehp=0,emax=0,block=0,room=0,rooms=0;
+let phase='pick',choices=[],rng,combo=0,energy=0,energyMax=3,intent=null,enemy=null,hits=[];
+
+function atkBonus(){return prog.atkLv|0;}
+function drawMax(){return 5+(prog.drawLv|0);}
+function mkCard(type,v){
+  const k=KINDS[type]||KINDS.atk;
+  const base=v!=null?v:(k.t==='bolt'?6+(rng()*3|0):k.t==='draw'||k.t==='energy'?0:3+(rng()*3|0));
+  return {t:k.t,c:k.c,n:k.n,icon:k.icon,cost:k.cost,desc:k.desc,rare:k.rare||0,v:base};
+}
+function randKind(rareOk){
+  const bag=rareOk?['atk','atk','atk','blk','blk','heal','bolt','draw','energy']:['atk','atk','atk','blk','blk','heal','bolt'];
+  return bag[(rng()*bag.length)|0];
+}
+function startDeck(){
+  const list=[];
+  for(let i=0;i<5;i++)list.push(mkCard('atk',4));
+  for(let i=0;i<4;i++)list.push(mkCard('blk',4));
+  for(let i=0;i<2;i++)list.push(mkCard('heal',4));
+  list.push(mkCard('bolt',7));
+  return list;
+}
+function reshuffle(){
+  while(discard.length)deck.push(discard.pop());
+  for(let i=deck.length-1;i>0;i--){const j=rng()*(i+1)|0;[deck[i],deck[j]]=[deck[j],deck[i]];}
+}
+function drawN(n){
+  const cap=8;
+  for(let i=0;i<n;i++){
+    if(hand.length>=cap)break;
+    if(!deck.length)reshuffle();
+    if(!deck.length)break;
+    hand.push(deck.pop());
+  }
+}
+function layoutHand(){
+  const n=Math.max(1,hand.length),gap=6;
+  const cw=Math.max(44,Math.min(66,(W-16-gap*(n-1))/n));
+  const total=hand.length*cw+(hand.length-1)*gap;
+  const x0=(W-total)/2,y=H-196,ch=92;
+  return {cw,ch,gap,x0,y,rects:hand.map((_,i)=>({x:x0+i*(cw+gap),y,w:cw,h:ch}))};
+}
+function endBtn(){return {x:216,y:H-74,w:132,h:60};}
+function canPlayAny(){return hand.some(c=>c.cost<=energy);}
+
+function startLevel(n){
+  lvl=n|0;boss=lvl%5===0;score=0;sparks=[];hits=[];
+  rng=mulberry32(n*5527+9);
+  deck=startDeck();discard=[];hand=[];reshuffle();
+  pmax=36+(prog.hpLv|0)*8;php=pmax;block=0;combo=0;energy=0;
+  room=0;rooms=4+((lvl/3)|0)+(boss?1:0);phase='pick';intent=null;enemy=null;
+  buildRoomChoices();
+  const _g=$('lvgrid');if(_g)_g.innerHTML='';show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);
+  state='play';last=performance.now();beep(660,.1);
+  $('score').textContent=0;$('hint').textContent='选择下一间房间';
+}
+
+function buildRoomChoices(){
+  choices=[];
+  if(boss&&room===rooms-1){choices.push({kind:'boss',label:'Boss',sub:BOSS_NAMES[lvl]||'地窟首领',c:'#f43f5e'});return;}
+  const types=['fight','fight','elite','rest','event'];
+  const used=new Set();
+  for(let i=0;i<3;i++){
+    let t=types[rng()*types.length|0],guard=0;
+    while(used.has(t)&&t!=='fight'&&guard++<6)t=types[rng()*types.length|0];
+    used.add(t);
+    const label=t==='fight'?'遭遇':t==='elite'?'精英':t==='rest'?'休整':'奇遇';
+    const sub=t==='fight'?'小怪战斗':t==='elite'?'高伤强敌':t==='rest'?'回复或强化':'命运抉择';
+    const c=t==='fight'?'#a78bfa':t==='elite'?'#fb7185':t==='rest'?'#34d399':'#fbbf24';
+    choices.push({kind:t,label,sub,c});
+  }
+}
+
+function makeEnemy(kind){
+  let name,hp,base,pat,sprite,emoji;
+  if(kind==='boss'){
+    name=BOSS_NAMES[lvl]||'地窟首领';
+    hp=48+lvl*4;
+    base=7+((lvl/2)|0);
+    pat=['atk','atk','charge','heavy','atk','buff','multi'];
+    sprite='skull';emoji='💀';
+  }else if(kind==='elite'){
+    name=ELITE_NAMES[(rng()*ELITE_NAMES.length)|0];
+    hp=28+lvl*3;
+    base=6+((lvl/2)|0);
+    pat=['atk','multi','atk','buff'];
+    sprite='ghost';emoji='👻';
+  }else{
+    name=FIGHT_NAMES[(rng()*FIGHT_NAMES.length)|0];
+    hp=18+lvl*2;
+    base=5+((lvl/2)|0);
+    pat=['atk','atk','multi'];
+    sprite='monster';emoji='👾';
+  }
+  return {kind,name,hp,max:hp,base,pat,pi:0,str:0,sprite,emoji};
+}
+function rollIntent(){
+  if(!enemy)return;
+  let typ=enemy.pat[enemy.pi%enemy.pat.length];
+  enemy.pi++;
+  if(typ==='charge'){intent={typ:'charge',label:'充能',dmg:0};return;}
+  if(typ==='buff'){intent={typ:'buff',label:'蓄力',dmg:0};return;}
+  const bonus=enemy.str;
+  if(typ==='heavy'){const d=enemy.base+6+bonus+(rng()*3|0);intent={typ:'heavy',label:'重击',dmg:d};return;}
+  if(typ==='multi'){const hitsN=2+(rng()<.35?1:0);const d=Math.max(2,((enemy.base+bonus)/2)|0);intent={typ:'multi',label:hitsN+'连击',dmg:d,hits:hitsN};return;}
+  const d=enemy.base+bonus+(rng()*3|0);
+  intent={typ:'atk',label:'攻击',dmg:d};
+}
+function intentText(it){
+  if(!it)return '';
+  if(it.typ==='atk'||it.typ==='heavy')return it.label+' '+it.dmg;
+  if(it.typ==='multi')return it.label+' '+it.dmg+'×'+it.hits;
+  return it.label;
+}
+
+function beginFight(kind){
+  enemy=makeEnemy(kind);
+  emax=enemy.max;ehp=enemy.hp;
+  hand=[];drawN(drawMax());
+  energy=energyMax;block=0;combo=0;
+  rollIntent();phase='fight';
+  $('hint').textContent='点牌打出（能量 '+energy+'）· 结束回合敌人出手';
+}
+
+function enterRoom(ch){
+  if(ch.kind==='rest'){
+    phase='choice';
+    choices=[
+      {kind:'heal',label:'休憩',sub:'回复 '+Math.max(10,(pmax*.3)|0)+' 生命',c:'#34d399',run(){const h=Math.max(10,(pmax*.3)|0);php=Math.min(pmax,php+h);score+=5;toast('回复 '+h);beep(700,.08);}},
+      {kind:'upgrade',label:'铭刻',sub:'选一张牌数值 +2',c:'#a78bfa',run(){openUpgrade();}}
+    ];
+    $('hint').textContent='休整：回复，或强化一张牌';
+    return;
+  }
+  if(ch.kind==='event'){
+    phase='choice';
+    const pool=[
+      {kind:'altar',label:'祭坛',sub:'失去 6 生命，获得一张稀有牌',c:'#f472b6',run(){php-=6;if(php<=0)return lose('力竭');deck.push(mkCard(rng()<.5?'draw':'energy'));toast('获得稀有符文');beep(500,.08);score+=8;}},
+      {kind:'chest',label:'宝箱',sub:'获得 28 币',c:'#fbbf24',run(){prog.coins+=28;saveProg(prog);score+=8;toast('+28 币');beep(760,.08);}},
+      {kind:'trap',label:'暗道',sub:'受到 5 伤害，抽 2 张加入牌组',c:'#fb7185',run(){php-=5;if(php<=0)return lose('陷阱');deck.push(mkCard(randKind(true)));deck.push(mkCard(randKind(true)));toast('带出两张符文');beep(400,.1,'triangle');score+=6;}},
+      {kind:'well',label:'符井',sub:'回复 8 生命并获得 12 币',c:'#67e8f9',run(){php=Math.min(pmax,php+8);prog.coins+=12;saveProg(prog);toast('沁凉符泉');beep(680,.08);score+=6;}}
+    ];
+    choices=[];
+    const bag=pool.slice();
+    for(let i=0;i<2;i++){const j=rng()*bag.length|0;choices.push(bag.splice(j,1)[0]);}
+    $('hint').textContent='奇遇：选一条命运';
+    return;
+  }
+  beginFight(ch.kind==='boss'?'boss':ch.kind==='elite'?'elite':'fight');
+}
+
+function finishChoice(ch){
+  if(typeof ch.run==='function'){
+    ch.run();
+    if(state!=='play')return;
+    if(phase==='upgrade')return;
+  }
+  afterNonFight();
+}
+function afterNonFight(){
+  room++;
+  if(room>=rooms)return win();
+  phase='pick';buildRoomChoices();
+  $('hint').textContent='选择下一间房间';
+}
+
+function openUpgrade(){
+  const pool=deck.concat(hand,discard);
+  if(!pool.length){toast('没有可强化的牌');afterNonFight();return;}
+  const bag=pool.slice();
+  choices=[];
+  for(let i=0;i<Math.min(3,bag.length);i++){
+    const j=rng()*bag.length|0;
+    const card=bag.splice(j,1)[0];
+    choices.push({kind:'up',label:card.n+(card.v||''),sub:'数值 +2',c:card.c,card});
+  }
+  phase='upgrade';
+  $('hint').textContent='选择要铭刻的符文';
+}
+function applyUpgrade(ch){
+  if(ch.card){ch.card.v=(ch.card.v||0)+2;toast(ch.card.n+' 强化为 '+(ch.card.v));beep(880,.08);}
+  score+=6;
+  afterNonFight();
+}
+
+function buildLoot(){
+  choices=[];
+  for(let i=0;i<3;i++){
+    const rare=rng()<.18;
+    const card=mkCard(randKind(rare));
+    if((card.t==='atk'||card.t==='bolt')&&atkBonus())card.v+=atkBonus();
+    choices.push({kind:'loot',label:card.n+(card.v||''),sub:(card.cost||0)+' 能 · '+(card.desc||''),c:card.c,card});
+  }
+}
+function winRoom(){
+  score+=20+((emax/2)|0);
+  $('score').textContent=score;
+  room++;
+  if(room>=rooms)return win();
+  phase='loot';buildLoot();
+  intent=null;enemy=null;hand=[];energy=0;combo=0;block=0;
+  $('hint').textContent='选择一张牌加入牌组';
+  beep(880,.1);
+}
 function win(){if(state!=='play')return;const stars=php>pmax*0.5?3:php>pmax*0.25?2:1;const gain=45+stars*15+(boss?60:0)+php;finishWin(stars,gain,'地牢通关！');}
 function lose(msg){if(state!=='play')return;finishLose(msg);}
-function enemyHit(){const dmg=3+((lvl/2)|0)+(boss&&room===rooms-1?5:0)+(rng()*3|0);const taken=Math.max(0,dmg-block);php-=taken;block=0;beep(200,.1,'triangle');if(php<=0)lose('倒下了');else{drawN(1);if(hand.length>5+(prog.drawLv|0))while(hand.length>5+(prog.drawLv|0))discard.push(hand.shift());}}
-function update(dt){}
-cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault();const p=posOf(e);
-  if(phase==='pick'||phase==='loot'){const bw=100,gap=12,total=choices.length*bw+(choices.length-1)*gap;let x=(W-total)/2;for(let i=0;i<choices.length;i++){if(p.x>=x&&p.x<x+bw&&p.y>H/2-40&&p.y<H/2+50){if(phase==='pick')enterRoom(choices[i]);else{deck.push(choices[i]);toast('获得 '+choices[i].n);phase='pick';buildChoices();beep(760,.06);}return;}x+=bw+gap;}return;}
-  if(phase!=='fight')return;
-  if(p.y>H-56&&p.x>W*0.55){enemyHit();return;}
-  const cw=56,gap=8,total=hand.length*cw+(hand.length-1)*gap;let x=(W-total)/2;
-  for(let i=0;i<hand.length;i++){if(p.x>=x&&p.x<x+cw&&p.y>H-140&&p.y<H-60){const c=hand.splice(i,1)[0];discard.push(c);
-    if(c.t==='atk'||c.t==='bolt'){let d=c.v+(combo>1?2:0)+(c.t==='bolt'?1:0);ehp-=d;score+=d*3;combo++;$('score').textContent=score;beep(780,.06);if(FX)FX.burst(sparks,W*0.7,180,'#ff6b9d',10);if(ehp<=0){ehp=0;winRoom();return;}}
-    else if(c.t==='blk'){block+=c.v+1;combo=0;beep(500,.06);}
-    else{php=Math.min(pmax,php+c.v+1);combo=0;beep(650,.06);}return;}x+=cw+gap;}});
-function draw(){if(FX)FX.stage(ctx,W,H,'#2a1048','#120828');else{ctx.fillStyle='#120828';ctx.fillRect(0,0,W,H);}if(state!=='play'&&state!=='pause')return;
-  ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.textAlign='left';ctx.fillText('房'+(room+1)+'/'+rooms+' HP'+php+(boss?' 👑':''),10,22);
-  if(phase==='pick'||phase==='loot'){ctx.textAlign='center';ctx.font='16px sans-serif';ctx.fillText(phase==='pick'?'选择下一房间':'选择奖励牌',W/2,H/2-70);const bw=100,gap=12,total=choices.length*bw+(choices.length-1)*gap;let x=(W-total)/2;choices.forEach(c=>{if(FX)FX.tile(ctx,x,H/2-30,bw,70,c.c||'#a78bfa',12);else{ctx.fillStyle=c.c||'#a78bfa';ctx.fillRect(x,H/2-30,bw,70);}ctx.fillStyle='#fff';ctx.font='bold 14px sans-serif';ctx.fillText(c.label||(c.n+c.v),x+bw/2,H/2+10);x+=bw+gap;});return;}
-  ctx.fillStyle='#7df9ff';ctx.fillRect(40,70,Math.max(0,php/pmax)*120,12);ctx.fillStyle='#ff6b9d';ctx.fillRect(200,70,Math.max(0,ehp/emax)*120,12);
-  ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.fillText('我 '+php+(block?' 盾'+block:''),40,60);ctx.fillText('敌 '+ehp,200,60);
-  if(FX){FX.orb(ctx,100,150,26,'#a78bfa');FX.orb(ctx,260,150,26+(boss?6:0),'#ff6b9d');}else{ctx.fillStyle='#a78bfa';ctx.beginPath();ctx.arc(100,150,26,0,7);ctx.fill();ctx.fillStyle='#ff6b9d';ctx.beginPath();ctx.arc(260,150,26,0,7);ctx.fill();}
-  const cw=56,gap=8,total=hand.length*cw+(hand.length-1)*gap;let x=(W-total)/2;hand.forEach(c=>{if(FX)FX.tile(ctx,x,H-140,cw,70,c.c,10);else{ctx.fillStyle=c.c;ctx.fillRect(x,H-140,cw,70);}ctx.fillStyle='#fff';ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.fillText(c.n+c.v,x+cw/2,H-100);x+=cw+gap;});
-  ctx.fillStyle='rgba(255,255,255,.15)';ctx.fillRect(W*0.55,H-52,W*0.4,44);ctx.fillStyle='#fff';ctx.font='13px sans-serif';ctx.fillText('结束回合',W*0.75,H-24);
-  if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);}
-window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);room=rooms;win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,score,boss,php,ehp,room,phase}}};
 
-function finishWin(stars,gain,title){state='over';const prev=prog.stars[lvl]|0;if(stars>prev)prog.stars[lvl]=stars;prog.coins+=gain;if(lvl>=prog.unlock&&lvl<TOTAL)prog.unlock=lvl+1;saveProg(prog);if(score>best){best=score;UI.storageSet(HK,best);$('best').textContent=best;}$('overH').textContent=title||'过关！';$('finalScore').textContent='★'.repeat(stars);$('overText').textContent='关卡 '+lvl+' · +'+gain+'币';show('overScr',true);beep(880,.2);}
+function playCard(i){
+  const c=hand[i];
+  if(!c||c.cost>energy){toast(c&&c.cost>energy?'能量不足':'');beep(180,.06,'triangle');return;}
+  hand.splice(i,1);energy-=c.cost;discard.push(c);
+  if(c.t==='atk'||c.t==='bolt'){
+    combo++;
+    const bonus=combo>=2?(combo-1)*2:0;
+    const bolt=c.t==='bolt'?2+Math.max(0,combo-1):0;
+    const d=c.v+atkBonus()+bonus+bolt;
+    ehp=Math.max(0,ehp-d);score+=d*3;$('score').textContent=score;
+    hits.push({x:262,y:168,t:'-'+d,life:1,c:'#ffe066'});
+    if(FX)FX.burst(sparks,262,180,c.c,12);
+    beep(c.t==='bolt'?920:780,.07);
+    if(ehp<=0){ehp=0;winRoom();return;}
+  }else if(c.t==='blk'){
+    block+=c.v+1;
+    hits.push({x:98,y:168,t:'+'+(c.v+1)+'盾',life:1,c:'#7df9ff'});
+    beep(500,.06);
+  }else if(c.t==='heal'){
+    const h=c.v+1;php=Math.min(pmax,php+h);
+    hits.push({x:98,y:168,t:'+'+h,life:1,c:'#93e46c'});
+    beep(650,.06);
+  }else if(c.t==='draw'){
+    drawN(2);toast('抽 2 张');beep(760,.06);
+  }else if(c.t==='energy'){
+    energy+=1;toast('能量 +1');beep(840,.06);
+  }
+  $('hint').textContent=canPlayAny()?'点牌打出 · 连招 x'+combo+' · 能量 '+energy:'点「结束回合」，敌人将出手';
+}
+
+function applyIntent(){
+  if(!intent||!enemy)return;
+  if(intent.typ==='buff'){enemy.str+=2;toast(enemy.name+' 力量提升');return;}
+  if(intent.typ==='charge'){toast(enemy.name+' 正在充能');return;}
+  let raw=0;
+  if(intent.typ==='multi')raw=(intent.dmg||0)*(intent.hits||2);
+  else raw=intent.dmg||0;
+  if(raw<=0)return;
+  const taken=Math.max(0,raw-block);
+  block=Math.max(0,block-raw);
+  php-=taken;
+  hits.push({x:98,y:150,t:taken?'-'+taken:'格挡!',life:1,c:taken?'#ff6b9d':'#7df9ff'});
+  if(FX)FX.burst(sparks,100,180,'#ff6b9d',8);
+  beep(200,.12,'triangle');
+}
+
+function endTurn(){
+  if(phase!=='fight'||state!=='play')return;
+  applyIntent();
+  if(php<=0)return lose('倒下了');
+  block=0;combo=0;
+  while(hand.length)discard.push(hand.pop());
+  drawN(drawMax());
+  energy=energyMax;
+  rollIntent();
+  $('hint').textContent='新回合 · 能量 '+energy+' · 敌人：'+intentText(intent);
+  beep(520,.05);
+}
+
+function update(dt){
+  pulse+=dt;
+  for(let i=hits.length-1;i>=0;i--){hits[i].life-=dt*1.6;hits[i].y-=dt*36;if(hits[i].life<=0)hits.splice(i,1);}
+}
+
+function layoutChoices(){
+  const n=Math.max(1,choices.length),gap=n<=2?8:8;
+  const bw=Math.min(n<=2?150:110,(W-20-(n-1)*gap)/n);
+  const total=choices.length*bw+(choices.length-1)*gap;
+  const x0=(W-total)/2,y=H/2-40,hh=116;
+  return {bw,hh,gap,x0,y,rects:choices.map((_,i)=>({x:x0+i*(bw+gap),y,w:bw,h:hh}))};
+}
+function hitChoice(p){
+  const L=layoutChoices();
+  for(let i=0;i<L.rects.length;i++){
+    const r=L.rects[i];
+    const pad=L.gap/2;
+    if(p.x>=r.x-pad&&p.x<=r.x+r.w+pad&&p.y>=r.y-8&&p.y<=r.y+r.h+8)return i;
+  }
+  return -1;
+}
+
+cv.addEventListener('pointerdown',e=>{
+  if(state!=='play')return;
+  e.preventDefault();
+  const p=posOf(e);
+  if(phase==='pick'||phase==='loot'||phase==='choice'||phase==='upgrade'){
+    const i=hitChoice(p);if(i<0)return;
+    const ch=choices[i];
+    if(phase==='pick')enterRoom(ch);
+    else if(phase==='loot'){deck.push(ch.card);toast('获得 '+ch.card.n+(ch.card.v||''));phase='pick';buildRoomChoices();beep(760,.06);$('hint').textContent='选择下一间房间';}
+    else if(phase==='upgrade')applyUpgrade(ch);
+    else finishChoice(ch);
+    return;
+  }
+  if(phase!=='fight')return;
+  const eb=endBtn();
+  if(p.x>=eb.x&&p.x<=eb.x+eb.w&&p.y>=eb.y&&p.y<=eb.y+eb.h){endTurn();return;}
+  const L=layoutHand();
+  for(let i=0;i<L.rects.length;i++){
+    const r=L.rects[i];
+    if(p.x>=r.x&&p.x<=r.x+r.w&&p.y>=r.y&&p.y<=r.y+r.h){playCard(i);return;}
+  }
+});
+
+function bar(x,y,w,h,ratio,c){
+  ctx.fillStyle='rgba(0,0,0,.35)';rr(ctx,x,y,w,h,6);ctx.fill();
+  const ww=Math.max(0,Math.min(1,ratio))*w;
+  if(ww>0){ctx.fillStyle=c;rr(ctx,x,y,ww,h,6);ctx.fill();}
+  ctx.strokeStyle='rgba(255,255,255,.2)';ctx.lineWidth=1;rr(ctx,x,y,w,h,6);ctx.stroke();
+}
+function drawCardFace(c,x,y,w,h,dim){
+  ctx.globalAlpha=dim?0.55:1;
+  if(FX)FX.tile(ctx,x,y,w,h,c.c,10);
+  else{ctx.fillStyle=c.c;rr(ctx,x,y,w,h,10);ctx.fill();}
+  ctx.fillStyle='rgba(12,6,24,.55)';rr(ctx,x+4,y+4,w-8,h-8,8);ctx.fill();
+  ctx.fillStyle='#0b0218';ctx.beginPath();ctx.arc(x+14,y+16,11,0,7);ctx.fill();
+  ctx.fillStyle='#ffe066';ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(String(c.cost),x+14,y+16);
+  glyph(c.icon||c.n,x+w/2,y+h*0.42,Math.min(28,w*0.42));
+  ctx.fillStyle='#fff';ctx.font='bold 14px sans-serif';ctx.textBaseline='alphabetic';
+  ctx.fillText(c.n+(c.v?c.v:''),x+w/2,y+h-16);
+  ctx.globalAlpha=1;
+}
+function drawChoices(title){
+  ctx.textAlign='center';ctx.textBaseline='alphabetic';
+  ctx.fillStyle='#f4eeff';ctx.font='bold 18px sans-serif';
+  ctx.fillText(title,W/2,86);
+  const L=layoutChoices();
+  L.rects.forEach((r,i)=>{
+    const c=choices[i];
+    if(FX)FX.tile(ctx,r.x,r.y,r.w,r.h,c.c||'#a78bfa',14);
+    else{ctx.fillStyle=c.c||'#a78bfa';rr(ctx,r.x,r.y,r.w,r.h,14);ctx.fill();}
+    ctx.fillStyle='#fff';ctx.font='bold 16px sans-serif';ctx.fillText(c.label,r.x+r.w/2,r.y+44);
+    ctx.fillStyle='rgba(255,255,255,.9)';ctx.font='11px sans-serif';
+    const sub=c.sub||'';
+    if(sub.length>10){ctx.fillText(sub.slice(0,9),r.x+r.w/2,r.y+72);ctx.fillText(sub.slice(9),r.x+r.w/2,r.y+88);}
+    else ctx.fillText(sub,r.x+r.w/2,r.y+78);
+  });
+}
+
+function draw(){
+  if(FX)FX.stage(ctx,W,H,'#2a1048','#120828');
+  else{ctx.fillStyle='#120828';ctx.fillRect(0,0,W,H);}
+  if(state!=='play'&&state!=='pause')return;
+  ctx.fillStyle='#f4eeff';ctx.font='bold 13px sans-serif';ctx.textAlign='left';ctx.textBaseline='alphabetic';
+  ctx.fillText('第'+lvl+'关  房 '+(Math.min(room+1,rooms))+'/'+rooms+(boss?'  👑':''),10,22);
+  ctx.textAlign='right';ctx.fillText('牌组 '+deck.length+' · 弃牌 '+discard.length,W-10,22);
+
+  if(phase==='pick'){drawChoices('选择下一房间');return;}
+  if(phase==='loot'){drawChoices('选择奖励牌加入牌组');return;}
+  if(phase==='choice'){drawChoices(choices[0]&&choices[0].kind==='heal'?'休整':'奇遇');return;}
+  if(phase==='upgrade'){drawChoices('铭刻强化');return;}
+
+  bar(16,36,150,12,php/pmax,'#34d399');
+  bar(194,36,150,12,emax?ehp/emax:0,'#fb7185');
+  ctx.fillStyle='#f4eeff';ctx.font='11px sans-serif';ctx.textAlign='left';
+  ctx.fillText('你  '+php+'/'+pmax+(block?'  盾'+block:''),16,62);
+  ctx.textAlign='right';
+  ctx.fillText((enemy?enemy.name:'敌')+'  '+ehp+'/'+emax,W-16,62);
+
+  if(!spr('voidMage',86,168,36,{boss:0}))glyph('🧙',86,168,48);
+  if(enemy){if(!spr(enemy.sprite,274,168,enemy.kind==='boss'?44:36,{boss:enemy.kind==='boss'?1:0}))glyph(enemy.emoji||'👾',274,168,48);}
+  if(block>0){ctx.fillStyle='rgba(125,249,255,.25)';ctx.beginPath();ctx.arc(86,168,48,0,7);ctx.fill();ctx.strokeStyle='#7df9ff';ctx.lineWidth=2;ctx.stroke();}
+  if(intent){
+    const label=intentText(intent);
+    ctx.font='bold 12px sans-serif';
+    const ww=Math.max(92,ctx.measureText(label).width+20);
+    const ix=274-ww/2,iy=96;
+    ctx.fillStyle='rgba(14,6,28,.85)';rr(ctx,ix,iy,ww,26,10);ctx.fill();
+    ctx.strokeStyle=intent.typ==='heavy'||intent.typ==='multi'?'#fb7185':'#fbbf24';ctx.lineWidth=1.4;ctx.stroke();
+    ctx.fillStyle='#ffe066';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(label,274,iy+13);
+  }
+  if(combo>1){
+    ctx.fillStyle='#ffd166';ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.textBaseline='alphabetic';
+    ctx.fillText('连招 ×'+combo+'  (+'+(combo-1)*2+')',W/2,230);
+  }
+
+  ctx.textAlign='left';ctx.textBaseline='alphabetic';
+  ctx.fillStyle='#f4eeff';ctx.font='12px sans-serif';
+  ctx.fillText('能量',16,H-58);
+  for(let i=0;i<energyMax;i++){
+    const on=i<energy;const x=16+i*22,y=H-40;
+    if(FX&&on)FX.orb(ctx,x+8,y,8,'#fbbf24');
+    else{ctx.fillStyle=on?'#fbbf24':'rgba(255,255,255,.15)';ctx.beginPath();ctx.arc(x+8,y,8,0,7);ctx.fill();}
+  }
+
+  const L=layoutHand();
+  L.rects.forEach((r,i)=>{
+    const c=hand[i];
+    drawCardFace(c,r.x,r.y,r.w,r.h,c.cost>energy);
+  });
+
+  const eb=endBtn();
+  const glow=phase==='fight'&&!canPlayAny();
+  const g=ctx.createLinearGradient(eb.x,eb.y,eb.x,eb.y+eb.h);
+  g.addColorStop(0,glow?(Math.sin(pulse*8)>0?'#f5d0fe':'#e9d5ff'):'#c4b5fd');
+  g.addColorStop(1,'#7c3aed');
+  ctx.fillStyle=g;rr(ctx,eb.x,eb.y,eb.w,eb.h,12);ctx.fill();
+  ctx.strokeStyle='rgba(255,255,255,.35)';ctx.lineWidth=1.2;ctx.stroke();
+  ctx.fillStyle='#1f0f3a';ctx.font='bold 15px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText('结束回合',eb.x+eb.w/2,eb.y+eb.h/2);
+
+  hits.forEach(h=>{ctx.globalAlpha=Math.max(0,h.life);ctx.fillStyle=h.c;ctx.font='bold 16px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(h.t,h.x,h.y);});
+  ctx.globalAlpha=1;
+  if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);
+}
+
+window.__T={
+  go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},
+  win(){if(state!=='play')startLevel(lvl||1);room=rooms;win();},
+  lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},
+  state(){return{state,lvl,score,boss,php,ehp,room,phase,energy,combo,hand:hand.length,deck:deck.length,block};}
+};
+
+function finishWin(stars,gain,title){
+  state='over';
+  const prev=prog.stars[lvl]|0;if(stars>prev)prog.stars[lvl]=stars;
+  prog.coins+=gain;if(lvl>=prog.unlock&&lvl<TOTAL)prog.unlock=lvl+1;saveProg(prog);
+  if(score>best){best=score;UI.storageSet(HK,best);$('best').textContent=best;}
+  $('overH').textContent=title||'过关！';$('finalScore').textContent='★'.repeat(stars);
+  $('overText').textContent='关卡 '+lvl+' · +'+gain+'币';show('overScr',true);beep(880,.2);
+}
 function finishLose(msg){state='over';$('overH').textContent='失败';$('finalScore').textContent='💀';$('overText').textContent=(msg||'')+' · 得分 '+score;show('overScr',true);beep(160,.35,'triangle');}
 function tutorial(steps,done){let i=0;show('tutScr',true);const paint=()=>{$('tutH').textContent=steps[i][0];$('tutP').textContent=steps[i][1];$('tutStep').textContent=(i+1)+'/'+steps.length;};paint();$('tutNext').onclick=()=>{i++;if(i>=steps.length){show('tutScr',false);done();}else paint();};$('tutSkip').onclick=()=>{show('tutScr',false);done();};}
-function openLevels(){state='menu';show('startScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('tutScr',false);show('lvlScr',true);$('lvlInfo').textContent='解锁 '+prog.unlock+'/'+TOTAL+' · 币 '+prog.coins;const g=$('lvgrid');g.innerHTML='';for(let i=1;i<=TOTAL;i++){const b=document.createElement('button');b.className='btn lvl';const locked=i>prog.unlock;const st=prog.stars[i]|0;b.innerHTML=locked?'🔒':(i%5===0?'👑':'')+i+'<small>'+'★'.repeat(st)+'</small>';b.disabled=locked;if(!locked)b.onclick=()=>enter(i);g.appendChild(b);}}
-function enter(n){const go=()=>startLevel(n);if(!prog.seenTut){prog.seenTut=1;saveProg(prog);tutorial(TUT,go);}else go();}
-function openShop(){show('lvlScr',false);show('shopScr',true);$('coinLine').textContent='金币：'+prog.coins;const box=$('shopList');box.innerHTML='';for(const it of SHOP){if(prog[it.k]==null)prog[it.k]=0;const row=document.createElement('div');row.className='row';row.innerHTML='<div><b>'+it.name+'</b><br><small>'+it.desc()+'</small></div>';const btn=document.createElement('button');btn.className='btn';const maxed=prog[it.k]>=it.max;const cost=it.cost();btn.textContent=maxed?'满':cost+'币';btn.disabled=maxed||prog.coins<cost;btn.onclick=()=>{prog.coins-=cost;prog[it.k]++;saveProg(prog);beep(900,.1);openShop();};row.appendChild(btn);box.appendChild(row);}}
-$('startBtn').onclick=openLevels;$('backStart').onclick=()=>{show('lvlScr',false);show('startScr',true);};
+function openLevels(){
+  state='menu';show('startScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('tutScr',false);show('lvlScr',true);
+  $('lvlInfo').textContent='解锁 '+prog.unlock+'/'+TOTAL+' · 币 '+prog.coins;
+  const g=$('lvgrid');g.innerHTML='';
+  for(let i=1;i<=TOTAL;i++){
+    const b=document.createElement('button');b.className='btn lvlbtn';
+    const locked=i>prog.unlock;const st=prog.stars[i]|0;
+    b.innerHTML=locked?'🔒':((i%5===0?'👑':'')+i+'<small>'+'★'.repeat(st)+'</small>');
+    b.disabled=locked;if(!locked)b.onclick=()=>enter(i);g.appendChild(b);
+  }
+}
+function enter(n){if(!prog.seenTut){prog.seenTut=1;saveProg(prog);}startLevel(n);}
+function openShop(){
+  show('lvlScr',false);show('shopScr',true);$('coinLine').textContent='金币：'+prog.coins;
+  const box=$('shopList');box.innerHTML='';
+  for(const it of SHOP){
+    if(prog[it.k]==null)prog[it.k]=0;
+    const row=document.createElement('div');row.className='row';
+    row.innerHTML='<div><b>'+it.name+'</b><br><small>'+it.desc()+'</small></div>';
+    const btn=document.createElement('button');btn.className='btn';
+    const maxed=prog[it.k]>=it.max;const cost=it.cost();
+    btn.textContent=maxed?'满级':cost+'币';btn.disabled=maxed||prog.coins<cost;
+    btn.onclick=()=>{prog.coins-=cost;prog[it.k]++;saveProg(prog);beep(900,.1);openShop();};
+    row.appendChild(btn);box.appendChild(row);
+  }
+}
+$('startBtn').onclick=openLevels;$('backStart').onclick=()=>{show('lvlScr',false);show('tutScr',false);show('startScr',true);};$('helpBtn').onclick=()=>tutorial(TUT,()=>{});$('helpBtn2').onclick=()=>tutorial(TUT,()=>{});
 $('shopBtn').onclick=openShop;$('shopBack').onclick=openLevels;
 $('pauseBtn').onclick=()=>{if(state==='play'){state='pause';show('pauseOv',true);}else if(state==='pause'){state='play';last=performance.now();show('pauseOv',false);}};
 $('resumeBtn').onclick=()=>{state='play';last=performance.now();show('pauseOv',false);};
