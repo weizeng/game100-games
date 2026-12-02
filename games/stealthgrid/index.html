@@ -2197,7 +2197,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="stagebox"><canvas id="cv"></canvas></div>
   <p class="hint" id="hint">点邻格移动 · 避开视野</p>
 </div>
-<div class="overlay" id="startScr"><h1>🥷 影袭潜入</h1><p>回合潜行避开守卫视野摸出口。<br>15 任务布局升级，Boss 守卫转向。<br>强化步数、诱饵与夜视。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
+<div class="overlay" id="startScr"><h1>🥷 影袭潜入</h1><p>回合潜行避开守卫视野摸出口。可待机等守卫转身，每关有诱饵。<br>15 任务布局升级，Boss 守卫会转向。商店可强化步数、诱饵与夜视。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
@@ -2233,9 +2233,9 @@ let state='menu',lvl=1,score=0,sparks=[],last=0,boss=false;
 
 // stealthgrid — turn-based stealth avoid vision
 const TUT=[
-  ['潜行','点邻格移动，一格一动。'],
-  ['视野','避开守卫锥形视野，摸到出口。'],
-  ['Boss','Boss 关守卫会转向；商店强化步数与诱饵。']
+  ['潜行','点高亮邻格移动，也可点待机等守卫先走。'],
+  ['视野','红色是守卫视野，走进去或被走到就会失败。每关有诱饵可让守卫转身。'],
+  ['Boss','Boss 关守卫会巡逻转向；走不通的墙已挖开通路。']
 ];
 if(prog.stepLv==null)prog.stepLv=0;if(prog.baitLv==null)prog.baitLv=0;if(prog.sightLv==null)prog.sightLv=0;
 const SHOP=[
@@ -2250,25 +2250,58 @@ function startLevel(n){
   lvl=n;boss=n%5===0;score=0;turn=0;
   GW=Math.min(8,6+Math.floor(n/5));GH=Math.min(10,7+Math.floor(n/4));
   const rnd=mulberry32(n*88+6);
-  walls=new Set();
-  for(let i=0;i<GW*GH*0.12;i++){const x=(rnd()*GW)|0,y=(rnd()*GH)|0;if(y>0&&y<GH-1)walls.add(key(x,y));}
-  player={x:0,y:GH-1};exit={x:GW-1,y:0};walls.delete(key(player.x,player.y));walls.delete(key(exit.x,exit.y));
-  const gCount=Math.min(5,2+Math.floor(n/3)+(boss?1:0));
-  guards=[];
-  for(let i=0;i<gCount;i++){
-    let x,y,g=0;do{x=1+((rnd()*(GW-2))|0);y=1+((rnd()*(GH-2))|0);g++;}while((walls.has(key(x,y))||(x===player.x&&y===player.y)||(x===exit.x&&y===exit.y))&&g<50);
-    guards.push({x,y,dir:(rnd()*4)|0,patrol:boss?1:0});
+  player={x:0,y:GH-1};exit={x:GW-1,y:0};
+  const gCount=Math.min(4,1+Math.floor((n-1)/4)+(boss?1:0));
+  const visRange=n<=3?2:3;
+  for(let attempt=0;attempt<24;attempt++){
+    walls=new Set();
+    const wallN=Math.floor(GW*GH*(n<=3?0.08:0.11));
+    for(let i=0;i<wallN;i++){const x=(rnd()*GW)|0,y=(rnd()*GH)|0;if(y>0&&y<GH-1)walls.add(key(x,y));}
+    walls.delete(key(player.x,player.y));walls.delete(key(exit.x,exit.y));
+    carvePath(player.x,player.y,exit.x,exit.y,rnd);
+    guards=[];
+    const path=new Set(bfsKeys(player.x,player.y));
+    for(let i=0;i<gCount;i++){
+      let x,y,g=0;
+      do{x=1+((rnd()*(GW-2))|0);y=1+((rnd()*(GH-3))|0);g++;}while((walls.has(key(x,y))||path.has(key(x,y))||(x===player.x&&y===player.y)||(x===exit.x&&y===exit.y)||guards.some(z=>z.x===x&&z.y===y))&&g<80);
+      if(g>=80){x=GW-2;y=1+i;}
+      let dir=(rnd()*4)|0;
+      for(let k=0;k<4;k++){const cand=(dir+k)%4;const tmp={x,y,dir:cand,range:visRange};if(!seenBy(tmp,player.x,player.y)){dir=cand;break;}}
+      guards.push({x,y,dir,patrol:boss?1:0,range:visRange});
+    }
+    if(!path.has(key(exit.x,exit.y))) continue;
+    if(!spotted()) break;
   }
-  stepMax=(n===1?30:Math.max(14,28-Math.floor(n/3)))+prog.stepLv*4;steps=stepMax;baits=prog.baitLv;
+  stepMax=(n<=2?36:Math.max(18,32-Math.floor(n/3)))+prog.stepLv*4;steps=stepMax;
+  baits=Math.max(1, prog.baitLv|0)+(boss?1:0);
   state='play';last=performance.now();
   show('startScr',false);show('lvlScr',false);show('shopScr',false);show('tutScr',false);show('pauseOv',false);show('overScr',false);
-  $('hint').textContent=boss?'👑 守卫会转向 · 摸到出口':'点邻格潜行 · 避开视野';
+  $('hint').textContent=boss?'👑 守卫会转向 · 可待机或用诱饵':'点高亮邻格移动，可待机等守卫转身';
   $('score').textContent=score;beep(660,.08);
+}
+function neighbors(x,y){
+  return [[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dy])=>({x:x+dx,y:y+dy})).filter(p=>inb(p.x,p.y)&&!walls.has(key(p.x,p.y)));
+}
+function bfsKeys(sx,sy){
+  const seen=new Set([key(sx,sy)]), q=[{x:sx,y:sy}];
+  while(q.length){const p=q.shift();for(const n of neighbors(p.x,p.y)){const k=key(n.x,n.y);if(!seen.has(k)){seen.add(k);q.push(n);}}}
+  return seen;
+}
+function carvePath(sx,sy,tx,ty,rnd){
+  if(bfsKeys(sx,sy).has(key(tx,ty))) return;
+  let x=sx,y=sy;
+  while(x!==tx||y!==ty){
+    walls.delete(key(x,y));
+    if(x!==tx && (y===ty || rnd()<0.5)) x+=Math.sign(tx-x);
+    else y+=Math.sign(ty-y);
+  }
+  walls.delete(key(tx,ty));
 }
 function seenBy(g,x,y){
   const D=[[1,0],[0,1],[-1,0],[0,-1]];
   const [dx,dy]=D[g.dir];
-  for(let i=1;i<=3;i++){
+  const range=g.range||3;
+  for(let i=1;i<=range;i++){
     const sx=g.x+dx*i,sy=g.y+dy*i;
     if(!inb(sx,sy)||walls.has(key(sx,sy)))break;
     // cone: also side cells at depth>=2
@@ -2284,11 +2317,10 @@ function inb(x,y){return x>=0&&y>=0&&x<GW&&y<GH;}
 function spotted(){return guards.some(g=>seenBy(g,player.x,player.y));}
 function guardAct(){
   for(const g of guards){
-    if(g.patrol||boss){if(Math.random()<.5)g.dir=(g.dir+1)%4;}
-    // step forward if clear
+    if(g.patrol||boss){if(((turn*13+g.x*7+g.y*3)&3)===0)g.dir=(g.dir+1)%4;}
     const D=[[1,0],[0,1],[-1,0],[0,-1]];
     const nx=g.x+D[g.dir][0],ny=g.y+D[g.dir][1];
-    if(inb(nx,ny)&&!walls.has(key(nx,ny))&&!(nx===exit.x&&ny===exit.y)){g.x=nx;g.y=ny;}
+    if(inb(nx,ny)&&!walls.has(key(nx,ny))&&!(nx===exit.x&&ny===exit.y)&&!guards.some(z=>z!==g&&z.x===nx&&z.y===ny)){g.x=nx;g.y=ny;}
     else g.dir=(g.dir+1)%4;
   }
 }
@@ -2306,12 +2338,23 @@ function moveTo(x,y){
 }
 function useBait(){
   if(baits<=0){toast('无诱饵');return;}
-  baits--;for(const g of guards)g.dir=(g.dir+2)%4;toast('诱饵！');beep(700,.1);
+  baits--;for(const g of guards)g.dir=(g.dir+2)%4;toast('诱饵！守卫转身');beep(700,.1);
+}
+function waitTurn(){
+  if(state!=='play')return;
+  steps--;score+=1;$('score').textContent=score;beep(480,.04);
+  guardAct();
+  if(spotted())return lose('被发现了');
+  if(steps<=0)return lose('步数耗尽');
+  turn++;
 }
 cv.addEventListener('pointerdown',e=>{
   if(state!=='play')return;e.preventDefault();const p=posOf(e);
-  // bait button
-  if(p.y>H-50&&p.x>W/2-50&&p.x<W/2+50){useBait();return;}
+  if(p.y>H-50){
+    if(p.x<W/2-4) waitTurn();
+    else useBait();
+    return;
+  }
   const pad=16,cw=(W-pad*2)/GW,ch=(H-100)/GH,ox=pad,oy=40;
   const cx=((p.x-ox)/cw)|0,cy=((p.y-oy)/ch)|0;
   if(cx>=0&&cy>=0&&cx<GW&&cy<GH)moveTo(cx,cy);
@@ -2326,7 +2369,7 @@ function win(){
   $('overH').textContent='潜入成功！';$('finalScore').textContent='★'.repeat(stars);$('overText').textContent='任务 '+lvl+' · +'+gain+'币 · 余步 '+steps;
   show('overScr',true);beep(880,.2);
 }
-function lose(msg){if(state!=='play')return;state='over';$('overH').textContent='失败';$('finalScore').textContent='💀';$('overText').textContent=(msg||'')+' · 得分 '+score;show('overScr',true);beep(160,.35,'triangle');}
+function lose(msg){if(state!=='play')return;state='over';prog.coins=(prog.coins||0)+8;saveProg(prog);$('overH').textContent='失败';$('finalScore').textContent='💀';$('overText').textContent=(msg||'')+' · 得分 '+score+' · 侦察+8币';show('overScr',true);beep(160,.35,'triangle');}
 function update(){}
 function draw(){
   if(FX)FX.stage(ctx,W,H,'#1a2040','#080c18');else{ctx.fillStyle='#080c18';ctx.fillRect(0,0,W,H);}
@@ -2347,9 +2390,16 @@ function draw(){
   for(const g of guards){if(FX)FX.orb(ctx,ox+g.x*cw+cw/2,oy+g.y*ch+ch/2,Math.min(cw,ch)/3,'#ff6b8a');else{ctx.fillStyle='#ff6b8a';ctx.beginPath();ctx.arc(ox+g.x*cw+cw/2,oy+g.y*ch+ch/2,Math.min(cw,ch)/3,0,7);ctx.fill();}}
   if(FX){FX.glow(ctx,'#ffd34d',10);FX.orb(ctx,ox+player.x*cw+cw/2,oy+player.y*ch+ch/2,Math.min(cw,ch)/3,'#ffd34d');FX.noGlow(ctx);}
   else{ctx.fillStyle='#ffd34d';ctx.beginPath();ctx.arc(ox+player.x*cw+cw/2,oy+player.y*ch+ch/2,Math.min(cw,ch)/3,0,7);ctx.fill();}
-  // bait btn
-  if(FX)FX.tile(ctx,W/2-50,H-44,100,36,'#ffcf33',8);else{ctx.fillStyle='#ffcf33';ctx.fillRect(W/2-50,H-44,100,36);}
-  ctx.fillStyle='#7b4a00';ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.fillText('诱饵×'+baits,W/2,H-22);
+  // highlight legal steps
+  for(const n of neighbors(player.x,player.y)){
+    ctx.fillStyle='rgba(250,204,21,.22)';
+    ctx.fillRect(ox+n.x*cw+3,oy+n.y*ch+3,cw-6,ch-6);
+  }
+  if(FX){FX.tile(ctx,16,H-44,150,36,'#e0f2fe',8);FX.tile(ctx,W-166,H-44,150,36,'#ffcf33',8);}
+  else{ctx.fillStyle='#e0f2fe';ctx.fillRect(16,H-44,150,36);ctx.fillStyle='#ffcf33';ctx.fillRect(W-166,H-44,150,36);}
+  ctx.fillStyle='#0f172a';ctx.font='bold 13px sans-serif';ctx.textAlign='center';
+  ctx.fillText('待机',91,H-22);
+  ctx.fillStyle='#7b4a00';ctx.fillText('诱饵×'+baits,W-91,H-22);
   ctx.fillStyle='#fff';ctx.font='13px sans-serif';ctx.textAlign='left';
   ctx.fillText('步数 '+steps+'/'+stepMax+(boss?' 👑':''),10,22);
 }
