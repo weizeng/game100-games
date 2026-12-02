@@ -76,9 +76,80 @@ for y in (-1.04, -.52, 0, .52, 1.04):
     loft("Dock plank", "#e2c296", [(-.29,-.23),(.29,-.23),(.29,.23),(-.29,.23)],
          [(1,y,.25),(1,y,.28)])
 
+def sculpt(name, center, scale, color, tilt=0):
+    """Smooth ellipsoid tilted in the portrait plane."""
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=40, ring_count=24, location=center)
+    obj = bpy.context.object
+    obj.name = name
+    obj.scale = scale
+    obj.rotation_euler[1] = tilt
+    for face in obj.data.polygons:
+        face.use_smooth = True
+    material = bpy.data.materials.new(name)
+    material.diffuse_color = tuple(int(color[i:i+2], 16)/255.0 for i in (0, 2, 4))
+    material.specular_intensity = .24
+    obj.data.materials.append(material)
+
+
+def render_navigator():
+    import base64
+    import tempfile
+    from mathutils import Vector
+
+    scene = bpy.data.scenes.new("Otter navigator")
+    bpy.context.screen.scene = scene
+    sculpt("Storm jacket", (0,0,.55), (.62,.42,.62), "165c65")
+    sculpt("Scarf", (0,-.02,.95), (.60,.45,.16), "ec592e", -.08)
+    sculpt("Scarf tail", (.32,-.37,.72), (.11,.09,.28), "f26a3b", -.23)
+    sculpt("Head", (0,-.01,1.46), (.78,.56,.64), "ac582b")
+    sculpt("Aviator cap", (0,.09,1.83), (.76,.54,.40), "633b2b")
+    sculpt("Chin", (0,-.32,1.26), (.57,.36,.39), "edbf86")
+    for side in (-1, 1):
+        sculpt("Ear", (side*.72,-.02,1.62), (.19,.16,.21), "aa623c")
+        sculpt("Inner ear", (side*.75,-.15,1.62), (.105,.055,.12), "773f32")
+        sculpt("Brow", (side*.31,-.44,1.57), (.24,.12,.22), "c38453", side*.16)
+        sculpt("Eye", (side*.30,-.546,1.56), (.123,.085,.15), "221b20")
+        sculpt("Catchlight", (side*.30-.032,-.62,1.61), (.039,.018,.043), "fff7df")
+        sculpt("Muzzle", (side*.204,-.567,1.30), (.263,.16,.174), "f7ca91", side*.12)
+        for dx,dz in ((0,0),(.085,.035),(.065,-.045)):
+            sculpt("Whisker root", (side*(.24+dx),-.716,1.3+dz), (.018,.014,.016), "754b36")
+        sculpt("Brass rim", (side*.32,-.34,1.97), (.31,.14,.214), "dfa54c", side*.20)
+        sculpt("Goggle lens", (side*.32,-.435,1.98), (.251,.09,.154), "1a8496", side*.20)
+        sculpt("Lens reflection", (side*.32-.045,-.511,2.025), (.101,.014,.026), "a2e2d8", -.30)
+        sculpt("Paw", (side*.45,-.32,.48), (.15,.17,.20), "bd7946", side*.37)
+    sculpt("Goggle bridge", (0,-.40,1.98), (.105,.09,.05), "704630")
+    sculpt("Nose", (0,-.716,1.405), (.141,.094,.088), "37252a")
+    sculpt("Nose glint", (-.034,-.795,1.442), (.039,.012,.014), "d39e83")
+    sculpt("Jacket badge", (-.21,-.385,.69), (.082,.032,.082), "e3b76c")
+    focus = Vector((0,0,1.14))
+    bpy.ops.object.camera_add(location=(1.12,-7.5,2.65))
+    scene.camera = bpy.context.object
+    scene.camera.rotation_euler = (focus-scene.camera.location).to_track_quat('-Z','Y').to_euler()
+    scene.camera.data.type = 'ORTHO'
+    scene.camera.data.ortho_scale = 2.55
+    for location, energy, tint in [((-3,-4,6),1.25,(1,.88,.74)), ((3,-4,3),.63,(.70,.91,1)), ((2,3,4),1.1,(1,.71,.44))]:
+        bpy.ops.object.lamp_add(type='AREA', location=location)
+        lamp = bpy.context.object
+        lamp.rotation_euler = (focus-lamp.location).to_track_quat('-Z','Y').to_euler()
+        lamp.data.energy, lamp.data.size, lamp.data.color = energy*.045, 4, tint
+    scene.render.resolution_x = scene.render.resolution_y = 320
+    scene.render.resolution_percentage = 100
+    scene.render.alpha_mode = 'STRAIGHT'
+    scene.render.image_settings.color_mode = 'RGBA'
+    with tempfile.TemporaryDirectory() as directory:
+        scene.render.filepath = os.path.join(directory, 'navigator.png')
+        bpy.ops.render.render(write_still=True)
+        with open(scene.render.filepath, 'rb') as png:
+            return base64.b64encode(png.read()).decode('ascii')
+
+
 with open(target, encoding="utf-8") as source:
     html = source.read()
 encoded = json.dumps(models, separators=(",", ":"))
+portrait = render_navigator()
+html, portraits = re.subn(r'(?m)^const NAVIGATOR_PNG = .*?;$',
+                         lambda _: 'const NAVIGATOR_PNG = "data:image/png;base64,' + portrait + '";', html)
+assert portraits == 1
 html, count = re.subn(r"(?m)^const MODELS = .*?;$", lambda _: "const MODELS = "+encoded+";", html)
 assert count == 1
 with open(target, "w", encoding="utf-8", newline="\n") as output:
