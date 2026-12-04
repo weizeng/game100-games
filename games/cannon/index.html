@@ -2195,7 +2195,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
     </span>
   </div>
   <div class="stagebox"><canvas id="cv"></canvas></div>
-  <p class="hint" id="hint">拖动调角 · 松手蓄力发射</p>
+  <p class="hint" id="hint">按住蓄力，拖动调角，松手发射</p>
 </div>
 <div class="overlay" id="startScr"><h1>💣 炮击堡垒</h1><p>拖动调整炮口角度，按住蓄力后松手发射，第 5/10/15 关迎战要塞首领！<br>v9（Gemini 优化：3 大战区天色主题、炮弹爆破波纹与伤害飘字、1×/2× 倍速）</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
@@ -2234,23 +2234,27 @@ const SKIES=[['#37474f','#1a237e'],['#451a03','#1c1917'],['#0f172a','#164e63']];
 
 const TUT=[['调角','按住并上下拖动调整炮口角度。','📐'],['蓄力','按住蓄力条满后松手发射炮弹。','💪'],['风力','注意顶部风力，弹道会被吹偏。','🌬'],['Boss','要塞首领血更厚、风力更大。','👑']];
 const SHOP=[{k:'powLv',name:'炮力',max:3,cost(){return 35+(prog.powLv|0)*28;},desc(){return '炮弹威力+'}},{k:'shellLv',name:'弹药',max:3,cost(){return 40+(prog.shellLv|0)*30;},desc(){return '炮弹+2'}},{k:'windLv',name:'风稳',max:2,cost(){return 45+(prog.windLv|0)*35;},desc(){return '风力减弱'}}];
+const GRAV=70,WINDK=2;
 let angle=Math.PI/4,charging=false,power=0,powerDir=1,shell=null,parts=[],fort,fhp=0,fmax=0,shellsLeft=0,wind=0,groundY=0,drag=false,rng,stars=[];
 function newWind(){const mag=Math.round((rng()*5-2.5)*(1-(prog.windLv|0)*0.35)+(boss?rng()>0.5?2:-2:0));wind=mag;}
-function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];waves=[];pops=[];rng=mulberry32(n*6101+4);groundY=H-70;angle=Math.PI/4;charging=false;power=0;powerDir=1;shell=null;parts=[];fmax=3+Math.min(5,(lvl/3)|0)+(boss?4:0);fhp=fmax;shellsLeft=10+(prog.shellLv|0)*2+(boss?2:0);fort={x:W-80,w:56+rng()*20,h:60+rng()*30};stars=[];for(let i=0;i<50;i++)stars.push({x:rng()*W,y:rng()*groundY*0.8,s:0.5+rng()*1.5});newWind();show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent=boss?'👑 要塞首领':'拖动调角，松手发射';}
-function fire(){if(shellsLeft<=0||shell)return;shellsLeft--;const sp=(6+power/100*13)*(1+(prog.powLv|0)*0.08);const CX=54;shell={x:CX+Math.cos(angle)*34,y:groundY-26-Math.sin(angle)*34,vx:Math.cos(angle)*sp,vy:-Math.sin(angle)*sp,trail:[]};beep(280,.1,'square');power=0;charging=false;}
+function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];waves=[];pops=[];rng=mulberry32(n*6101+4);groundY=H-70;angle=Math.PI/4;charging=false;power=0;powerDir=1;shell=null;parts=[];fmax=3+Math.min(5,(lvl/3)|0)+(boss?4:0);fhp=fmax;shellsLeft=10+(prog.shellLv|0)*2+(boss?2:0);fort={x:W-80,w:56+rng()*20,h:60+rng()*30};stars=[];for(let i=0;i<50;i++)stars.push({x:rng()*W,y:rng()*groundY*0.8,s:0.5+rng()*1.5});newWind();show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent=boss?'👑 要塞首领：按住蓄力，松手发射':'按住蓄力，拖动调角，松手发射';}
+function fire(){if(state!=='play')return false;if(shell){toast('炮弹飞行中');return false;}if(shellsLeft<=0){toast('没有炮弹了');return false;}shellsLeft--;const sp=(6+power/100*13)*(1+(prog.powLv|0)*0.08);const CX=54;shell={x:CX+Math.cos(angle)*34,y:groundY-26-Math.sin(angle)*34,vx:Math.cos(angle)*sp,vy:-Math.sin(angle)*sp,trail:[]};beep(280,.1,'square');power=0;charging=false;return true;}
+function aimFromEvent(e){const p=posOf(e);const CX=54,CY=groundY-26;angle=Math.max(0.15,Math.min(1.35,Math.atan2(CY-p.y,p.x-CX)));}
+function traceShot(powerVal,steps){const pts=[];const sp=(6+powerVal/100*13)*(1+(prog.powLv|0)*0.08);const CX=54,CY=groundY-26;let x=CX+Math.cos(angle)*34,y=CY-Math.sin(angle)*34,vx=Math.cos(angle)*sp,vy=-Math.sin(angle)*sp;pts.push({x,y});const dt=1/60;for(let i=0;i<steps;i++){vx+=wind*WINDK*dt;vy+=GRAV*dt;x+=vx*60*dt;y+=vy*60*dt;pts.push({x,y});if(y>=groundY||x>W+30||x<-30)break;}return pts;}
 function explode(x,y){beep(120,.3,'sawtooth');waves.push({x,y,r:10,t:0,col:'#ff7043'});for(let i=0;i<14;i++){const a=rng()*6.28,sp=1+rng()*4;parts.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp-1,life:0.5+rng()*0.4,col:i%2?'#ff7043':'#ffd740',s:2+rng()*2});}
   const hit=Math.abs(x-fort.x)<fort.w/2+30&&y>groundY-fort.h-30;if(hit){const dmg=Math.max(1,1+((prog.powLv|0)/2)|0);fhp-=dmg;score+=200;$('score').textContent=score;pops.push({x:fort.x,y:groundY-fort.h-14,txt:'💥 -'+dmg,col:'#fde047',t:0});if(FX)FX.burst(sparks,fort.x,groundY-fort.h/2,'#ff7043',12);if(fhp<=0)win();}
   else if(shellsLeft<=0)setTimeout(()=>{if(state==='play'&&fhp>0&&!shell)lose('炮弹耗尽');},400);}
 function win(){if(state!=='play')return;score+=shellsLeft*50;$('score').textContent=score;const stars=shellsLeft>=6?3:shellsLeft>=3?2:1;finishWin(stars,50+stars*12+(boss?55:0)+shellsLeft*5,'堡垒攻陷！');}
 function lose(msg){if(state!=='play')return;finishLose(msg);}
 function update(dt){for(let i=waves.length-1;i>=0;i--){waves[i].t+=dt*2.4;if(waves[i].t>=1)waves.splice(i,1);}for(let i=pops.length-1;i>=0;i--){pops[i].t+=dt;pops[i].y-=dt*32;if(pops[i].t>=0.9)pops.splice(i,1);}if(charging){power+=powerDir*110*dt;if(power>=100){power=100;powerDir=-1;}if(power<=0){power=0;powerDir=1;}}
-  if(shell){shell.vx+=wind*0.35*dt;shell.vy+=280*dt;shell.x+=shell.vx*60*dt;shell.y+=shell.vy*60*dt;shell.trail.push({x:shell.x,y:shell.y});if(shell.trail.length>16)shell.trail.shift();
+  if(shell){shell.vx+=wind*WINDK*dt;shell.vy+=GRAV*dt;shell.x+=shell.vx*60*dt;shell.y+=shell.vy*60*dt;shell.trail.push({x:shell.x,y:shell.y});if(shell.trail.length>16)shell.trail.shift();
     if(shell.x>fort.x-fort.w/2-6&&shell.x<fort.x+fort.w/2+6&&shell.y>groundY-fort.h&&shell.y<groundY+6){explode(shell.x,shell.y);shell=null;}
     else if(shell.y>=groundY||shell.x>W+30||shell.x<-30){explode(Math.min(W,Math.max(0,shell.x)),groundY);shell=null;}}
   for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.x+=p.vx;p.y+=p.vy;p.vy+=0.2;p.life-=dt;if(p.life<=0)parts.splice(i,1);}}
-cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault();drag=true;charging=true;power=10;powerDir=1;});
-cv.addEventListener('pointermove',e=>{if(!drag||state!=='play')return;const p=posOf(e);const CX=54,CY=groundY-26;angle=Math.max(0.15,Math.min(1.35,Math.atan2(CY-p.y,p.x-CX)));});
-cv.addEventListener('pointerup',e=>{if(!drag)return;drag=false;if(charging)fire();});
+cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault();try{cv.setPointerCapture(e.pointerId);}catch(_){}drag=true;charging=true;power=Math.max(10,power);powerDir=power>=100?-1:1;aimFromEvent(e);});
+cv.addEventListener('pointermove',e=>{if(!drag||state!=='play')return;aimFromEvent(e);});
+cv.addEventListener('pointerup',e=>{if(!drag)return;drag=false;try{cv.releasePointerCapture(e.pointerId);}catch(_){}if(charging){const ok=fire();if(!ok){charging=false;power=0;}}});
+cv.addEventListener('pointercancel',()=>{if(!drag)return;drag=false;charging=false;power=0;});
 function draw(){const sk=SKIES[Math.min(2,Math.floor((lvl-1)/5))];if(FX)FX.stage(ctx,W,H,sk[0],sk[1]);else{ctx.fillStyle=sk[1];ctx.fillRect(0,0,W,H);}if(state!=='play'&&state!=='pause')return;
   stars.forEach(s=>{ctx.fillStyle='#fff6';ctx.fillRect(s.x,s.y,s.s,s.s);});
   ctx.fillStyle='#2e7d32';ctx.fillRect(0,groundY,W,H-groundY);
@@ -2267,11 +2271,12 @@ function draw(){const sk=SKIES[Math.min(2,Math.floor((lvl-1)/5))];if(FX)FX.stage
   ctx.font='bold 14px sans-serif';ctx.textAlign='center';
   for(const p of pops){ctx.globalAlpha=1-p.t/0.9;ctx.fillStyle=p.col;ctx.fillText(p.txt,p.x,p.y);}
   ctx.globalAlpha=1;
+  if(charging&&!shell){const pts=traceShot(power,48);ctx.save();ctx.setLineDash([6,6]);ctx.strokeStyle='rgba(255,215,64,.7)';ctx.lineWidth=2;ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.stroke();if(pts.length){const q=pts[pts.length-1];ctx.setLineDash([]);ctx.fillStyle='rgba(255,215,64,.85)';ctx.beginPath();ctx.arc(q.x,q.y,4,0,7);ctx.fill();}ctx.restore();}
   // power bar
   ctx.fillStyle='rgba(255,255,255,.2)';ctx.fillRect(20,20,W-40,10);ctx.fillStyle='#ff7043';ctx.fillRect(20,20,(W-40)*power/100,10);
   ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.textAlign='left';ctx.fillText('弹'+shellsLeft+' HP'+fhp+' 风'+(wind===0?'—':(wind>0?'→':'←')+Math.abs(wind))+(boss?' 👑':''),10,H-14);
   if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);}
-window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);fhp=0;win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,score,boss,fhp,shellsLeft}}};
+window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},fire(){return fire();},aim(a,p){if(a!=null)angle=a;if(p!=null)power=p;},trace(p){return traceShot(p==null?power:p,80);},win(){if(state!=='play')startLevel(lvl||1);fhp=0;win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,score,boss,fhp,shellsLeft,angle,power,shell:!!shell,wind,GRAV}}};
 
 
 function finishWin(stars,gain,title){state='over';const prev=prog.stars[lvl]|0;if(stars>prev)prog.stars[lvl]=stars;prog.coins+=gain;if(lvl>=prog.unlock&&lvl<TOTAL)prog.unlock=lvl+1;saveProg(prog);if(score>best){best=score;UI.storageSet(HK,best);$('best').textContent=best;}$('overH').textContent=title||'过关！';$('finalScore').textContent='★'.repeat(stars);$('overText').textContent='关卡 '+lvl+' · +'+gain+'币';show('overScr',true);beep(880,.2);}

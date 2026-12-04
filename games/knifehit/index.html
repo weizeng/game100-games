@@ -2201,12 +2201,13 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <p class="hint" id="hint">点屏幕掷刀插入木桩</p>
   
 </div>
-<div class="overlay" id="startScr"><h1>🔪 飞刀入木</h1><p>v4（Gemini 优化：4大工坊主题、插刀震波与火花特效、1×/2×倍速）<br>把握时机把飞刀插满旋转木桩。<br>40 关递进，每 5 关 Boss 桩。<br>收集苹果解锁刀皮肤。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
+<div class="overlay" id="startScr"><h1>🔪 飞刀入木</h1><p>把握时机把飞刀插满旋转木桩。已插的刀会跟着转，再插到同一位置就会撞刀失败。<br>40 关递进，每 5 关 Boss 桩。收集苹果解锁刀皮肤。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button><button class="btn ghost" id="howBtn">怎么撞刀</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
 <div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="menuBtn">选关</button></div></div>
 <div class="overlay hidden" id="overScr"><h2 id="overH">过关！</h2><div class="score" id="finalScore">★★★</div><p id="overText"></p><div class="rowbtns"><button class="btn" id="nextBtn">下一关</button><button class="btn ghost" id="againBtn">再玩一次</button><button class="btn ghost" id="menu2Btn">选关</button></div></div>
+<div class="overlay hidden" id="howScr"><h2>怎么撞刀</h2><canvas id="howCv" width="360" height="280" style="width:min(100%,320px);aspect-ratio:360/280;border-radius:16px;background:#3a2616;display:block;margin:8px auto"></canvas><p id="howP">已插在木桩上的刀会跟着转。新刀插到同一位置就会「撞刀」失败；对准空隙再点屏幕就能插稳。</p><div class="rowbtns"><button class="btn" id="howOk">我明白了</button></div></div>
 <div id="toast"></div>
 <script>
 'use strict';
@@ -2257,18 +2258,23 @@ function spec(n){
   return{need,spd,mode,spikes,apples,boss};
 }
 function startLevel(n){
-  lvl=n; const sp=spec(n); boss=sp.boss; need=sp.need; left=need; knives=[]; apples=[]; spikes=[]; shattered=false; usedRevive=false;
-  angle=0; spd=sp.spd; dir=1; pulseT=0;
-  const rnd=mulberry32(n*1337);
-  for(let i=0;i<sp.spikes;i++) spikes.push(rnd()*Math.PI*2);
-  for(let i=0;i<sp.apples;i++) apples.push({a:rnd()*Math.PI*2, hit:false});
-  // pre-stuck starter knives on higher levels
-  const pre=Math.min(3, Math.floor(n/8));
-  for(let i=0;i<pre;i++) knives.push(rnd()*Math.PI*2);
-  state='play'; last=performance.now();
-  show('startScr',false);show('lvlScr',false);show('shopScr',false);show('tutScr',false);show('pauseOv',false);show('overScr',false);
-  $('statLine').textContent=`关 ${n} · 刀 ${left}`; $('hint').textContent=boss?'👑 Boss 桩：转速怪异，点屏幕掷刀':'点屏幕任意处掷刀 · 避开已插的刀与刺';
-  beep(660,.1); game._sp=sp;
+  const begin=()=>{
+    lvl=n; const sp=spec(n); boss=sp.boss; need=sp.need; left=need; knives=[]; apples=[]; spikes=[]; shattered=false; usedRevive=false;
+    angle=0; spd=sp.spd; dir=1; pulseT=0;
+    const rnd=mulberry32(n*1337);
+    for(let i=0;i<sp.spikes;i++) spikes.push(rnd()*Math.PI*2);
+    for(let i=0;i<sp.apples;i++) apples.push({a:rnd()*Math.PI*2, hit:false});
+    // pre-stuck starter knives on higher levels; early levels get two opposite knives so collision is visible
+    const pre=Math.min(3, Math.floor(n/8));
+    if(pre>0){ for(let i=0;i<pre;i++) knives.push(rnd()*Math.PI*2); }
+    else if(n<=3){ knives.push(0, Math.PI); }
+    state='play'; last=performance.now();
+    show('startScr',false);show('lvlScr',false);show('shopScr',false);show('tutScr',false);show('pauseOv',false);show('overScr',false);show('howScr',false);
+    $('statLine').textContent=`关 ${n} · 刀 ${left}`; $('hint').textContent=boss?'👑 Boss 桩：转速怪异，避开已插的刀再点屏幕':'点屏幕掷刀，避开已插的刀与刺，撞刀会失败';
+    beep(660,.1); game._sp=sp;
+  };
+  if(!prog.seenHitDemo){ prog.seenHitDemo=1; saveProg(prog); openHow(begin); return; }
+  begin();
 }
 const game={_sp:null};
 
@@ -2290,7 +2296,7 @@ function fail(){
   if(!usedRevive && prog.reviveLv>0){ usedRevive=true; toast('复活！'); beep(800,.15); return; }
   if(!usedRevive && prog.coins>=20){ /* offer not auto */ }
   state='over'; $('overH').textContent='撞刀了'; $('finalScore').textContent='关 '+lvl;
-  $('overText').textContent='再试一次，把握空隙'; show('overScr',true); $('nextBtn').style.display='none'; beep(160,.35,'sawtooth');
+  $('overText').textContent='飞刀碰到了已插入的刀或木刺。等空隙转过来再掷。'; show('overScr',true); $('nextBtn').style.display='none'; beep(160,.35,'sawtooth');
 }
 function win(){
   shattered=true; state='over';
@@ -2349,8 +2355,87 @@ function draw(){
   ctx.globalAlpha=1;
   if(FX) FX.drawBurst(ctx,sparks);
 }
+
+const howCv=$('howCv'), howCtx=howCv.getContext('2d');
+let howOn=false, howAfter=null, howT=0, howRaf=0;
+function drawHowDemo(t){
+  if(!howOn) return;
+  const ctx=howCtx, w=360, h=280;
+  ctx.fillStyle='#3a2616'; ctx.fillRect(0,0,w,h);
+  const cx=w/2, cy=116, R=62, ang=t/900;
+  const stuck=[0, Math.PI*0.72];
+  const cycle=3400, ph=(t%cycle)/cycle;
+  ctx.save(); ctx.translate(cx,cy); ctx.rotate(ang);
+  ctx.fillStyle='#A0522D'; ctx.beginPath(); ctx.arc(0,0,R,0,7); ctx.fill();
+  ctx.strokeStyle='#5D2E0C'; ctx.lineWidth=4; ctx.beginPath(); ctx.arc(0,0,R,0,7); ctx.stroke();
+  function drawKnife(a, col, extra){
+    ctx.save(); ctx.rotate(a);
+    ctx.fillStyle=col; ctx.fillRect(-4, -R-40-(extra||0), 8, 44+(extra||0));
+    ctx.beginPath(); ctx.moveTo(0,-R+10); ctx.lineTo(-6,-R); ctx.lineTo(6,-R); ctx.fill();
+    ctx.restore();
+  }
+  stuck.forEach(a=>drawKnife(a,'#E8ECF0'));
+  ctx.restore();
+  let flying=null, banner='', bcol='#ffe08a';
+  if(ph<0.42){
+    const p=ph/0.42;
+    flying={x:cx, y:h-24-(h-24-(cy+R))*p, hit:false};
+    banner='对准空隙掷刀';
+  } else if(ph<0.55){
+    flying={x:cx, y:cy+R, hit:true};
+    banner='撞刀了！同一位置不能再插';
+    bcol='#ff6b6b';
+  } else if(ph<0.88){
+    const p=(ph-0.55)/0.33;
+    const gap=Math.PI*0.36;
+    const tx=cx+Math.sin(ang+gap)*R, ty=cy+Math.cos(ang+gap)*R;
+    flying={x:cx+(tx-cx)*Math.min(1,p*1.15), y:(h-24)+(ty-(h-24))*Math.min(1,p*1.15), hit:false, rot:ang+gap};
+    banner=p>0.75?'插稳了，避开已插的刀':'瞄准空隙再掷';
+    bcol=p>0.75?'#8dff8a':'#ffe08a';
+    if(p>0.75){
+      ctx.save(); ctx.translate(cx,cy); ctx.rotate(ang); drawKnife(gap,'#FFB21E'); ctx.restore();
+    }
+  } else {
+    ctx.save(); ctx.translate(cx,cy); ctx.rotate(ang); drawKnife(Math.PI*0.36,'#FFB21E'); ctx.restore();
+    banner='插稳了，避开已插的刀';
+    bcol='#8dff8a';
+  }
+  if(flying){
+    ctx.save();
+    if(flying.hit){ ctx.globalAlpha=0.4+0.6*Math.abs(Math.sin(t/40)); ctx.fillStyle='#ff5252'; }
+    else ctx.fillStyle='#FFB21E';
+    ctx.translate(flying.x, flying.y);
+    ctx.fillRect(-4,-22,8,36);
+    ctx.beginPath(); ctx.moveTo(0,-28); ctx.lineTo(-6,-18); ctx.lineTo(6,-18); ctx.fill();
+    ctx.restore();
+    if(flying.hit){
+      ctx.strokeStyle='rgba(255,80,80,.8)'; ctx.lineWidth=3;
+      ctx.beginPath(); ctx.arc(cx, cy+R, 16+((t/50)%8), 0, 7); ctx.stroke();
+    }
+  }
+  ctx.fillStyle=bcol; ctx.font='bold 16px sans-serif'; ctx.textAlign='center';
+  ctx.fillText(banner, cx, h-18);
+}
+function howLoop(t){ if(!howOn) return; howT=t; drawHowDemo(t); howRaf=requestAnimationFrame(howLoop); }
+function openHow(done){
+  howAfter=typeof done==='function'?done:null;
+  show('howScr',true);
+  howOn=true;
+  if(howRaf) cancelAnimationFrame(howRaf);
+  howRaf=requestAnimationFrame(howLoop);
+}
+function closeHow(){
+  show('howScr',false);
+  howOn=false;
+  if(howRaf){ cancelAnimationFrame(howRaf); howRaf=0; }
+  const cb=howAfter; howAfter=null;
+  if(cb) cb();
+}
+$('howBtn').onclick=()=>openHow(null);
+$('howOk').onclick=closeHow;
 function frame(t){ const dt=Math.min(.05,(t-last)/1000); last=t; update(dt); draw(); requestAnimationFrame(frame); }
 requestAnimationFrame(frame);
+window.__T={go(n){prog.seenTut=1;prog.seenHitDemo=1;saveProg(prog);startLevel(n|0||1);},how(){openHow(null);},state(){return{state,lvl,left,need,knives:knives.slice(),spikes:spikes.slice()}}};
 
 function openLevels(){
   show('startScr',false);show('shopScr',false);show('overScr',false);show('lvlScr',true);
