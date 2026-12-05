@@ -2204,9 +2204,10 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   </div>
   <div class="subbar"><span id="goalLbl">飞行</span><div class="prog"><i id="progI"></i></div><span id="infoT"></span></div>
   <div class="stagebox" id="box"><canvas id="cv"></canvas></div>
-  <div class="hint">按住上升松开下落 · 穿越峡谷缺口 · 顺路收集金币</div>
+  <div class="hint">按住上升松开下落 · 点「加速上升」或双击可短促冲高 · 穿越峡谷缺口</div>
+  <div class="aids"><button type="button" id="boostBtn" aria-label="加速上升">⚡ 加速上升</button></div>
 </div>
-<div class="overlay" id="startScr"><h1>🚁 直升机</h1><p>15 关穿越翡翠峡谷、暮色赤壁与雷暴夜谷，挑战越来越窄的峡谷缺口！<br>第 5/10/15 关迎战峡谷风暴与终末裂谷，升级转子推力与护盾。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始飞行</button></div>
+<div class="overlay" id="startScr"><h1>🚁 直升机</h1><p>15 关穿越翡翠峡谷、暮色赤壁与雷暴夜谷，挑战越来越窄的峡谷缺口！<br>按住上升，需要迅速抬升时点「加速上升」或双击画面短促冲高。<br>第 5/10/15 关迎战峡谷风暴与终末裂谷，升级转子推力与护盾。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始飞行</button></div>
 <div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH">教程</h2><div id="tutPic"></div><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
 <div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><p id="pauseInfo"></p><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="restartBtn">重新开始</button><button class="btn ghost" id="menuBtn">选择关卡</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
@@ -2331,20 +2332,39 @@ const LV=[
  {boss:{name:'终末裂谷',need:12,spd:250,gap:55,wall:2,shake:1}}
 ];
 const CANYONS=[{top:'#2e7d32',bot:'#1b5e20',wall:'#66bb6a',name:'翡翠峡谷'},{top:'#8d3b22',bot:'#3e170c',wall:'#e07a5f',name:'暮色赤壁'},{top:'#1e3a5f',bot:'#0b1829',wall:'#4fc3f7',name:'雷暴夜谷'}];
-let L,pl,walls,holding,lives,score,ended,raf=0,last=0,fast=1,need,passed,spawnX,boss,shield,sparks,thrust,grav,shakeT,rings=[],pops=[],coins=[];
+let L,pl,walls,holding,holdInput,lives,score,ended,raf=0,last=0,fast=1,need,passed,spawnX,boss,shield,sparks,thrust,grav,shakeT,rings=[],pops=[],coins=[],boostT=0,boostCd=0,boostSafe=0,lastTap=0,exhaust=[];
+const BOOST_DUR=0.5,BOOST_CD=2.6;
+function boostReady(){return Kit.state==='play'&&!ended&&boostT<=0&&boostCd<=0;}
+function syncBoostBtn(){const b=$('boostBtn');if(!b)return;const on=boostT>0,ready=boostReady();
+  b.disabled=!ready&&!on;b.classList.toggle('on',on);
+  b.textContent=on?'⚡ 加速中':(boostCd>0?('⚡ 冷却 '+Math.ceil(boostCd)+'s'):'⚡ 加速上升');}
+function triggerBoost(){if(!boostReady())return false;boostT=BOOST_DUR;boostCd=BOOST_DUR+BOOST_CD;holding=true;if(pl)pl.vy=Math.max(-360,pl.vy-180);
+  Kit.tone(240,.22,'sawtooth',.1,520);Kit.tone(520,.18,'triangle',.08,880,.05);Kit.vibrate(18);
+  rings.push({x:pl.x,y:pl.y,r:28,t:0.4,m:0.4,c:'#ffe082'});pops.push({x:pl.x,y:pl.y-16,txt:'加速!',c:'#ffe082',t:0.7});
+  if(FX)FX.burst(sparks,pl.x,pl.y+8,'#ffd54f',10);syncBoostBtn();return true;}
 $('spdBtn').onclick=()=>{fast=fast===1?2:1;$('spdBtn').textContent=fast+'×';};
-function start(i){L=LV[i];score=0;ended=false;walls=[];coins=[];rings=[];pops=[];passed=0;holding=false;sparks=[];shakeT=0;lives=3+Kit.up('life');shield=Kit.up('shield');
+function start(i){L=LV[i];score=0;ended=false;walls=[];coins=[];rings=[];pops=[];passed=0;holding=false;holdInput=false;sparks=[];shakeT=0;boostT=0;boostCd=0;boostSafe=0;lastTap=0;exhaust=[];lives=3+Kit.up('life');shield=Kit.up('shield');
   const b=L.boss||L;need=b.need;thrust=480*(1+Kit.up('thrust')*.14);grav=360;
   pl={x:80,y:H/2,vy:0,r:12};spawnX=W+40;boss=L.boss?{name:L.boss.name}:null;
   for(let k=0;k<3;k++)mkWall(spawnX+k*160);hud();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);}
 function mkWall(x){const b=L.boss||L;const gap=b.gap-(b.wall?8:0);const top=30+Math.random()*(H-60-gap);walls.push({x,top,gap,passed:false});if(Math.random()<0.65)coins.push({x:x+20,y:top+gap*0.5,r:10,got:false});}
-cv.addEventListener('pointerdown',e=>{e.preventDefault();if(Kit.state!=='play'||ended)return;holding=true;Kit.sfx('tap');});
-cv.addEventListener('pointerup',()=>{holding=false;});
-cv.addEventListener('pointercancel',()=>{holding=false;});
+cv.addEventListener('pointerdown',e=>{e.preventDefault();if(Kit.state!=='play'||ended)return;holdInput=true;holding=true;const now=performance.now();if(now-lastTap<280)triggerBoost();lastTap=now;if(boostT<=0)Kit.sfx('tap');});
+cv.addEventListener('pointerup',()=>{holdInput=false;if(boostT<=0)holding=false;});
+cv.addEventListener('pointercancel',()=>{holdInput=false;if(boostT<=0)holding=false;});
+const boostBtn=$('boostBtn');
+if(boostBtn){boostBtn.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();triggerBoost();});}
+addEventListener('keydown',e=>{if(e.repeat||Kit.state!=='play'||ended)return;if(e.code==='Space'||e.code==='ArrowUp'){e.preventDefault();holdInput=true;holding=true;}if(e.code==='KeyB'||e.code==='ShiftLeft'||e.code==='ShiftRight'){e.preventDefault();triggerBoost();}});
+addEventListener('keyup',e=>{if(e.code==='Space'||e.code==='ArrowUp'){holdInput=false;if(boostT<=0)holding=false;}});
 function hitWall(w){const y1=w.top,y2=w.top+w.gap;return pl.x+pl.r>w.x&&pl.x-pl.r<w.x+40&&(pl.y-pl.r<y1||pl.y+pl.r>y2);}
 function upd(dt){if(ended)return;const b=L.boss||L;
   rings=rings.filter(r=>(r.t-=dt)>0);pops=pops.filter(p=>{p.y-=20*dt;return(p.t-=dt)>0;});
-  if(holding)pl.vy-=thrust*dt;pl.vy+=grav*dt;pl.vy=Math.max(-280,Math.min(280,pl.vy));pl.y+=pl.vy*dt;
+  if(boostT>0){boostT-=dt;if(boostT<=0){boostT=0;boostSafe=0.3;holding=!!holdInput;}else holding=true;
+    for(let i=0;i<2;i++)exhaust.push({x:pl.x+(Math.random()-.5)*10,y:pl.y+pl.r+2,vy:80+Math.random()*60,t:0.28,r:3+Math.random()*2});}
+  if(boostCd>0)boostCd=Math.max(0,boostCd-dt);if(boostSafe>0)boostSafe=Math.max(0,boostSafe-dt);
+  exhaust=exhaust.filter(p=>{p.y+=p.vy*dt;p.t-=dt;return p.t>0;});
+  const climb=(holding?thrust:0)+(boostT>0?thrust:0);
+  if(climb)pl.vy-=climb*dt;pl.vy+=grav*dt;pl.vy=Math.max(boostT>0?-360:-280,Math.min(280,pl.vy));pl.y+=pl.vy*dt;
+  if((boostT>0||boostSafe>0)&&pl.vy<0){const head=pl.y-pl.r;if(head<56){pl.vy=Math.max(pl.vy,-40-head*4);if(head<10){pl.y=pl.r+10;pl.vy=Math.max(0,pl.vy);}}}
   if(pl.y<pl.r||pl.y>H-pl.r){if(shield>0){shield--;pl.y=Math.max(pl.r,Math.min(H-pl.r,pl.y));pl.vy*=-.3;Kit.toast('护盾！');}
     else return endLv(false,'撞边界');}
   const spd=b.spd;for(const w of walls){w.x-=spd*dt;if(!w.passed&&w.x+40<pl.x){w.passed=true;passed++;score+=20;Kit.sfx('good');rings.push({x:pl.x,y:pl.y,r:24,t:0.28,m:0.28,c:'#81c784'});pops.push({x:pl.x,y:pl.y-14,txt:'+20',c:'#a5d6a7',t:0.55});if(FX)FX.burst(sparks,pl.x,pl.y,'#66bb6a',8);}}
@@ -2356,7 +2376,8 @@ function upd(dt){if(ended)return;const b=L.boss||L;
   if(passed>=need)return endLv(true);hud();}
 function hud(){$('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('hitT').textContent=passed+'/'+need;$('score').textContent=score;
   $('goalLbl').textContent=boss?'👑 '+boss.name:'缺口 '+passed+'/'+need;$('progI').style.width=Math.min(100,passed/need*100)+'%';
-  $('infoT').textContent=(holding?'升':'降')+' 盾'+shield;}
+  $('infoT').textContent=(boostT>0?'加速':(holding?'升':'降'))+' 盾'+shield+(boostCd>0&&boostT<=0?' 冷却':'');
+  syncBoostBtn();}
 function endLv(won,why){if(ended)return;ended=true;holding=false;
   if(won){const st=passed>=need&&shield>0?3:lives>=2?2:1;setTimeout(()=>Kit.win(st,score,boss?'击败 '+boss.name:'穿越 '+passed),300);}
   else setTimeout(()=>Kit.lose(why,score),250);}
@@ -2371,6 +2392,8 @@ function draw(){
   for(const c of coins){if(S)S.coin(ctx,c.x,c.y,c.r);else{ctx.fillStyle='#ffd54f';ctx.beginPath();ctx.arc(c.x,c.y,c.r,0,7);ctx.fill();}}
   for(const r of rings){ctx.save();ctx.globalAlpha=r.t/r.m;ctx.strokeStyle=r.c;ctx.lineWidth=2;ctx.beginPath();ctx.arc(r.x,r.y,r.r*(1.2-r.t/r.m),0,7);ctx.stroke();ctx.restore();}
   if(shield>0){ctx.strokeStyle='rgba(56,189,248,.8)';ctx.lineWidth=2.4;ctx.beginPath();ctx.arc(pl.x,pl.y,pl.r+7,0,7);ctx.stroke();}
+  if(boostT>0){ctx.save();ctx.strokeStyle='rgba(255,224,130,.85)';ctx.lineWidth=2.6;ctx.beginPath();ctx.arc(pl.x,pl.y,pl.r+11,0,7);ctx.stroke();ctx.restore();}
+  for(const p of exhaust){ctx.save();ctx.globalAlpha=Math.max(0,p.t*3);ctx.fillStyle='#ffe082';ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,7);ctx.fill();ctx.restore();}
   if(S)S.copter(ctx,pl.x,pl.y,pl.r+2,{vy:pl.vy});
   else{ctx.fillStyle='#81c784';ctx.beginPath();ctx.arc(pl.x,pl.y,pl.r,0,7);ctx.fill();}
   for(const p of pops){ctx.save();ctx.globalAlpha=Math.min(1,p.t*2);ctx.fillStyle=p.c;ctx.font='bold 11px sans-serif';ctx.textAlign='center';ctx.fillText(p.txt,p.x,p.y);ctx.restore();}
@@ -2378,16 +2401,18 @@ function draw(){
 }
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}
 addEventListener('resize',layout);layout();
-Kit.init({id:'copter',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,start:start,stop:()=>{ended=true;holding=false;},pause:()=>{holding=false;},
-  note:()=>'按住上升穿越峡谷缺口，缺口越来越窄',
+Kit.init({id:'copter',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,start:start,stop:()=>{ended=true;holding=false;holdInput=false;boostT=0;},pause:()=>{holding=false;holdInput=false;},
+  note:()=>'按住上升穿越峡谷缺口；加速上升可短促冲高，冷却后可用',
   tut:[['升空','按住旋翼上升。','🚁'],
        ['下落','松开受重力下落。','⬇️'],
+       ['加速','点「加速上升」或双击画面，短促冲高穿过窄缺口，冷却后可再用。','⚡'],
        ['缺口','从上下岩壁间的缺口飞过。','🪨'],
        ['Boss','风暴与双壁更凶，可升级推力护盾。','👑']],
   ups:[{k:'thrust',ic:'🌀',name:'转子推力',desc:'升得更快',max:2,cost:l=>28+l*30},
        {k:'shield',ic:'🛡️',name:'护盾',desc:'开局+1 盾',max:2,cost:l=>30+l*32},
        {k:'life',ic:'❤️',name:'额外命',desc:'+1 命',max:2,cost:l=>32+l*34,stars:5}]});
-window.__T.state=()=>({passed,need,ended,spd:(L&&(L.boss||L).spd),gap:(L&&(L.boss||L).gap)});
+window.__T.state=()=>({passed,need,ended,spd:(L&&(L.boss||L).spd),gap:(L&&(L.boss||L).gap),boostT,boostCd,holding,y:pl&&pl.y,vy:pl&&pl.vy});
+window.__T.boost=()=>triggerBoost();
 window.__T.fast=k=>{fast=k;};
 window.__T.cheatWin=()=>{passed=need;endLv(true);};
 window.__T.solve=()=>{if(ended||Kit.state!=='play')return;passed=need;endLv(true);};
