@@ -52,6 +52,41 @@ class UserData(context: Context) {
     }
     fun getFavoriteIds(): Set<String> = prefs.getStringSet("fav_ids", emptySet()) ?: emptySet()
 
+    // ===== 本机置顶（我要置顶 / 好玩自动置顶，首页最前展示） =====
+    fun getPinnedIds(): List<String> {
+        val raw = prefs.getString(KEY_PINNED, null) ?: return emptyList()
+        return raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    fun isPinned(gameId: String): Boolean = gameId.isNotBlank() && gameId in getPinnedIds()
+
+    fun pinGame(gameId: String) {
+        if (gameId.isBlank()) return
+        val list = getPinnedIds().toMutableList()
+        list.remove(gameId)
+        list.add(0, gameId)
+        while (list.size > PINNED_CAP) list.removeAt(list.lastIndex)
+        prefs.edit().putString(KEY_PINNED, list.joinToString(",")).apply()
+    }
+
+    fun unpinGame(gameId: String) {
+        if (gameId.isBlank()) return
+        val list = getPinnedIds().toMutableList()
+        if (list.remove(gameId)) {
+            prefs.edit().putString(KEY_PINNED, list.joinToString(",")).apply()
+        }
+    }
+
+    fun togglePin(gameId: String): Boolean {
+        return if (isPinned(gameId)) {
+            unpinGame(gameId)
+            false
+        } else {
+            pinGame(gameId)
+            true
+        }
+    }
+
     // ===== 最高分（本机） =====
     fun getBestScore(gameId: String): Int = prefs.getInt("score_$gameId", 0)
     fun reportScore(gameId: String, score: Int): Boolean {
@@ -104,7 +139,9 @@ class UserData(context: Context) {
         private const val KEY_DEVICE_ID = "leaderboard_device_id"
         private const val KEY_NICKNAME = "leaderboard_nickname"
         private const val KEY_RECENT = "recent_plays"
+        private const val KEY_PINNED = "pinned_games"
         private const val RECENT_CAP = 20
+        private const val PINNED_CAP = 20
         const val DEFAULT_NICKNAME = "玩家"
     }
 }

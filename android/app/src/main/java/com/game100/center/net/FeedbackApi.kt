@@ -14,16 +14,24 @@ import java.nio.charset.StandardCharsets
  */
 object FeedbackApi {
 
-    /** 与 SQL check + App 芯片一致 */
+    /** 与 SQL check + App 芯片一致；新增类别带向后兼容回退 */
     val CATEGORIES = listOf(
+        Category("pin_recommend", "📌 我要置顶/强烈推荐", gameOnly = true, fallbackTag = "[我要置顶]"),
+        Category("love_more", "🌟 好玩！求升级/做变体", gameOnly = true, fallbackTag = "[好玩求升级/变体]"),
         Category("crash_black", "闪退/黑屏"),
         Category("stuck", "玩法卡死"),
         Category("visual", "画面异常"),
+        Category("controls", "操作不顺手/太难", fallbackTag = "[操作不顺手]"),
         Category("hard_to_find", "找不到游戏"),
         Category("other", "其他")
     )
 
-    data class Category(val id: String, val label: String)
+    data class Category(
+        val id: String,
+        val label: String,
+        val gameOnly: Boolean = false,
+        val fallbackTag: String? = null
+    )
 
     data class Feedback(
         val id: String,
@@ -51,10 +59,35 @@ object FeedbackApi {
     ): String {
         requireConfigured()
         val cat = category.trim()
-        if (CATEGORIES.none { it.id == cat }) throw IOException("无效反馈类型")
+        val catMeta = CATEGORIES.firstOrNull { it.id == cat } ?: throw IOException("无效反馈类型")
+        val trimmedMsg = message.trim()
+        try {
+            return postFeedback(cat, trimmedMsg, gameId, appVersion, deviceInfo, deviceId)
+        } catch (e: IOException) {
+            val tag = catMeta.fallbackTag
+            val isConstraintReject = tag != null && (
+                e.message?.contains("HTTP 400") == true ||
+                    e.message?.contains("HTTP 403") == true ||
+                    e.message?.contains("feedbacks_category_check") == true
+                )
+            if (!isConstraintReject) throw e
+            val prefixed = if (trimmedMsg.isEmpty()) tag else "$tag $trimmedMsg"
+            return postFeedback("other", prefixed, gameId, appVersion, deviceInfo, deviceId)
+        }
+    }
+
+    @Throws(Exception::class)
+    private fun postFeedback(
+        cat: String,
+        message: String,
+        gameId: String?,
+        appVersion: String,
+        deviceInfo: String,
+        deviceId: String
+    ): String {
         val body = JSONObject()
             .put("category", cat)
-            .put("message", message.trim().take(2000))
+            .put("message", message.take(2000))
             .put("app_version", appVersion.take(32))
             .put("device_info", deviceInfo.take(240))
             .put("device_id", deviceId.take(80))

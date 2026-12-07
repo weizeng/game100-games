@@ -271,6 +271,10 @@ class GameDetailActivity : AppCompatActivity() {
             }
             val comment = commentInput.text?.toString().orEmpty().trim()
             val tags = selectedTags.toList()
+            val autoPinned = rating == 5
+            if (autoPinned) {
+                userData.pinGame(gameId)
+            }
             btnSubmit.isEnabled = false
             btnSubmit.text = "正在提交…"
             lifecycleScope.launch(Dispatchers.IO) {
@@ -280,7 +284,12 @@ class GameDetailActivity : AppCompatActivity() {
                     btnSubmit.text = getString(R.string.reviews_submit)
                     Toast.makeText(
                         this@GameDetailActivity,
-                        if (synced) "评价已发布，感谢分享！" else "已保存到本机（联网后可同步全服）",
+                        when {
+                            synced && autoPinned -> "五星好评已发布，并已为你置顶到首页！"
+                            synced -> "评价已发布，感谢分享！"
+                            autoPinned -> "已保存到本机并为你置顶（联网后可同步全服）"
+                            else -> "已保存到本机（联网后可同步全服）"
+                        },
                         Toast.LENGTH_SHORT
                     ).show()
                     bindCloudReviews(gameId)

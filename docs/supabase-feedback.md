@@ -20,7 +20,7 @@ anon key **不能建表**。请打开 [Supabase Dashboard](https://supabase.com/
 |----|------|
 | `id` | uuid |
 | `created_at` | 提交时间 |
-| `category` | `crash_black` / `stuck` / `visual` / `hard_to_find` / `other` |
+| `category` | `pin_recommend` / `love_more` / `crash_black` / `stuck` / `visual` / `controls` / `hard_to_find` / `other`（升级表需执行 `supabase/migrations/20261207_feedbacks_categories.sql`；未执行前客户端会自动兼容回退到 `other` + 标签前缀） |
 | `message` | 自由文本，最长 2000 |
 | `game_id` | 在游戏内反馈时有值；设置页总反馈可空 |
 | `app_version` | 如 `4.23` |

@@ -40,35 +40,48 @@ object FeedbackDialog {
 
         root.addView(TextView(activity).apply {
             text = if (gameId.isNullOrBlank()) {
-                "选一个问题类型，可再补充几句。我们会尽快看。"
+                "选一个反馈类型，可再补充几句。我们会尽快看。"
             } else {
-                "游戏：$gameId\n选一个问题类型，可再补充几句。"
+                "游戏：$gameId\n选一个反馈或推荐类型；选「置顶/好玩」会立即为你置顶到首页最前。"
             }
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         })
 
+        val availableCategories = FeedbackApi.CATEGORIES.filter { !it.gameOnly || !gameId.isNullOrBlank() }
         val chips = ChipGroup(activity).apply {
             isSingleSelection = true
             isSelectionRequired = true
             setPadding(0, pad / 2, 0, pad / 2)
         }
-        FeedbackApi.CATEGORIES.forEachIndexed { index, cat ->
+        availableCategories.forEachIndexed { index, cat ->
             val chip = Chip(activity).apply {
                 text = cat.label
                 tag = cat.id
                 isCheckable = true
                 isClickable = true
-                if (index == FeedbackApi.CATEGORIES.lastIndex) isChecked = true
+                if (index == availableCategories.lastIndex) isChecked = true
             }
             chips.addView(chip)
         }
         root.addView(chips)
 
         val input = EditText(activity).apply {
-            hint = "补充说明（可选）：比如点哪里没反应、第几关"
+            hint = "补充说明（可选）：比如哪里好玩、想加什么关卡，或点哪里没反应"
             minLines = 3
             maxLines = 6
             setPadding(pad / 2, pad / 2, pad / 2, pad / 2)
+        }
+        chips.setOnCheckedStateChangeListener { group, checkedIds ->
+            val checkedId = checkedIds.firstOrNull() ?: ViewGroup.NO_ID
+            val catId = if (checkedId != ViewGroup.NO_ID) {
+                group.findViewById<Chip>(checkedId)?.tag as? String
+            } else null
+            input.hint = when (catId) {
+                "pin_recommend" -> "可选：说说为什么想置顶，提交后会立刻为你置顶到首页"
+                "love_more" -> "可选：说说想看什么新关卡/新玩法变体，提交后会同步置顶"
+                "controls" -> "可选：说说哪里操作不顺手或难度太高"
+                else -> "补充说明（可选）：比如点哪里没反应、第几关"
+            }
         }
         root.addView(input)
 
@@ -81,7 +94,7 @@ object FeedbackDialog {
         }
 
         val dialog = AlertDialog.Builder(activity)
-            .setTitle("反馈问题")
+            .setTitle("反馈与推荐")
             .setView(scroll)
             .setPositiveButton("提交", null)
             .setNegativeButton("取消", null)
@@ -144,7 +157,16 @@ object FeedbackDialog {
                     val (ok, err) = result
                     if (ok) {
                         lastSubmitAt = System.currentTimeMillis()
-                        Toast.makeText(activity, "已收到，谢谢反馈", Toast.LENGTH_SHORT).show()
+                        val shouldPin = !gameId.isNullOrBlank() && (category == "pin_recommend" || category == "love_more")
+                        if (shouldPin) {
+                            UserData(activity).pinGame(gameId!!)
+                        }
+                        val toastMsg = when {
+                            shouldPin && category == "pin_recommend" -> "已置顶到首页并提交推荐，谢谢！"
+                            shouldPin && category == "love_more" -> "已置顶并收到建议，我们会多做升级/变体！"
+                            else -> "已收到，谢谢反馈"
+                        }
+                        Toast.makeText(activity, toastMsg, Toast.LENGTH_SHORT).show()
                         dialog.dismiss()
                     } else {
                         Toast.makeText(

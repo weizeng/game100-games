@@ -23,6 +23,27 @@ BASE = "https://raw.githubusercontent.com/weizeng/game100-games/main"
 FEATURED_LIMIT = int(os.environ.get("FEATURED_LIMIT", "12"))
 
 
+def load_pinned() -> list[str]:
+    path = os.path.join("scripts", "pinned-games.json")
+    if not os.path.isfile(path):
+        return []
+    try:
+        data = json.load(open(path, encoding="utf-8"))
+        raw = data.get("pinned", []) if isinstance(data, dict) else data
+        if not isinstance(raw, list):
+            return []
+        seen: set[str] = set()
+        out: list[str] = []
+        for item in raw:
+            gid = str(item).strip()
+            if gid and gid not in seen:
+                seen.add(gid)
+                out.append(gid)
+        return out
+    except (OSError, ValueError):
+        return []
+
+
 def last_touch_unix(gid: str) -> int:
     try:
         out = subprocess.check_output(
@@ -56,15 +77,16 @@ def main() -> None:
             continue
         games.append((gid, json.load(open(meta_p, encoding="utf-8")), idx_p))
 
-    ranked = sorted(
-        ((last_touch_unix(gid), gid) for gid, _, _ in games),
+    valid_ids = {gid for gid, _, _ in games}
+    pinned_ids = [gid for gid in load_pinned() if gid in valid_ids]
+    pinned_set = set(pinned_ids)
+    ranked_rest = sorted(
+        ((last_touch_unix(gid), gid) for gid, _, _ in games if gid not in pinned_set),
         key=lambda t: (-t[0], t[1]),
     )
-    featured_rank = {
-        gid: i + 1
-        for i, (_ts, gid) in enumerate(ranked[: max(0, FEATURED_LIMIT)])
-    }
-    featured_ids = [gid for (_ts, gid) in ranked[: max(0, FEATURED_LIMIT)]]
+    cap = max(max(0, FEATURED_LIMIT), len(pinned_ids))
+    featured_ids = (pinned_ids + [gid for (_ts, gid) in ranked_rest])[:cap]
+    featured_rank = {gid: i + 1 for i, gid in enumerate(featured_ids)}
 
     entries = []
     for gid, meta, idx_p in games:

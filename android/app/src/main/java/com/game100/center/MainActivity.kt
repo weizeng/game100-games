@@ -153,6 +153,8 @@ class MainActivity : AppCompatActivity() {
             onClick = { onGameClick(it) },
             kickerOf = { g ->
                 when {
+                    userData.isPinned(g.id) -> "📌 已置顶"
+                    g.featuredRank in 1..6 -> "📌 置顶推荐"
                     g.id in userData.getFavoriteIds() -> "你的收藏"
                     g.hasUpdate -> "刚升级"
                     g.isNew -> "今日新鲜"
@@ -516,7 +518,15 @@ class MainActivity : AppCompatActivity() {
                         .thenBy { it.name }
                 )
             }
-            else -> filtered
+            else -> {
+                val pinnedOrder = userData.getPinnedIds()
+                if (pinnedOrder.isEmpty()) {
+                    filtered
+                } else {
+                    val rankMap = pinnedOrder.withIndex().associate { it.value to it.index }
+                    filtered.sortedBy { rankMap[it.id] ?: Int.MAX_VALUE }
+                }
+            }
         }
     }
 
@@ -579,6 +589,7 @@ class MainActivity : AppCompatActivity() {
     private fun recommendSignals(): HomeRecommend.Signals {
         return HomeRecommend.Signals(
             favoriteIds = userData.getFavoriteIds(),
+            pinnedIds = userData.getPinnedIds(),
             recentIds = userData.getRecentPlayIds(),
             ratingOf = { userData.getRating(it) },
             scoreOf = { userData.getBestScore(it) },

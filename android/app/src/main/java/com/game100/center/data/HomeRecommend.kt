@@ -16,6 +16,8 @@ object HomeRecommend {
 
     data class Signals(
         val favoriteIds: Set<String> = emptySet(),
+        /** 本机置顶游戏（最新置顶在前） */
+        val pinnedIds: List<String> = emptyList(),
         /** 最近玩过，越靠前越新 */
         val recentIds: List<String> = emptyList(),
         val ratingOf: (String) -> Int = { 0 },
@@ -89,6 +91,14 @@ object HomeRecommend {
             return accept(g, respectCatCap)
         }
 
+        // 0) 本机置顶优先（按用户置顶顺序排在最前，不受分类名额限制）
+        for (pid in signals.pinnedIds) {
+            if (picked.size >= limit) break
+            val idx = remaining.indexOfFirst { it.id == pid }
+            if (idx >= 0) {
+                accept(remaining.removeAt(idx), respectCatCap = false)
+            }
+        }
         // 1) 新鲜度优先（新上架 / 可更新 / 发布脚本标的 featured）
         repeat(4) {
             if (picked.size >= limit) return@repeat

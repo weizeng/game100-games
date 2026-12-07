@@ -47,4 +47,17 @@ class UserDataTest {
         assertEquals("g10", ud.getRecentPlayIds().first())
         assertEquals(1, ud.getRecentPlayIds().count { it == "g10" })
     }
+
+    @Test
+    fun pinnedGamesMostRecentFirstAndToggleable() {
+        val ud = UserData(RuntimeEnvironment.getApplication())
+        ud.pinGame("neontd")
+        ud.pinGame("cutrope")
+        assertEquals(listOf("cutrope", "neontd"), ud.getPinnedIds())
+        assertTrue(ud.isPinned("neontd"))
+        ud.pinGame("neontd")
+        assertEquals(listOf("neontd", "cutrope"), ud.getPinnedIds())
+        assertTrue(!ud.togglePin("neontd"))
+        assertEquals(listOf("cutrope"), ud.getPinnedIds())
+    }
 }

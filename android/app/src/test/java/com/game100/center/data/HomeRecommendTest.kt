@@ -135,4 +135,24 @@ class HomeRecommendTest {
         assertTrue(out.none { it.id == "target" })
         assertEquals(listOf("s1", "s2", "o1"), out.map { it.id })
     }
+
+    @Test
+    fun pickFeaturedPlacesPinnedGamesFirstRegardlessOfCategoryCap() {
+        val items = listOf(
+            item("a", "塔防策略", isNew = true),
+            item("b", "塔防策略"),
+            item("c", "塔防策略"),
+            item("d", "塔防策略"),
+            item("e", "益智解谜", isNew = true),
+        )
+        val out = HomeRecommend.pickFeatured(
+            items = items,
+            signals = HomeRecommend.Signals(
+                pinnedIds = listOf("d", "b", "c"),
+                daySeed = 20261207
+            ),
+            limit = 5
+        )
+        assertEquals(listOf("d", "b", "c"), out.take(3).map { it.id })
+    }
 }
