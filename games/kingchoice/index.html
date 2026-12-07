@@ -2211,6 +2211,9 @@ const W=360,H=540;
 const cv=$('cv'),ctx=cv.getContext('2d');
 const UI=window.GameUI||{pick:a=>a,storageGet:k=>localStorage.getItem(k),storageSet:(k,v)=>localStorage.setItem(k,v)};
 const FX=UI.fx&&UI.fx.on?UI.fx:null;
+const SPR=UI.sprites||null;
+const SFX=UI.sfx||null;
+const JUICE=(UI.juice&&UI.juice.create)?UI.juice.create():null;
 if(FX)FX.hidpi(cv,ctx,W,H);else{cv.width=W;cv.height=H;}
 function show(id,on){$(id).classList.toggle('hidden',!on);}
 function toast(t){const el=$('toast');el.textContent=t;el.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('on'),1400);}
@@ -2219,6 +2222,7 @@ function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a
 function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
 let muted=UI.storageGet(MK)==='1',ac=null;$('muteBtn').textContent=muted?'🔇':'🔊';
 function beep(f,d,type){if(muted)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.value=f;g.gain.setValueAtTime(.12,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){}}
+function sfx(name,n){if(muted)return;if(SFX&&SFX.play)SFX.play(name,n);else if(name==='bad'||name==='lose')beep(180,.2,'triangle');else beep(720,.08);}
 $('muteBtn').onclick=()=>{muted=!muted;UI.storageSet(MK,muted?'1':'0');$('muteBtn').textContent=muted?'🔇':'🔊';};
 function loadProg(){try{return JSON.parse(UI.storageGet(PK)||'{}');}catch(e){return{};}}
 function saveProg(p){UI.storageSet(PK,JSON.stringify(p));}
@@ -2248,7 +2252,7 @@ const SHOP=[
 const KEYS=['gold','food','army','folk','loyal'];
 const LAB={gold:'金库',food:'存粮',army:'军力',folk:'民心',loyal:'忠诚'};
 const COL={gold:'#ffd34d',food:'#86efac',army:'#93c5fd',folk:'#f9a8d4',loyal:'#c4b5fd'};
-let R={}, evs=[], evI=0, chosen=-1, flash=0;
+let R={}, evs=[], evI=0, chosen=-1, flash=0, tBob=0;
 const POOL=[
   {t:'秋税',d:'今年收成尚可，如何征税？',a:{l:'加税充库',g:{gold:16,folk:-10,loyal:-4}},b:{l:'轻徭薄赋',g:{gold:-6,folk:10,loyal:4}}},
   {t:'边警',d:'边境传来骑兵预警。',a:{l:'增兵驻防',g:{army:12,gold:-10,food:-6}},b:{l:'议和馈赠',g:{gold:-12,loyal:-6,army:-4,folk:4}}},
@@ -2270,7 +2274,7 @@ const BOSS_EV=[
   {t:'最终对决',d:'叛军已抵外城。',a:{l:'决死一战',g:{army:-14,loyal:10,gold:-6}},b:{l:'赏金招安',g:{gold:-16,loyal:-8,army:4,folk:4}}}
 ];
 function scaleG(g,k){const o={};for(const key of KEYS){if(g[key])o[key]=Math.round(g[key]*k);}return o;}
-function beginPlay(hint){score=0;sparks=[];chosen=-1;flash=0;show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent=hint;}
+function beginPlay(hint){score=0;sparks=[];chosen=-1;flash=0;show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();sfx('ui');$('score').textContent=0;$('hint').textContent=hint;}
 function startLevel(n){
   lvl=n|0;boss=lvl%5===0;
   const k=1+(lvl-1)*0.08+(boss?0.15:0);
@@ -2305,7 +2309,9 @@ function avg(){return KEYS.reduce((s,k)=>s+R[k],0)/KEYS.length;}
 function pick(side){
   if(state!=='play'||chosen>=0||evI>=evs.length)return;
   const e=evs[evI], opt=side?e.b:e.a;
-  apply(opt.g);chosen=side;flash=0.45;beep(side?520:720,.08);if(FX)FX.burst(sparks,W/2,H*0.42,'#ffd34d',10);
+  apply(opt.g);chosen=side;flash=0.45;sfx('tap');
+  if(FX)FX.burst(sparks,W/2,H*0.58,'#ffd34d',12);
+  if(JUICE){JUICE.pop(W/2,300,opt.l,'#fef08a',14);JUICE.ring(W/2,118,'#fde68a',40);}
 }
 function resolveEv(){
   if(dead()){lose('一项资源耗尽，王国崩溃');return;}
@@ -2318,38 +2324,77 @@ function resolveEv(){
 }
 function onDown(p){inHit(p);}
 function update(dt){
+  if(JUICE){const jdt=JUICE.step(dt);if(jdt===0)return;dt=jdt;}
+  tBob+=dt;
   if(chosen>=0){flash-=dt;if(flash<=0)resolveEv();}
 }
-function bar(x,y,w,h,v,col,name){
-  tile(x,y,w,h,'#1b1030',8);
-  const ww=Math.max(2,(w-6)*v/100);
-  tile(x+3,y+3,ww,h-6,col,6);
-  label(name+' '+v,x+8,y+h/2,'#fff',11,'left');
+function iconOf(k,x,y,r){
+  if(!SPR){orb(x,y,r,COL[k]);return;}
+  if(k==='gold'&&SPR.coin)SPR.coin(ctx,x,y,r);
+  else if(k==='food'&&SPR.fruit)SPR.fruit(ctx,x,y,r,{kind:1});
+  else if(k==='army'&&SPR.shield)SPR.shield(ctx,x,y,r);
+  else if(k==='folk'&&SPR.heart)SPR.heart(ctx,x,y,r);
+  else if(k==='loyal'&&SPR.crown)SPR.crown(ctx,x,y,r);
+  else orb(x,y,r,COL[k]);
+}
+function drawKing(x,y,r){
+  const low=KEYS.some(k=>R[k]<=22);
+  const bob=Math.sin(tBob*2.2)*2.2;
+  if(SPR&&SPR.castle)SPR.castle(ctx,x-52,y+8,22);
+  if(SPR&&SPR.castle)SPR.castle(ctx,x+54,y+14,16,{house:1});
+  // throne plinth
+  tile(x-36,y+18,72,16,'#f8c56a',8);
+  tile(x-28,y-8,56,28,'#c084fc',10);
+  if(SPR&&SPR.climber)SPR.climber(ctx,x,y-6+bob,r,{color:low?'#64748b':'#7c3aed'});
+  else {orb(x,y-10+bob,r,'#fde68a');tile(x-r,y-2+bob,r*2,r*1.2,'#7c3aed',8);}
+  if(SPR&&SPR.crown)SPR.crown(ctx,x,y-r-8+bob,r*0.55);
+  if(SPR&&SPR.cat)SPR.cat(ctx,x+42,y+16+Math.sin(tBob*3)*1.5,11,{color:'#fff7ed'});
+  // blush / worry
+  if(low){label('!',x+18,y-28,'#fb7185',16,'center');}
+}
+function bar(x,y,w,h,v,col,name,key){
+  tile(x,y,w,h,v<=22?'#4a1d2e':'#3b2158',10);
+  const ww=Math.max(2,(w-36)*v/100);
+  tile(x+30,y+4,ww,h-8,col,6);
+  iconOf(key,x+15,y+h/2,9);
+  label(name+' '+v,x+36,y+h/2,'#fffdf7',11,'left');
 }
 function optBox(x,y,w,h,opt,side){
-  tile(x,y,w,h,chosen===side?'#ffd34d':(chosen>=0?'#3a2a55':'#5b3d8f'),12);
-  label(opt.l,x+w/2,y+22,chosen===side?'#3a2200':'#fff',13,'center');
+  const on=chosen===side, dim=chosen>=0&&!on;
+  tile(x,y,w,h,on?'#ffd34d':(dim?'#4b3568':'#fff3c4'),14);
+  if(!dim&&!on){tile(x+3,y+3,w-6,18,'#f9a8d4',8);}
+  label(opt.l,x+w/2,y+(prog.advLv?28:h/2),on||!dim?'#4a1d0f':'#d8c4f0',13,'center');
   if(prog.advLv){
     const bits=KEYS.filter(k=>opt.g[k]).map(k=>(opt.g[k]>0?'+':'')+opt.g[k]+LAB[k][0]);
-    label(bits.join(' '),x+w/2,y+h-16,chosen===side?'#3a2200':'#d4b6dd',10,'center');
+    label(bits.join(' '),x+w/2,y+h-18,on?'#4a1d0f':'#7c3aed',10,'center');
   }
   if(chosen<0)addHit(x,y,w,h,()=>pick(side));
 }
 function draw(){
-  hits=[];stage('#3a0d5e','#12061f');
-  if(state!=='play'&&state!=='pause')return;
-  label((boss?'👑 ':'')+'第 '+lvl+' 年 · 事件 '+(Math.min(evI+1,evs.length))+'/'+evs.length,14,22,'#fff',13,'left');
-  KEYS.forEach((k,i)=>bar(16,40+i*28,328,24,R[k],COL[k],LAB[k]));
+  hits=[];
+  if(JUICE)JUICE.begin(ctx);
+  stage('#ffd6ef','#3b0a4a');
+  if(state!=='play'&&state!=='pause'){if(JUICE){JUICE.draw(ctx,W,H);JUICE.end(ctx);}return;}
+  // pastel banners
+  tile(12,8,336,26,'#fff0fb',13);
+  if(SPR&&SPR.crown)SPR.crown(ctx,26,21,9);
+  label((boss?'篡位 · ':'')+'第 '+lvl+' 年 · 事件 '+(Math.min(evI+1,evs.length))+'/'+evs.length,44,21,'#6b21a8',13,'left');
+  drawKing(W/2,108,20);
+  KEYS.forEach((k,i)=>bar(16,148+i*24,328,22,R[k],COL[k],LAB[k],k));
   if(evI<evs.length){
     const e=evs[evI];
-    tile(16,190,328,120,'#2a1648',14);
-    label(e.t,30,210,'#ffd34d',16,'left');
-    wrapText(e.d,30,236,300,18,'#fff3fb',13);
-    optBox(16,324,160,96,e.a,0);
-    optBox(184,324,160,96,e.b,1);
+    tile(16,276,328,86,'#fffaf0',16);
+    tile(16,276,328,8,'#f9a8d4',4);
+    label(e.t,30,296,'#be185d',16,'left');
+    wrapText(e.d,30,312,300,16,'#4a1d0f',13);
+    optBox(16,372,160,92,e.a,0);
+    optBox(184,372,160,92,e.b,1);
   }
-  label('目标均势 '+(42+lvl*1.4+(boss?4:0)|0)+' · 当前 '+avg().toFixed(0),16,H-28,'#d4b6dd',12,'left');
+  const tgt=(42+lvl*1.4+(boss?4:0)|0);
+  tile(16,H-36,328,24,'#2a103f',10);
+  label('目标均势 '+tgt+' · 当前 '+avg().toFixed(0),W/2,H-24,'#fde68a',12,'center');
   if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);
+  if(JUICE){JUICE.draw(ctx,W,H);JUICE.end(ctx);}
 }
 function wrapText(t,x,y,max,lh,col,sz){
   ctx.fillStyle=col;ctx.font='bold '+sz+'px sans-serif';ctx.textAlign='left';ctx.textBaseline='top';
@@ -2357,8 +2402,8 @@ function wrapText(t,x,y,max,lh,col,sz){
   for(const ch of t){const n=line+ch;if(ctx.measureText(n).width>max){ctx.fillText(line,x,yy);line=ch;yy+=lh;}else line=n;}
   if(line)ctx.fillText(line,x,yy);
 }
-function win(){if(state!=='play')return;const s=avg()>=70?3:avg()>=55?2:1;finishWin(s,40+lvl*3+(boss?30:0)+Math.round(avg()),'国祚延续！');}
-function lose(msg){if(state!=='play')return;finishLose(msg||'朝政失败');}
+function win(){if(state!=='play')return;const s=avg()>=70?3:avg()>=55?2:1;sfx('win');if(JUICE)JUICE.flash('#fde68a',.28);finishWin(s,40+lvl*3+(boss?30:0)+Math.round(avg()),'国祚延续！');}
+function lose(msg){if(state!=='play')return;sfx('lose');if(JUICE)JUICE.shake(7);finishLose(msg||'朝政失败');}
 window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},pick,state(){return{state,lvl,score,boss,diff,evI,nEv:evs.length,R:{...R},avg:avg()};}};
 
 function finishWin(stars,gain,title){state='over';const prev=prog.stars[lvl]|0;if(stars>prev)prog.stars[lvl]=stars;prog.coins+=gain;if(lvl>=prog.unlock&&lvl<TOTAL)prog.unlock=lvl+1;saveProg(prog);if(score>best){best=score;UI.storageSet(HK,best);$('best').textContent=best;}$('overH').textContent=title||'过关！';$('finalScore').textContent='★'.repeat(stars)+'☆'.repeat(Math.max(0,3-stars));$('overText').textContent='第 '+lvl+' 关 · +'+gain+'币 · 得分 '+score;show('overScr',true);beep(880,.22);}
@@ -2366,7 +2411,7 @@ function finishLose(msg){state='over';$('overH').textContent='失败';$('finalSc
 function tutorial(steps,done){let i=0;show('tutScr',true);const paint=()=>{$('tutH').textContent=steps[i][0];$('tutP').textContent=steps[i][1];$('tutStep').textContent=(i+1)+'/'+steps.length;};paint();$('tutNext').onclick=()=>{i++;if(i>=steps.length){show('tutScr',false);done();}else paint();};$('tutSkip').onclick=()=>{show('tutScr',false);done();};}
 function openLevels(){state='menu';show('startScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('tutScr',false);show('lvlScr',true);$('lvlInfo').textContent='解锁 '+prog.unlock+'/'+TOTAL+' · 币 '+prog.coins;const g=$('lvgrid');g.innerHTML='';for(let i=1;i<=TOTAL;i++){const b=document.createElement('button');b.className='btn lvl';const locked=i>prog.unlock;const st=prog.stars[i]|0;b.innerHTML=locked?'🔒':((i%5===0?'👑':'')+i+'<small>'+'★'.repeat(st)+'</small>');b.disabled=locked;if(!locked)b.onclick=()=>enter(i);g.appendChild(b);}}
 function enter(n){const go=()=>startLevel(n);if(!prog.seenTut){prog.seenTut=1;saveProg(prog);tutorial(TUT,go);}else go();}
-function openShop(){show('lvlScr',false);show('shopScr',true);$('coinLine').textContent='金币：'+prog.coins;const box=$('shopList');box.innerHTML='';for(const it of SHOP){if(prog[it.k]==null)prog[it.k]=0;const row=document.createElement('div');row.className='row';row.innerHTML='<div><b>'+it.name+'</b><br><small>'+it.desc()+'</small></div>';const b=document.createElement('button');b.className='btn';const maxed=prog[it.k]>=it.max;const cost=it.cost();b.textContent=maxed?'满级':cost+'币';b.disabled=maxed||prog.coins<cost;b.onclick=()=>{prog.coins-=cost;prog[it.k]++;saveProg(prog);beep(900,.1);openShop();};row.appendChild(b);box.appendChild(row);}}
+function openShop(){show('lvlScr',false);show('shopScr',true);$('coinLine').textContent='金币：'+prog.coins;const box=$('shopList');box.innerHTML='';for(const it of SHOP){if(prog[it.k]==null)prog[it.k]=0;const row=document.createElement('div');row.className='row';row.innerHTML='<div><b>'+it.name+'</b><br><small>'+it.desc()+'</small></div>';const b=document.createElement('button');b.className='btn';const maxed=prog[it.k]>=it.max;const cost=it.cost();b.textContent=maxed?'满级':cost+'币';b.disabled=maxed||prog.coins<cost;b.onclick=()=>{prog.coins-=cost;prog[it.k]++;saveProg(prog);sfx('coin');openShop();};row.appendChild(b);box.appendChild(row);}}
 $('startBtn').onclick=openLevels;$('backStart').onclick=()=>{show('lvlScr',false);show('startScr',true);};
 $('shopBtn').onclick=openShop;$('shopBack').onclick=openLevels;
 $('pauseBtn').onclick=()=>{if(state==='play'){state='pause';show('pauseOv',true);}else if(state==='pause'){state='play';last=performance.now();show('pauseOv',false);}};

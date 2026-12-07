@@ -2195,7 +2195,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="stagebox"><canvas id="cv"></canvas></div>
   <p class="hint" id="hint">转到金色区再点，躲开红色假销</p>
 </div>
-<div class="overlay" id="startScr"><h1>🔐 节拍锁芯</h1><p>指针转到下方金色判定区时点按，锁销就会落下。<br>点早、点晚或点到红色假销都会失误。<br>每 5 关是转速诡变的首领锁，商店可加宽判定窗。</p><p style="font-size:12px;opacity:.85">v3（Gemini 优化）：修复漏销后卡死不结算Bug，完整覆盖金色判定区</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
+<div class="overlay" id="startScr"><h1>🔐 节拍锁芯</h1><p>指针转到下方金色判定区时点按，锁销就会落下。<br>点早、点晚或点到红色假销都会失误。<br>连击加分，贴准中心还能打出完美判定。<br>每 5 关是转速诡变的首领锁，商店可加宽判定窗。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
@@ -2211,6 +2211,9 @@ const W=360,H=540;
 const cv=$('cv'),ctx=cv.getContext('2d');
 const UI=window.GameUI||{pick:a=>a,storageGet:k=>localStorage.getItem(k),storageSet:(k,v)=>localStorage.setItem(k,v)};
 const FX=UI.fx&&UI.fx.on?UI.fx:null;
+const SPR=UI.sprites||null;
+const SFX=UI.sfx||null;
+const JUICE=(UI.juice&&UI.juice.create)?UI.juice.create():null;
 if(FX)FX.hidpi(cv,ctx,W,H);else{cv.width=W;cv.height=H;}
 function show(id,on){$(id).classList.toggle('hidden',!on);}
 function toast(t){const el=$('toast');el.textContent=t;el.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('on'),1400);}
@@ -2220,6 +2223,7 @@ function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
 function rr(x,y,w,h,p){return p.x>=x&&p.x<=x+w&&p.y>=y&&p.y<=y+h;}
 let muted=UI.storageGet(MK)==='1',ac=null;$('muteBtn').textContent=muted?'🔇':'🔊';
 function beep(f,d,type){if(muted)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.value=f;g.gain.setValueAtTime(.12,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){}}
+function sfx(name,n){if(muted)return;if(SFX&&SFX.play)SFX.play(name,n);else beep(name==='bad'?200:880,.1,name==='bad'?'sawtooth':'sine');}
 $('muteBtn').onclick=()=>{muted=!muted;UI.storageSet(MK,muted?'1':'0');$('muteBtn').textContent=muted?'🔇':'🔊';};
 function loadProg(){try{return JSON.parse(UI.storageGet(PK)||'{}');}catch(e){return{};}}
 function saveProg(p){UI.storageSet(PK,JSON.stringify(p));}
@@ -2239,75 +2243,125 @@ cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault(
 cv.addEventListener('pointermove',e=>{if(!pointer.down||state!=='play')return;const p=posOf(e);pointer.x=p.x;pointer.y=p.y;if(typeof onMove==='function')onMove(p,e);});
 ['pointerup','pointercancel'].forEach(ev=>cv.addEventListener(ev,e=>{if(!pointer.down)return;pointer.down=false;const p=posOf(e);if(typeof onUp==='function')onUp(p,e);}));
 
-const TUT=[["时机","指针转到下方金色判定区时点按画面，锁销就会落下。"],["失误","点早、点晚或漏点都会记一次失误，失误用尽则锁芯卡死。"],["假销","红色假销经过金色区时不要点，点到也算失误。"],["首领","每 5 关是首领锁：转速更快，还可能反向旋转。"]];
+const TUT=[["时机","指针转到下方金色判定区时点按画面，锁销就会落下。"],["判定","贴准中心是完美，连击会加分；点早、点晚或漏点都会中断连击。"],["假销","红色假销经过金色区时不要点，点到也算失误。"],["首领","每 5 关是首领锁：转速更快，还可能反向旋转。"]];
 const SHOP=[
   {k:'winLv',name:'容错窗',max:3,cost(){return 30+(prog.winLv|0)*25;},desc(){return '判定窗口加宽';}},
   {k:'lifeLv',name:'备用钥匙',max:2,cost(){return 40+(prog.lifeLv|0)*30;},desc(){return '额外允许失误 +1';}},
   {k:'slowLv',name:'稳手',max:2,cost(){return 35+(prog.slowLv|0)*25;},desc(){return '指针稍慢';}}
 ];
-let pins=[], winW=0.2, misses=0, missMax=3, need=0, got=0, sweet=Math.PI/2;
+let pins=[], winW=0.2, misses=0, missMax=3, need=0, got=0, sweet=Math.PI/2, combo=0, pulse=0;
 function angDiff(a,b){let d=a-b;while(d>Math.PI)d-=Math.PI*2;while(d<-Math.PI)d+=Math.PI*2;return d;}
 function crossed(a0,a1,s){return angDiff(a0,s)*angDiff(a1,s)<=0 && Math.abs(angDiff(a0,a1))<1.2;}
+function pop(txt,col,sz){if(JUICE)JUICE.pop(W/2,H*0.72,txt,col||'#fff',sz||16);}
 function startLevel(n){
   lvl=n|0; boss=lvl%5===0;
   const rng=mulberry32(lvl*811+3);
   const count=4+Math.floor((lvl-1)/2)+(boss?2:0);
   winW=clamp(0.24-lvl*0.007+(prog.winLv|0)*0.03,0.10,0.34);
   missMax=2+(prog.lifeLv|0)+(lvl<=2?1:0);
-  misses=0; need=0; got=0; pins=[];
+  misses=0; need=0; got=0; pins=[]; combo=0; pulse=0;
   const slow=1-(prog.slowLv|0)*0.08;
   for(let i=0;i<count;i++){
     const skip=lvl>=4 && rng()<0.12+(boss?0.08:0);
     let sp=(0.55+lvl*0.07+rng()*0.25)*slow*(boss?1.3:1);
     if(lvl>=8 && rng()<0.35) sp=-sp;
-    pins.push({a:sweet-1.1-i*0.85-rng()*0.4, sp, skip, done:false});
+    pins.push({a:sweet-1.1-i*0.85-rng()*0.4, sp, skip, done:false, chimed:false});
     if(!skip) need++;
   }
   diff=lvl*10+count*4+(boss?25:0)+Math.round(80*(0.24-winW));
   score=0; sparks=[]; show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);
-  state='play'; last=performance.now(); beep(660,.1); $('score').textContent=0;
+  state='play'; last=performance.now(); sfx('ui'); $('score').textContent=0;
   $('hint').textContent=boss?'首领锁：转速诡变，假销不要点':'转到金色区再点，躲开红色假销';
 }
 function onDown(){
   let best=null,bd=99;
   for(const p of pins){ if(p.done) continue; const d=Math.abs(angDiff(p.a,sweet)); if(d<bd){bd=d;best=p;} }
-  if(!best || bd>winW+0.12){ misses++; beep(200,.1,'sawtooth'); if(FX)FX.burst(sparks,W/2,H*0.72,'#fb7185',8); if(misses>missMax)lose('失误过多'); return; }
+  if(!best || bd>winW+0.12){
+    combo=0; misses++; sfx('bad'); if(JUICE){JUICE.shake(5);pop(bd<winW+0.28?(angDiff(best&&best.a||0,sweet)<0?'早了':'晚了'):'空了','#fb7185',15);}
+    if(FX)FX.burst(sparks,W/2,H*0.72,'#fb7185',8);
+    if(misses>missMax)lose('失误过多'); return;
+  }
   best.done=true;
-  if(best.skip){ misses++; beep(180,.12,'sawtooth'); if(misses>missMax)lose('点到了假销'); }
-  else { got++; score+=12; $('score').textContent=score; beep(880,.08); if(FX)FX.burst(sparks,W/2,H*0.72,'#ffd34d',14); if(got>=need)win(); }
+  if(best.skip){
+    combo=0; misses++; sfx('bad'); pop('假销!','#fb7185',16); if(JUICE)JUICE.shake(6);
+    if(misses>missMax)lose('点到了假销');
+  } else {
+    const perfect=bd<=winW*0.42;
+    combo++;
+    const add=(perfect?20:12)+Math.min(18,combo*2);
+    got++; score+=add; $('score').textContent=score;
+    pulse=1;
+    if(perfect){sfx('combo',combo);pop((combo>=3?combo+'连 完美':'完美')+' +'+add,'#fde68a',18);}
+    else {sfx('good');pop((combo>=3?combo+'连 ':'')+'好 +'+add,'#bbf7d0',16);}
+    if(FX)FX.burst(sparks,W/2,H*0.46,perfect?'#ffd34d':'#7dd3fc',perfect?16:10);
+    if(JUICE)JUICE.ring(W/2,H*0.46,perfect?'#fde68a':'#67e8f9',perfect?56:40);
+    if(got>=need)win();
+  }
 }
 function update(dt){
+  if(JUICE){const jdt=JUICE.step(dt);dt=jdt||dt;}
+  if(pulse>0)pulse=Math.max(0,pulse-dt*3);
   for(const p of pins){
     if(p.done) continue;
     const prev=p.a; p.a+=p.sp*dt;
+    const inWin=Math.abs(angDiff(p.a,sweet))<=winW;
+    if(inWin&&!p.chimed&&!p.skip){p.chimed=true;sfx('tap');}
     const edge=sweet+(p.sp>=0?winW:-winW);
     if(crossed(prev,p.a,edge)){
       p.done=true;
-      if(p.skip){ score+=4; $('score').textContent=score; }
-      else { misses++; beep(160,.1,'sawtooth'); if(misses>missMax)return lose('漏掉锁销'); }
+      if(p.skip){ score+=4; $('score').textContent=score; pop('识破','#86efac',13); }
+      else { combo=0; misses++; sfx('bad'); pop('漏销','#fb7185',15); if(JUICE)JUICE.shake(4); if(misses>missMax)return lose('漏掉锁销'); }
     }
   }
   if(state==='play' && pins.every(p=>p.done)){ if(got>=need) win(); else lose('未集齐锁销'); }
 }
 function draw(){
-  hits=[]; stage('#3a0d5e','#0b0620');
-  if(state!=='play'&&state!=='pause') return;
-  label((boss?'👑 ':'')+'锁销 '+got+'/'+need+' · 失误 '+misses+'/'+missMax,14,22,'#fff',13,'left');
-  const cx=W/2,cy=H*0.46,R=118;
-  if(FX&&FX.glow){FX.glow(ctx,'#7a5cff',18); orb(cx,cy,R+8,'#211040'); FX.noGlow(ctx);} else orb(cx,cy,R+8,'#211040');
-  orb(cx,cy,R-10,'#16082c');
-  ctx.save(); ctx.translate(cx,cy); ctx.fillStyle='rgba(255,211,77,.35)'; ctx.beginPath(); ctx.moveTo(0,0); ctx.arc(0,0,R,sweet-winW,sweet+winW); ctx.closePath(); ctx.fill(); ctx.restore();
-  tile(cx-36,cy+R-18,72,16,'#ffd34d',8); label('锁定',cx,cy+R-10,'#3a2200',11,'center');
+  hits=[];
+  if(JUICE)JUICE.begin(ctx);
+  stage('#2a1050','#0b0620');
+  if(state!=='play'&&state!=='pause'){if(JUICE){JUICE.draw(ctx,W,H);JUICE.end(ctx);}return;}
+  tile(12,8,336,28,'#2a1648',12);
+  label((boss?'👑 ':'')+'锁销 '+got+'/'+need+' · 失误 '+misses+'/'+missMax+(combo>1?' · '+combo+'连':''),14,22,'#fff',13,'left');
+  const cx=W/2,cy=H*0.44,R=118;
+  const hot=pins.some(p=>!p.done&&!p.skip&&Math.abs(angDiff(p.a,sweet))<=winW);
+  const glow=hot?22+Math.sin(performance.now()/90)*6:16;
+  if(FX&&FX.glow){FX.glow(ctx,hot?'#fde68a':'#7a5cff',glow); orb(cx,cy,R+10+pulse*6,'#2a1648'); FX.noGlow(ctx);} else orb(cx,cy,R+10,'#2a1648');
+  // tick marks
+  ctx.save(); ctx.translate(cx,cy); ctx.strokeStyle='rgba(255,255,255,.18)'; ctx.lineWidth=2;
+  for(let i=0;i<24;i++){const a=i/24*Math.PI*2;ctx.beginPath();ctx.moveTo(Math.cos(a)*(R-16),Math.sin(a)*(R-16));ctx.lineTo(Math.cos(a)*(R-6),Math.sin(a)*(R-6));ctx.stroke();}
+  ctx.restore();
+  orb(cx,cy,R-16,'#16082c');
+  // golden window
+  ctx.save(); ctx.translate(cx,cy);
+  ctx.fillStyle=hot?'rgba(255,211,77,.55)':'rgba(255,211,77,.32)';
+  ctx.beginPath(); ctx.moveTo(0,0); ctx.arc(0,0,R,sweet-winW,sweet+winW); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle='#fde68a'; ctx.lineWidth=3;
+  ctx.beginPath(); ctx.arc(0,0,R-2,sweet-winW,sweet+winW); ctx.stroke();
+  ctx.restore();
+  tile(cx-40,cy+R-20,80,20,'#ffd34d',8); label('锁定',cx,cy+R-10,'#3a2200',12,'center');
   for(const p of pins){
     if(p.done) continue;
     const x=cx+Math.cos(p.a)*R, y=cy+Math.sin(p.a)*R;
-    orb(x,y,11,p.skip?'#fb7185':'#7dd3fc');
+    if(p.skip){ if(SPR&&SPR.bomb)SPR.bomb(ctx,x,y,11); else orb(x,y,11,'#fb7185'); }
+    else if(SPR&&SPR.gem)SPR.gem(ctx,x,y,11,{c1:'#7dd3fc',c2:'#2563eb'});
+    else orb(x,y,11,'#7dd3fc');
   }
-  orb(cx,cy,22,'#ff3d9a'); label('🔐',cx,cy,'#fff',16,'center');
+  const lockR=26+pulse*8;
+  if(SPR&&SPR.key)SPR.key(ctx,cx,cy,lockR,{lock:1});
+  else {orb(cx,cy,22,'#ff3d9a'); label('🔐',cx,cy,'#fff',16,'center');}
+  // tumbler progress
+  const tw=Math.min(28,300/Math.max(1,need));
+  const tx=W/2-(need*tw+(need-1)*6)/2;
+  for(let i=0;i<need;i++){
+    const x=tx+i*(tw+6), y=H-52, ok=i<got;
+    tile(x,y,tw,22,ok?'#ffd34d':'#2a1648',6);
+    if(ok&&SPR&&SPR.key)SPR.key(ctx,x+tw/2,y+11,8);
+  }
   if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);
+  if(JUICE){JUICE.draw(ctx,W,H);JUICE.end(ctx);}
 }
-function win(){if(state!=='play')return; const left=Math.max(0,missMax-misses); finishWin(left>=2?3:left>=1?2:1, 36+need*3+(boss?28:0)+left*6, '锁芯打开！');}
-function lose(msg){if(state!=='play')return; finishLose(msg||'开锁失败');}
+function win(){if(state!=='play')return; const left=Math.max(0,missMax-misses); sfx('win'); if(JUICE){JUICE.flash('#fde68a',.25);pop('打开!','#fde68a',22);} finishWin(left>=2?3:left>=1?2:1, 36+need*3+(boss?28:0)+left*6+Math.min(24,combo*2), '锁芯打开！');}
+function lose(msg){if(state!=='play')return; sfx('lose'); if(JUICE)JUICE.shake(8); finishLose(msg||'开锁失败');}
 window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,score,boss,diff,need,got,misses,missMax,winW};}};
 
 
@@ -2316,7 +2370,7 @@ function finishLose(msg){state='over';$('overH').textContent='失败';$('finalSc
 function tutorial(steps,done){let i=0;show('tutScr',true);const paint=()=>{$('tutH').textContent=steps[i][0];$('tutP').textContent=steps[i][1];$('tutStep').textContent=(i+1)+'/'+steps.length;};paint();$('tutNext').onclick=()=>{i++;if(i>=steps.length){show('tutScr',false);done();}else paint();};$('tutSkip').onclick=()=>{show('tutScr',false);done();};}
 function openLevels(){state='menu';show('startScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('tutScr',false);show('lvlScr',true);$('lvlInfo').textContent='解锁 '+prog.unlock+'/'+TOTAL+' · 币 '+prog.coins;const g=$('lvgrid');g.innerHTML='';for(let i=1;i<=TOTAL;i++){const b=document.createElement('button');b.className='btn lvl';const locked=i>prog.unlock;const st=prog.stars[i]|0;b.innerHTML=locked?'🔒':((i%5===0?'👑':'')+i+'<small>'+'★'.repeat(st)+'</small>');b.disabled=locked;if(!locked)b.onclick=()=>enter(i);g.appendChild(b);}}
 function enter(n){const go=()=>startLevel(n);if(!prog.seenTut){prog.seenTut=1;saveProg(prog);tutorial(TUT,go);}else go();}
-function openShop(){show('lvlScr',false);show('shopScr',true);$('coinLine').textContent='金币：'+prog.coins;const box=$('shopList');box.innerHTML='';for(const it of SHOP){if(prog[it.k]==null)prog[it.k]=0;const row=document.createElement('div');row.className='row';row.innerHTML='<div><b>'+it.name+'</b><br><small>'+it.desc()+'</small></div>';const b=document.createElement('button');b.className='btn';const maxed=prog[it.k]>=it.max;const cost=it.cost();b.textContent=maxed?'满级':cost+'币';b.disabled=maxed||prog.coins<cost;b.onclick=()=>{prog.coins-=cost;prog[it.k]++;saveProg(prog);beep(900,.1);openShop();};row.appendChild(b);box.appendChild(row);}}
+function openShop(){show('lvlScr',false);show('shopScr',true);$('coinLine').textContent='金币：'+prog.coins;const box=$('shopList');box.innerHTML='';for(const it of SHOP){if(prog[it.k]==null)prog[it.k]=0;const row=document.createElement('div');row.className='row';row.innerHTML='<div><b>'+it.name+'</b><br><small>'+it.desc()+'</small></div>';const b=document.createElement('button');b.className='btn';const maxed=prog[it.k]>=it.max;const cost=it.cost();b.textContent=maxed?'满级':cost+'币';b.disabled=maxed||prog.coins<cost;b.onclick=()=>{prog.coins-=cost;prog[it.k]++;saveProg(prog);sfx('coin');openShop();};row.appendChild(b);box.appendChild(row);}}
 $('startBtn').onclick=openLevels;$('backStart').onclick=()=>{show('lvlScr',false);show('startScr',true);};
 $('shopBtn').onclick=openShop;$('shopBack').onclick=openLevels;
 $('pauseBtn').onclick=()=>{if(state==='play'){state='pause';show('pauseOv',true);}else if(state==='pause'){state='play';last=performance.now();show('pauseOv',false);}};
