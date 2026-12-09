@@ -2370,17 +2370,21 @@ function bounce(dir,rot){
   }
 }
 function cast(){
-  const path=[];let x=laser.x,y=laser.y,dir=laser.dir,guard=0;
+  const path=[];const bends=[];let x=laser.x,y=laser.y,dir=laser.dir,guard=0;
   while(guard++<40){
     x+=DIRS[dir][0];y+=DIRS[dir][1];
     if(x<0||y<0||x>=GW||y>=GH)break;
     path.push({x,y});
-    if(x===crystal.x&&y===crystal.y)return{path,hit:true};
+    if(x===crystal.x&&y===crystal.y)return{path,hit:true,bends};
     const c=grid[y][x];
     if(c&&c.type==='block')break;
-    if(c&&c.type==='mirror')dir=bounce(dir,c.rot);
+    if(c&&c.type==='mirror'){
+      const nd=bounce(dir,c.rot);
+      if(nd!==dir)bends.push({x,y});
+      dir=nd;
+    }
   }
-  return{path,hit:false};
+  return{path,hit:false,bends};
 }
 function tapCell(cx,cy){
   if(state!=='play')return;
@@ -2396,27 +2400,42 @@ function tapCell(cx,cy){
   if(steps<=0)return lose('步数耗尽');
 }
 cv.addEventListener('pointerdown',e=>{
+  if(state==='reveal'){e.preventDefault();showWinOverlay();return;}
   if(state!=='play')return;e.preventDefault();const p=posOf(e);
   for(const b of btnRects){if(p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h){b.fn();return;}}
   const pad=20,cw=(W-pad*2)/GW,ch=(H-120)/GH,ox=pad,oy=50;
   const cx=((p.x-ox)/cw)|0,cy=((p.y-oy)/ch)|0;
   if(cx>=0&&cy>=0&&cx<GW&&cy<GH)tapCell(cx,cy);
 });
+let revealClock=0,pendingWin=null,revealPath=null;
 function win(){
-  if(state!=='play')return;state='over';
+  if(state!=='play')return;
   const stars=steps>=stepMax*0.5?3:(steps>=stepMax*0.2?2:1);
   const prev=prog.stars[lvl]|0;if(stars>prev)prog.stars[lvl]=stars;
   const gain=Math.floor(28+stars*12+(boss?50:0)+steps*2);
   prog.coins+=gain;if(lvl>=prog.unlock&&lvl<TOTAL)prog.unlock=lvl+1;saveProg(prog);
   if(score>best){best=score;UI.storageSet(HK,best);$('best').textContent=best;}
-  $('overH').textContent='水晶点亮！';$('finalScore').textContent='★'.repeat(stars);$('overText').textContent='房间 '+lvl+' · +'+gain+'币 · 余步 '+steps;
-  show('overScr',true);beep(880,.2);
+  pendingWin={stars,gain};
+  revealPath=cast();
+  state='reveal';revealClock=performance.now();
+  $('hint').textContent='看光束怎样到达水晶 · 点一下继续';
+  beep(880,.2);
+}
+function showWinOverlay(){
+  if(state!=='reveal'||!pendingWin)return;
+  state='over';
+  const stars=pendingWin.stars,gain=pendingWin.gain;
+  const bends=(revealPath&&revealPath.bends)||[];
+  const route=bends.length?('光束经 '+bends.length+' 面镜子反射，照到水晶'):'光束直射水晶';
+  $('overH').textContent='水晶点亮！';$('finalScore').textContent='★'.repeat(stars);
+  $('overText').textContent=route+' · 房间 '+lvl+' · +'+gain+'币 · 余步 '+steps;
+  show('overScr',true);
 }
 function lose(msg){if(state!=='play')return;state='over';$('overH').textContent='失败';$('finalScore').textContent='💀';$('overText').textContent=(msg||'')+' · 得分 '+score;show('overScr',true);beep(160,.35,'triangle');}
 function update(){}
 function draw(){
   if(FX)FX.stage(ctx,W,H,'#1a1040','#08051a');else{ctx.fillStyle='#08051a';ctx.fillRect(0,0,W,H);}
-  if(state!=='play'&&state!=='pause')return;
+  if(state!=='play'&&state!=='pause'&&state!=='reveal')return;
   btnRects=[];
   const pad=20,cw=(W-pad*2)/GW,ch=(H-120)/GH,ox=pad,oy=50;
   const beam=cast();
@@ -2438,16 +2457,62 @@ function draw(){
     }
   }
   // beam
-  if(prog.hintLv>0||true){
-    ctx.strokeStyle='rgba(255,211,77,.85)';ctx.lineWidth=3;ctx.beginPath();
-    ctx.moveTo(ox+laser.x*cw+cw/2,oy+laser.y*ch+ch/2);
-    for(const p of beam.path)ctx.lineTo(ox+p.x*cw+cw/2,oy+p.y*ch+ch/2);
-    ctx.stroke();
+  const pts=[{x:laser.x,y:laser.y}].concat(beam.path||[]);
+  const revealing=state==='reveal';
+  const elapsed=revealing?(performance.now()-revealClock)/1000:0;
+  if(revealing && elapsed>2.8) showWinOverlay();
+  ctx.lineCap='round';ctx.lineJoin='round';
+  ctx.strokeStyle=revealing?'rgba(255,211,77,.35)':'rgba(255,211,77,.85)';ctx.lineWidth=revealing?5:3;ctx.beginPath();
+  ctx.moveTo(ox+pts[0].x*cw+cw/2,oy+pts[0].y*ch+ch/2);
+  for(let i=1;i<pts.length;i++)ctx.lineTo(ox+pts[i].x*cw+cw/2,oy+pts[i].y*ch+ch/2);
+  ctx.stroke();
+  if(revealing){
+    const prog01=Math.max(0,Math.min(1,elapsed/1.7));
+    // measure polyline
+    const seg=[];let total=0;
+    for(let i=1;i<pts.length;i++){
+      const ax=ox+pts[i-1].x*cw+cw/2, ay=oy+pts[i-1].y*ch+ch/2;
+      const bx=ox+pts[i].x*cw+cw/2, by=oy+pts[i].y*ch+ch/2;
+      const len=Math.hypot(bx-ax,by-ay);seg.push({ax,ay,bx,by,len});total+=len;
+    }
+    let remain=total*prog01;
+    ctx.strokeStyle='#fff3b0';ctx.lineWidth=6;ctx.shadowColor='#ffd34d';ctx.shadowBlur=16;ctx.beginPath();
+    let started=false,hx=ox+laser.x*cw+cw/2,hy=oy+laser.y*ch+ch/2;
+    for(const s of seg){
+      if(!started){ctx.moveTo(s.ax,s.ay);started=true;}
+      if(remain>=s.len){ctx.lineTo(s.bx,s.by);hx=s.bx;hy=s.by;remain-=s.len;}
+      else{
+        const u=s.len?remain/s.len:1;
+        hx=s.ax+(s.bx-s.ax)*u;hy=s.ay+(s.by-s.ay)*u;
+        ctx.lineTo(hx,hy);break;
+      }
+    }
+    ctx.stroke();ctx.shadowBlur=0;
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(hx,hy,6,0,7);ctx.fill();
+    const bends=beam.bends||[];
+    bends.forEach((b,idx)=>{
+      const bx=ox+b.x*cw+cw/2, by=oy+b.y*ch+ch/2;
+      ctx.fillStyle='#1b1440';ctx.beginPath();ctx.arc(bx,by-Math.min(cw,ch)*.28,11,0,7);ctx.fill();
+      ctx.strokeStyle='#ffe08a';ctx.lineWidth=2;ctx.stroke();
+      ctx.fillStyle='#ffe08a';ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillText(String(idx+1),bx,by-Math.min(cw,ch)*.28);
+    });
+    const lx=ox+laser.x*cw+cw/2, ly=oy+laser.y*ch+ch/2;
+    ctx.fillStyle='#ffe08a';ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.textBaseline='bottom';
+    ctx.fillText('光源',lx,ly-16);
+    const cxp=ox+crystal.x*cw+cw/2, cyp=oy+crystal.y*ch+ch/2;
+    ctx.fillStyle='#f0d6ff';ctx.fillText('终点',cxp,cyp-18);
+    const route=bends.length?('光束经 '+bends.length+' 面镜子反射，到达水晶'):'光束直射水晶';
+    ctx.fillStyle='rgba(8,6,24,.78)';ctx.beginPath();ctx.roundRect(18,H-78,W-36,52,14);ctx.fill();
+    ctx.fillStyle='#fff4c8';ctx.font='bold 15px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(route,W/2,H-58);
+    ctx.fillStyle='rgba(255,244,200,.8)';ctx.font='12px sans-serif';
+    ctx.fillText('点一下查看结算',W/2,H-38);
   }
   // laser & crystal
   if(FX){FX.orb(ctx,ox+laser.x*cw+cw/2,oy+laser.y*ch+ch/2,10,'#ffd34d');FX.glow(ctx,'#b26bff',12);FX.orb(ctx,ox+crystal.x*cw+cw/2,oy+crystal.y*ch+ch/2,12,'#b26bff');FX.noGlow(ctx);}
   else{ctx.fillStyle='#ffd34d';ctx.beginPath();ctx.arc(ox+laser.x*cw+cw/2,oy+laser.y*ch+ch/2,10,0,7);ctx.fill();ctx.fillStyle='#b26bff';ctx.beginPath();ctx.arc(ox+crystal.x*cw+cw/2,oy+crystal.y*ch+ch/2,12,0,7);ctx.fill();}
-  ctx.fillStyle='#fff';ctx.font='13px sans-serif';ctx.textAlign='left';
+  ctx.fillStyle='#fff';ctx.font='13px sans-serif';ctx.textAlign='left';ctx.textBaseline='alphabetic';
   ctx.fillText('步数 '+steps+'/'+stepMax+(boss?' 👑':'')+(beam.hit?' ✓':''),10,22);
 }
 window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,steps,stepMax,boss,score,hit:cast().hit};}};

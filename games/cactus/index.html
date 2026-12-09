@@ -2245,6 +2245,7 @@ function saveProg(){UI.storageSet('g100_cactus_prog',JSON.stringify(prog));}
 let best=+UI.storageGet('g100_cactus_hs')||0;$('best').textContent=best;
 // ---- 状态 ----
 let state='menu',wave=1,score=0,water=0,waterMax=6,cells=[],sparks=[],floats=[],sand=[],phase='build',phaseT=0,dayT=0,isDay=true,msgT=0,msg='',last=0;
+let blown=[],pendingLost=0,earlyBtn=null;
 let muted=UI.storageGet('g100_cactus_mute')==='1',ac=null;$('muteBtn').textContent=muted?'🔇':'🔊';
 function beep(f,d,type){if(muted)return;try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.value=f;g.gain.setValueAtTime(.15,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){}}
 $('muteBtn').addEventListener('click',()=>{muted=!muted;UI.storageSet('g100_cactus_mute',muted?'1':'0');$('muteBtn').textContent=muted?'🔇':'🔊';});
@@ -2252,10 +2253,13 @@ function show(id,on){$(id).classList.toggle('hidden',!on);}
 function toast(t){msg=t;msgT=2.4;}
 function cellXY(i){const r=Math.floor(i/N),c=i%N;return{x:OX+c*CELL+CELL/2,y:OY+r*CELL+CELL/2};}
 function neighbors(i){const r=Math.floor(i/N),c=i%N,res=[];for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){if(!dr&&!dc)continue;const nr=r+dr,nc=c+dc;if(nr>=0&&nr<N&&nc>=0&&nc<N)res.push(nr*N+nc);}return res;}
-function updateHint(){const ph=phase==='build'?(isDay?'☀ 白天·结果中':'🌙 夜晚·生长加速'):(phase==='warn'?'⚠ 沙尘暴 '+Math.ceil(phaseT)+'s 后到':'🌪 沙尘暴！');
+function updateHint(){const ph=phase==='build'?(isDay?'☀ 白天·结果中':'🌙 夜晚·生长加速'):(phase==='warn'?'⚠ 沙尘暴 '+Math.ceil(phaseT)+'s 后到':(phase==='aftermath'?'🌪 沙尘暴过后·看清谁被吹走':'🌪 沙尘暴！'));
  $('hint').textContent='第'+wave+'/10 波 · '+ph+' · 💧'+water+'/'+waterMax+' · 金币'+prog.coins;}
 function newGame(){score=0;$('score').textContent=0;prog.coins=0;wave=1;waterMax=6+prog.wellLv*2;startWave(1);}
-function startWave(w){wave=w;cells=Array(N*N).fill(null).map(()=>({st:-1,grow:0,root:0,fruit:false,fruitT:0}));
+function startWave(w){wave=w;
+ const fresh=w<=1||!cells||cells.length!==N*N;
+ if(fresh)cells=Array(N*N).fill(null).map(()=>({st:-1,grow:0,root:0,fruit:false,fruitT:0,blown:false}));
+ else for(const c of cells){c.blown=false;}
  water=waterMax;phase='build';phaseT=BUILD_T;dayT=0;isDay=true;sparks=[];floats=[];sand=[];
  state='play';last=performance.now();
  show('startScr',false);show('overScr',false);show('pauseOv',false);show('waveOv',false);
@@ -2272,9 +2276,12 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});
 // ---- 输入：点击地块 ----
 function posOf(e){const r=cv.getBoundingClientRect();const t=(e.touches&&e.touches.length)?e.touches[0]:(e.changedTouches&&e.changedTouches.length)?e.changedTouches[0]:e;return{x:(t.clientX-r.left)*W/r.width,y:(t.clientY-r.top)*H/r.height};}
 function hitCell(p){const c=Math.floor((p.x-OX)/CELL),r=Math.floor((p.y-OY)/CELL);if(c<0||c>=N||r<0||r>=N)return -1;return r*N+c;}
-cv.addEventListener('pointerdown',e=>{if(state!=='play'||phase!=='build')return;e.preventDefault();const i=hitCell(posOf(e));if(i<0)return;const c=cells[i],xy=cellXY(i);
+cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault();const p=posOf(e);
+ if(phase==='build'&&earlyBtn&&p.x>=earlyBtn.x&&p.x<=earlyBtn.x+earlyBtn.w&&p.y>=earlyBtn.y&&p.y<=earlyBtn.y+earlyBtn.h){
+  phase='warn';phaseT=3;beep(440,.25,'square');toast('⚠ 提前迎风暴：看清哪些会被吹走');updateHint();return;}
+ if(phase!=='build')return;const i=hitCell(p);if(i<0)return;const c=cells[i],xy=cellXY(i);
  if(c.st===-1){if(water<1){toast('💧 没水了！等下一波补给');beep(180,.2,'sawtooth');return;}
-  water--;c.st=0;c.grow=0;c.root=0;floats.push({x:xy.x,y:xy.y-20,txt:'🌱',life:1,c:'#7CFC00'});beep(520,.08);updateHint();}
+  water--;c.st=0;c.grow=0;c.root=0;floats.push({x:xy.x,y:xy.y-28,txt:'种下',life:1,c:'#eaffea'});beep(520,.08);updateHint();}
  else if(c.fruit){c.fruit=false;score+=FRUIT_SCORE;$('score').textContent=score;prog.coins+=1;saveProg();
   if(FX)FX.burst(sparks,xy.x,xy.y-10,'#ff6b9d',10);floats.push({x:xy.x,y:xy.y-24,txt:'+5',life:1.2,c:'#ff6b9d'});beep(990,.1);updateHint();}
  else if(c.st<2){if(water<1){toast('💧 没水了！');beep(180,.2,'sawtooth');return;}
@@ -2290,12 +2297,26 @@ $('upRootBtn').addEventListener('click',()=>{if(prog.coins<15){toast('金币不�
 $('upWellBtn').addEventListener('click',()=>{if(prog.coins<20){toast('金币不够');beep(180,.15,'sawtooth');return;}prog.coins-=20;prog.wellLv++;waterMax+=2;water+=2;saveProg();refreshShop();updateHint();beep(990,.12);toast('🏺 水窖扩建！上限 '+waterMax);});
 $('waveNextBtn').addEventListener('click',()=>{show('waveOv',false);startWave(wave+1);});
 // ---- 沙尘暴结算 ----
-function resolveStorm(){const big=wave===5||wave===10;let lost=0;
+function stormOutlook(){
+ const big=wave===5||wave===10;
+ const matureIdx=new Set();cells.forEach((c,i)=>{if(c.st===2&&!c.blown)matureIdx.add(i);});
+ return cells.map((c,i)=>{
+  if(!c||c.st<0)return null;
+  const prot=neighbors(i).some(j=>matureIdx.has(j));
+  if(c.st===2){if(big&&c.root<2)return 'doomed';return prot?'sheltered':'safe';}
+  if(prot)return 'sheltered';
+  if(c.st===0||wave>=5)return 'doomed';
+  return 'safe';
+ });
+}
+function resolveStorm(){const big=wave===5||wave===10;let lost=0;blown=[];
  const matureIdx=new Set();cells.forEach((c,i)=>{if(c.st===2)matureIdx.add(i);});
  for(let i=0;i<cells.length;i++){const c=cells[i];if(c.st<0)continue;
   const prot=neighbors(i).some(j=>matureIdx.has(j));
-  if(c.st===2){if(big){if(c.root>=2){c.root--;}else{c.st=-1;c.fruit=false;lost++;}}}
-  else if(!prot){if(c.st===0||wave>=5){c.st=-1;lost++;}}
+  let die=false;
+  if(c.st===2){if(big){if(c.root>=2){c.root--;}else{die=true;}}}
+  else if(!prot){if(c.st===0||wave>=5)die=true;}
+  if(die){blown.push({i,st:c.st});c.blown=true;c.fruit=false;lost++;}
  }
  return lost;}
 function endWave(lost){const bonus=20*wave;score+=bonus;$('score').textContent=score;
@@ -2315,7 +2336,14 @@ function update(dt){
   if(phaseT<=0){phase='storm';phaseT=STORM_T;for(let i=0;i<120;i++)sand.push({x:Math.random()*W,y:Math.random()*H,vx:-(200+Math.random()*300),vy:40+Math.random()*60});beep(200,.8,'sawtooth');updateHint();}}
  else if(phase==='storm'){phaseT-=dt;
   for(const s of sand){s.x+=s.vx*dt;s.y+=s.vy*dt;if(s.x<-10){s.x=W+10;s.y=Math.random()*H;}}
-  if(phaseT<=0){phase='done';const lost=resolveStorm();endWave(lost);}}
+  if(phaseT<=0){phase='aftermath';phaseT=1.8;pendingLost=resolveStorm();updateHint();}}
+ else if(phase==='aftermath'){phaseT-=dt;
+  for(const s of sand){s.x+=s.vx*dt;s.y+=s.vy*dt;if(s.x<-10){s.x=W+10;s.y=Math.random()*H;}}
+  if(phaseT<=0){
+   for(const b of blown){const c=cells[b.i];if(c){c.st=-1;c.blown=false;c.fruit=false;}}
+   phase='done';endWave(pendingLost);
+  }
+ }
  if(msgT>0)msgT-=dt;
  for(let i=floats.length-1;i>=0;i--){const f=floats[i];f.life-=dt;f.y-=26*dt;if(f.life<=0)floats.splice(i,1);}
  for(let i=sparks.length-1;i>=0;i--){const s=sparks[i];s.life-=dt;if(s.life<=0)sparks.splice(i,1);}
@@ -2328,7 +2356,30 @@ function draw(){
   const alt=(r+c)%2===0;
   if(FX){FX.tile(ctx,x,y,s,s,alt?'#d9a44f':'#cf9a45',10);}
   else{ctx.fillStyle=alt?'#d9a44f':'#cf9a45';ctx.beginPath();ctx.roundRect(x,y,s,s,10);ctx.fill();}
-  const cell=cells[i];if(!cell||cell.st<0)continue;const xy=cellXY(i);
+  const cell=cells[i];const xy=cellXY(i);
+  const outlook=(phase==='warn'||phase==='storm')?stormOutlook()[i]:null;
+  const shelteredNow=neighbors(i).some(j=>cells[j]&&cells[j].st===2&&!cells[j].blown);
+  if(shelteredNow && (!cell || cell.st<2)){
+   ctx.fillStyle='rgba(80,190,110,.22)';ctx.beginPath();ctx.roundRect(x+2,y+2,s-4,s-4,8);ctx.fill();
+  }
+  if(outlook==='doomed'){
+   ctx.strokeStyle='rgba(190,40,30,.9)';ctx.lineWidth=3;ctx.setLineDash([6,4]);
+   ctx.beginPath();ctx.roundRect(x+3,y+3,s-6,s-6,8);ctx.stroke();ctx.setLineDash([]);
+  } else if(outlook==='sheltered'){
+   ctx.strokeStyle='rgba(30,140,70,.85)';ctx.lineWidth=3;
+   ctx.beginPath();ctx.roundRect(x+3,y+3,s-6,s-6,8);ctx.stroke();
+  }
+  if(cell&&cell.blown){
+   ctx.save();ctx.globalAlpha=.55;
+   const drift=(1.8-Math.max(0,phaseT))*28;
+   ctx.translate(-drift, drift*.15);
+   if(UI.sprites&&UI.sprites.cactus)UI.sprites.cactus(ctx,xy.x,xy.y,18);
+   ctx.restore();
+   ctx.fillStyle='#7a2e12';ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+   ctx.fillText('被吹走',xy.x-drift,xy.y+26);
+   continue;
+  }
+  if(!cell||cell.st<0)continue;
   const sc=cell.st===0?.55:cell.st===1?.8:1.05;
   if(cell.st===2){
    if(FX)FX.shadow(ctx,xy.x,xy.y+22,20*sc,6);
@@ -2347,10 +2398,19 @@ function draw(){
     if(FX){FX.orb(ctx,xy.x+16*sc,xy.y-50*sc+bob,9,'#ff6b9d');}
     else{ctx.fillStyle='#ff6b9d';ctx.beginPath();ctx.arc(xy.x+16*sc,xy.y-50*sc+bob,9,0,7);ctx.fill();}}
   }else{
-   if(FX){FX.shadow(ctx,xy.x,xy.y+12,12*sc,4);FX.orb(ctx,xy.x,xy.y,16*sc,cell.st===0?'#7CFC00':'#2e8b57');}
-   else{ctx.fillStyle=cell.st===0?'#7CFC00':'#2e8b57';ctx.beginPath();ctx.arc(xy.x,xy.y,16*sc,0,7);ctx.fill();}
-   ctx.strokeStyle='rgba(255,255,255,.85)';ctx.lineWidth=3;ctx.beginPath();
-   ctx.arc(xy.x,xy.y,24*sc,-Math.PI/2,-Math.PI/2+Math.PI*2*Math.min(1,cell.grow/NEED[cell.st]));ctx.stroke();
+   const h=cell.st===0?18:28;
+   if(FX)FX.shadow(ctx,xy.x,xy.y+h*.7,12,4);
+   ctx.fillStyle=cell.st===0?'#6fbf4a':'#2e8b57';
+   ctx.beginPath();ctx.roundRect(xy.x-7,xy.y-h*.55,14,h,6);ctx.fill();
+   ctx.fillStyle=cell.st===0?'#8fd15f':'#3cb371';
+   ctx.beginPath();ctx.roundRect(xy.x-7,xy.y-h*.55,14,h*.32,6);ctx.fill();
+   if(cell.st===1){
+    ctx.fillStyle='#2e8b57';
+    ctx.beginPath();ctx.roundRect(xy.x-16,xy.y-6,9,16,4);ctx.fill();
+    ctx.beginPath();ctx.roundRect(xy.x+7,xy.y-12,9,18,4);ctx.fill();
+   }
+   ctx.strokeStyle='rgba(255,255,255,.9)';ctx.lineWidth=3;ctx.beginPath();
+   ctx.arc(xy.x,xy.y,28,-Math.PI/2,-Math.PI/2+Math.PI*2*Math.min(1,cell.grow/NEED[cell.st]));ctx.stroke();
   }}
  if(phase==='storm'){ctx.fillStyle='rgba(210,170,90,.5)';for(const s of sand){ctx.fillRect(s.x,s.y,3,3);}}
  if(phase==='warn'){ctx.fillStyle='rgba(180,120,40,'+(0.25+0.15*Math.sin(performance.now()/150))+')';ctx.fillRect(0,0,W,H);}
@@ -2365,6 +2425,19 @@ function draw(){
  if(phase==='warn'){ctx.fillStyle='#b3261e';ctx.textAlign='right';ctx.font='bold 15px sans-serif';ctx.fillText('⚠ '+Math.ceil(phaseT)+'s',W-12,12);}
  if(msgT>0){ctx.fillStyle='rgba(0,0,0,.6)';const bw=Math.min(W-40,msg.length*15+40);
   ctx.beginPath();ctx.roundRect((W-bw)/2,58,bw,34,10);ctx.fill();ctx.fillStyle='#ffe08a';ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(msg,W/2,76);}
+ earlyBtn=null;
+ if(state==='play'&&phase==='build'){
+  const bw=168,bh=40,bx=(W-bw)/2,by=H-58;
+  earlyBtn={x:bx,y:by,w:bw,h:bh};
+  ctx.fillStyle='#8a4b12';ctx.beginPath();ctx.roundRect(bx,by,bw,bh,14);ctx.fill();
+  ctx.fillStyle='#ffe7b0';ctx.font='bold 15px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText('提前迎风暴',W/2,by+bh/2);
+ }
+ if(phase==='warn'||phase==='aftermath'){
+  ctx.fillStyle='rgba(60,30,8,.72)';ctx.beginPath();ctx.roundRect(36,H-52,W-72,34,12);ctx.fill();
+  ctx.fillStyle='#fff3d0';ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(phase==='warn'?'绿框=被庇护　红虚线=会被吹走':'正在显示被沙暴吹走的仙人掌',W/2,H-35);
+ }
 }
 function frame(t){const dt=Math.min(.05,(t-last)/1000);last=t;if(state==='play')update(dt);draw();requestAnimationFrame(frame);}
 draw();requestAnimationFrame(frame);
