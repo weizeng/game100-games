@@ -60,4 +60,20 @@ class UserDataTest {
         assertTrue(!ud.togglePin("neontd"))
         assertEquals(listOf("cutrope"), ud.getPinnedIds())
     }
+
+    @Test
+    fun exploredIdsAndBestScoresAggregateAcrossHistory() {
+        val ud = UserData(RuntimeEnvironment.getApplication())
+        ud.recordRecentPlay("auroratd")
+        ud.reportScore("candyrope", 1500)
+        ud.reportScore("zipcanyon", 3200)
+        ud.toggleFavorite("sortcandy")
+
+        val bests = ud.getAllBestScores()
+        assertEquals(listOf("zipcanyon", "candyrope"), bests.keys.toList())
+        assertEquals(3200, bests["zipcanyon"])
+
+        val explored = ud.getExploredIds()
+        assertTrue(explored.containsAll(listOf("auroratd", "candyrope", "zipcanyon", "sortcandy")))
+    }
 }

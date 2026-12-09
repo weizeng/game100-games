@@ -90,6 +90,7 @@ class UserData(context: Context) {
     // ===== 最高分（本机） =====
     fun getBestScore(gameId: String): Int = prefs.getInt("score_$gameId", 0)
     fun reportScore(gameId: String, score: Int): Boolean {
+        if (score > 0) markExplored(gameId)
         if (score > getBestScore(gameId)) {
             prefs.edit().putInt("score_$gameId", score).apply()
             return true
@@ -97,10 +98,50 @@ class UserData(context: Context) {
         return false
     }
 
+    /** 汇总本机所有最高分 > 0 的游戏（gameId -> bestScore，按分数倒序） */
+    fun getAllBestScores(): Map<String, Int> {
+        val out = ArrayList<Pair<String, Int>>()
+        for ((k, v) in prefs.all) {
+            if (k.startsWith("score_") && v is Int && v > 0) {
+                val gid = k.removePrefix("score_")
+                if (gid.isNotBlank()) out.add(gid to v)
+            }
+        }
+        out.sortByDescending { it.second }
+        val map = LinkedHashMap<String, Int>(out.size)
+        for ((gid, sc) in out) map[gid] = sc
+        return map
+    }
 
-    // ===== 最近游玩（首页「继续玩」） =====
+    // ===== 最近游玩（首页「继续玩」） & 累计探索足迹 =====
+    private fun markExplored(gameId: String) {
+        if (gameId.isBlank()) return
+        val set = (prefs.getStringSet(KEY_EXPLORED, emptySet()) ?: emptySet()).toMutableSet()
+        if (set.add(gameId)) {
+            prefs.edit().putStringSet(KEY_EXPLORED, set).apply()
+        }
+    }
+
+    /** 累计探索过的游戏 ID（合并历史最近游玩、最高分、评分、收藏与置顶，兼容老版本升级） */
+    fun getExploredIds(): Set<String> {
+        val out = LinkedHashSet<String>()
+        prefs.getStringSet(KEY_EXPLORED, emptySet())?.forEach { if (it.isNotBlank()) out.add(it) }
+        getRecentPlayIds().forEach { out.add(it) }
+        getFavoriteIds().forEach { if (it.isNotBlank()) out.add(it) }
+        getPinnedIds().forEach { out.add(it) }
+        for ((k, v) in prefs.all) {
+            if (k.startsWith("score_") && v is Int && v > 0) {
+                out.add(k.removePrefix("score_"))
+            } else if (k.startsWith("rating_") && v is Int && v > 0) {
+                out.add(k.removePrefix("rating_"))
+            }
+        }
+        return out
+    }
+
     fun recordRecentPlay(gameId: String) {
         if (gameId.isBlank()) return
+        markExplored(gameId)
         val list = getRecentPlayIds().toMutableList()
         list.remove(gameId)
         list.add(0, gameId)
@@ -140,6 +181,7 @@ class UserData(context: Context) {
         private const val KEY_NICKNAME = "leaderboard_nickname"
         private const val KEY_RECENT = "recent_plays"
         private const val KEY_PINNED = "pinned_games"
+        private const val KEY_EXPLORED = "explored_games"
         private const val RECENT_CAP = 20
         private const val PINNED_CAP = 20
         const val DEFAULT_NICKNAME = "玩家"

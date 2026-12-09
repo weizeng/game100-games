@@ -54,7 +54,8 @@ class ScienceLabActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_science_lab)
         findViewById<MaterialToolbar>(R.id.science_toolbar).setNavigationOnClickListener { finish() }
-        selectedSubject = savedInstanceState?.getString("subject") ?: "全部"
+        val fromIntent = intent.getStringExtra("subject")?.takeIf { it in subjects }
+        selectedSubject = savedInstanceState?.getString("subject") ?: fromIntent ?: "全部"
 
         // 学科标签
         val tabsContainer = findViewById<android.widget.LinearLayout>(R.id.subject_tabs)

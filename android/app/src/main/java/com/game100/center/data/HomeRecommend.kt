@@ -1,6 +1,7 @@
 package com.game100.center.data
 
 import com.game100.center.model.GameItem
+import com.game100.center.net.ReviewApi
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -207,5 +208,103 @@ object HomeRecommend {
                     .thenBy { it.id }
             )
         return (sameCat + rest).take(limit)
+    }
+
+    enum class ChartKind {
+        /** 口碑高分榜：贝叶斯加权均分优先 */
+        TOP_RATED,
+        /** 热议人气榜：评价人数 + 精选热度优先 */
+        MOST_POPULAR,
+    }
+
+    data class RankedGame(
+        val rank: Int,
+        val item: GameItem,
+        val avgRating: Double,
+        val reviewCount: Int,
+        val metricBadge: String,
+    )
+
+    /**
+     * 全服双榜选片（口碑高分榜 / 热议人气榜）：
+     * - 联网有全服评价时：采用贝叶斯平滑均分 (m=3, C=4.45)，避免单个 5 星碾压高人气精品；
+     * - 离线或冷启动无云数据时：平滑结合本机星级、置顶推荐位与版本号，确保任何渠道打开都有高质量榜单。
+     */
+    fun pickChart(
+        items: List<GameItem>,
+        kind: ChartKind,
+        summaries: Map<String, ReviewApi.GameRatingBrief>,
+        signals: Signals,
+        limit: Int = 15,
+    ): List<RankedGame> {
+        if (items.isEmpty() || limit <= 0) return emptyList()
+        val priorCount = 3.0
+        val priorMean = 4.45
+
+        data class Scored(
+            val item: GameItem,
+            val avg: Double,
+            val count: Int,
+            val weight: Double,
+        )
+
+        val scored = items.map { g ->
+            val cloud = summaries[g.id]
+            val localStars = signals.ratingOf(g.id)
+            val effAvg = when {
+                cloud != null && cloud.count > 0 -> cloud.avgRating
+                localStars > 0 -> localStars.toDouble()
+                else -> 0.0
+            }
+            val effCount = when {
+                cloud != null && cloud.count > 0 -> cloud.count
+                localStars > 0 -> 1
+                else -> 0
+            }
+            val bayes = if (effCount > 0) {
+                (effCount / (effCount + priorCount)) * effAvg + (priorCount / (effCount + priorCount)) * priorMean
+            } else {
+                4.25
+            }
+            val featBonus = when {
+                g.id in signals.pinnedIds -> 0.45
+                g.featuredRank in 1..12 -> (13 - g.featuredRank) * 0.025
+                g.isPremium -> 0.12
+                else -> 0.0
+            } + (g.displayVersion.coerceAtMost(20) * 0.004)
+
+            val w = when (kind) {
+                ChartKind.TOP_RATED -> {
+                    (if (effCount > 0) 10.0 else 0.0) + bayes * 2.0 + kotlin.math.ln(1.0 + effCount) * 0.28 + featBonus
+                }
+                ChartKind.MOST_POPULAR -> {
+                    effCount * 3.5 + bayes * 1.2 + featBonus * 4.0 + (if (signals.scoreOf(g.id) > 0) 0.5 else 0.0)
+                }
+            }
+            Scored(g, effAvg, effCount, w)
+        }.sortedWith(
+            compareByDescending<Scored> { it.weight }
+                .thenByDescending { it.count }
+                .thenByDescending { it.avg }
+                .thenBy { if (it.item.featuredRank > 0) it.item.featuredRank else Int.MAX_VALUE }
+                .thenBy { it.item.name }
+        )
+
+        return scored.take(limit).mapIndexed { idx, s ->
+            val badge = when {
+                s.count > 0 && kind == ChartKind.MOST_POPULAR -> "${s.count} 人热评 · ★ ${String.format("%.1f", s.avg)}"
+                s.count > 0 -> "★ ${String.format("%.1f", s.avg)} (${s.count})"
+                s.item.id in signals.pinnedIds -> "📌 玩家置顶"
+                s.item.featuredRank in 1..12 -> "🔥 殿堂精选"
+                else -> s.item.category
+            }
+            RankedGame(
+                rank = idx + 1,
+                item = s.item,
+                avgRating = s.avg,
+                reviewCount = s.count,
+                metricBadge = badge,
+            )
+        }
     }
 }

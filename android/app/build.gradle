@@ -11,8 +11,8 @@ plugins {
 def readProp = { String name ->
     project.findProperty(name)?.toString() ?: System.getenv(name.toUpperCase().replace('.', '_'))
 }
-def appVersionCode = (readProp("game100.versionCode") ?: "43").toInteger()
-def appVersionName = readProp("game100.versionName") ?: "5.1"
+def appVersionCode = (readProp("game100.versionCode") ?: "44").toInteger()
+def appVersionName = readProp("game100.versionName") ?: "6.0"
 
 // 签名：只从 release.properties（不入库）/ -P 参数 / 环境变量读取，绝不写死在仓库里。
 // 缺少任一项时 release 包不签名（可由 muse 或 apksigner/jarsigner 事后签名），不会让同步失败。
@@ -156,13 +156,19 @@ def zipBundledGames = tasks.register("zipBundledGames") {
         def ranks = [:]
         def ranksScript = rootProject.file("../scripts/featured-ranks.py")
         if (ranksScript.exists()) {
-            def proc = ["python3", ranksScript.absolutePath, rootProject.file("..").absolutePath].execute()
-            proc.waitFor()
-            if (proc.exitValue() == 0) {
+            def proc = null
+            for (def py : ["python3", "python"]) {
+                try {
+                    def p = [py, ranksScript.absolutePath, rootProject.file("..").absolutePath].execute()
+                    p.waitFor()
+                    if (p.exitValue() == 0) { proc = p; break }
+                } catch (Exception ignored) {}
+            }
+            if (proc != null) {
                 def parsed = new groovy.json.JsonSlurper().parseText(proc.text)
                 parsed.each { k, v -> ranks[k.toString()] = (v as int) }
             } else {
-                logger.warn("[game100] featured-ranks.py 失败，内置包不写推荐位：${proc.err.text}")
+                logger.warn("[game100] featured-ranks.py 失败，内置包不写推荐位")
             }
         }
         int n = 0

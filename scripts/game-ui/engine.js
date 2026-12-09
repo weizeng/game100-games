@@ -29,14 +29,21 @@
   function haptic(pattern) {
     if (isMuted()) return;
     var now = performance.now();
-    if (now - lastHap < 65) return;
+    if (now - lastHap < 60) return;
     lastHap = now;
     try {
       if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      if (window.NativeBridge && typeof window.NativeBridge.vibrate === 'function') {
-        window.NativeBridge.vibrate(Array.isArray(pattern) ? pattern[0] : (pattern || 14));
+      var kind = typeof pattern === 'string' ? pattern
+               : Array.isArray(pattern) ? 'success'
+               : (pattern || 12) <= 13 ? 'tick'
+               : pattern <= 22 ? 'impact' : 'heavy';
+      var ms = Array.isArray(pattern) ? pattern[0] : (typeof pattern === 'number' ? pattern : (kind === 'tick' ? 10 : kind === 'impact' ? 18 : 30));
+      if (window.NativeBridge && typeof window.NativeBridge.haptic === 'function') {
+        window.NativeBridge.haptic(kind);
+      } else if (window.NativeBridge && typeof window.NativeBridge.vibrate === 'function') {
+        window.NativeBridge.vibrate(ms);
       } else if (navigator.vibrate) {
-        navigator.vibrate(pattern || 14);
+        navigator.vibrate(typeof pattern === 'string' ? ms : (pattern || 12));
       }
     } catch (_) {}
   }
@@ -124,7 +131,8 @@
         case 'coin':
           var cf = (988 + Math.min(6, (n || 0)) * 55) * t.pitch;
           synth({ f: cf, a: .003, s: .02, r: .09 * t.dec, w: 0, h: 1, v: .14 });
-          synth({ f: cf * (t.fifth ? 1.498 : 1.334), a: .003, s: .03, r: .14 * t.dec, w: 0, h: 1, v: .13, d: .052 }); break;
+          synth({ f: cf * (t.fifth ? 1.498 : 1.334), a: .003, s: .03, r: .14 * t.dec, w: 0, h: 1, v: .13, d: .052 });
+          haptic('tick'); break;
         case 'good':
           synth({ f: 659 * t.pitch, a: .004, s: .02 * t.dec, r: .09 * t.dec, w: t.w, h: t.h, v: .13 });
           synth({ f: (t.fifth ? 988 : 880) * t.pitch, a: .004, s: .03 * t.dec, r: .12 * t.dec, w: 0, h: 1, v: .13, d: .052 }); break;

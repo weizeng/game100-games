@@ -284,6 +284,7 @@ class StudioFilterUiTest {
         val a = launch()
         val total = expectedTotal()
         waitLoaded(a, total)
+        tap(a, a.findViewById(R.id.nav_tab_library))
         val rv = a.findViewById<RecyclerView>(R.id.recycler)
         val cats = a.findViewById<LinearLayout>(R.id.cat_row)
         for (step in 0 until 6) {
@@ -299,5 +300,57 @@ class StudioFilterUiTest {
         }
         a.findViewById<EditText>(R.id.search_bar).setText("不存在的游戏名xyz"); idle(); layout(a)
         assertEquals(0, shown(a))
+    }
+
+    /** v6.0 四 Tab 导航、主题歌单跳转、三维风味快筛与我的战绩墙端到端回归测试 */
+    @Test
+    fun fourTabsCollectionsAndProfileWorkEndToEnd() {
+        val ud = com.game100.center.data.UserData(ctx)
+        ud.reportScore("neontd", 4800)
+        ud.toggleFavorite("auroratd")
+
+        val a = launch()
+        val total = expectedTotal()
+        waitLoaded(a, total)
+
+        // 默认在 Tab 0（发现）
+        assertEquals(View.VISIBLE, a.findViewById<View>(R.id.tab_panel_discover).visibility)
+
+        // 切到 Tab 2（专题）：应有 8 大主题歌单与全服热榜
+        tap(a, a.findViewById(R.id.nav_tab_topics))
+        assertEquals(View.VISIBLE, a.findViewById<View>(R.id.tab_panel_topics).visibility)
+        val topicsColRv = a.findViewById<RecyclerView>(R.id.topics_col_recycler)
+        assertEquals(8, topicsColRv.adapter!!.itemCount)
+
+        // 切换热议榜与口碑榜
+        tap(a, a.findViewById(R.id.btn_chart_popular))
+        assertTrue(a.findViewById<RecyclerView>(R.id.topics_rank_recycler).adapter!!.itemCount > 0)
+        tap(a, a.findViewById(R.id.btn_chart_rated))
+
+        // 点第一个主题歌单（3分钟爽局）应自动切到 Tab 1（找游戏）并激活专题横幅
+        tap(a, topicsColRv.getChildAt(0))
+        assertEquals(View.VISIBLE, a.findViewById<View>(R.id.tab_panel_library).visibility)
+        assertEquals(View.VISIBLE, a.findViewById<View>(R.id.active_collection_bar).visibility)
+        assertTrue(shown(a) in 1 until total)
+
+        // 退出专题横幅，回到全量库
+        tap(a, a.findViewById(R.id.btn_clear_collection))
+        assertEquals(View.GONE, a.findViewById<View>(R.id.active_collection_bar).visibility)
+        assertEquals(total, shown(a))
+
+        // 点风味快筛栏里的「🏆 有我纪录」胶囊，应筛出刚才打过分的 neontd
+        val tagRow = a.findViewById<LinearLayout>(R.id.tag_row)
+        val recordChip = (0 until tagRow.childCount).map { tagRow.getChildAt(it) as TextView }
+            .first { it.text.contains("有我纪录") }
+        tap(a, recordChip)
+        assertEquals(1, shown(a))
+        tap(a, recordChip) // 再次点击取消快筛
+        assertEquals(total, shown(a))
+
+        // 切到 Tab 3（我的）：战绩墙与统计数字应已更新
+        tap(a, a.findViewById(R.id.nav_tab_mine))
+        assertEquals(View.VISIBLE, a.findViewById<View>(R.id.tab_panel_mine).visibility)
+        assertEquals("1", a.findViewById<TextView>(R.id.tv_stat_records).text.toString())
+        assertEquals(1, a.findViewById<RecyclerView>(R.id.mine_records_recycler).adapter!!.itemCount)
     }
 }

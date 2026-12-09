@@ -1,13 +1,18 @@
 package com.game100.center
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.animation.OvershootInterpolator
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -17,12 +22,14 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.game100.center.data.HomeRecommend
 import com.game100.center.data.UserData
+import com.game100.center.model.RemoteGame
 import com.game100.center.net.LeaderboardSync
 import com.game100.center.net.ReviewSync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.File
+import kotlin.math.abs
 
 class GameActivity : AppCompatActivity() {
 
@@ -37,6 +44,11 @@ class GameActivity : AppCompatActivity() {
     private var lastCloudScore = 0
     private var sessionStartMs = 0L
     private var menuExpanded = false
+    private val hideRecordRunnable = Runnable {
+        val banner = findViewById<View?>(R.id.record_banner) ?: return@Runnable
+        banner.animate().alpha(0f).translationY(-40f).setDuration(220)
+            .withEndAction { banner.visibility = View.GONE }.start()
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,9 +81,14 @@ class GameActivity : AppCompatActivity() {
             builtInZoomControls = false
             displayZoomControls = false
         }
-        webView.addJavascriptInterface(JsBridge(this) { score ->
-            onScoreReported(score)
-        }, "NativeBridge")
+        webView.addJavascriptInterface(
+            JsBridge(
+                activity = this,
+                onScore = { score -> onScoreReported(score) },
+                onOpenDetail = { openCurrentGameDetail() },
+            ),
+            "NativeBridge"
+        )
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 injectScoreHook()
@@ -97,16 +114,68 @@ class GameActivity : AppCompatActivity() {
         lastCloudScore = 0
         sessionStartMs = System.currentTimeMillis()
         userData.recordRecentPlay(id)
-        refreshQuickFavLabel()
+        refreshQuickMenuMeta()
         setMenuExpanded(false)
         webView.loadUrl("file://${indexFile.absolutePath}")
         return true
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun setupQuickMenu() {
+        val root = findViewById<FrameLayout>(R.id.game_root)
+        val box = findViewById<LinearLayout>(R.id.quick_menu_box)
         val fab = findViewById<TextView>(R.id.quick_fab)
         val panel = findViewById<View>(R.id.quick_menu_panel)
-        fab.setOnClickListener { setMenuExpanded(!menuExpanded) }
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+
+        var downRawX = 0f
+        var downRawY = 0f
+        var startX = 0f
+        var startY = 0f
+        var dragging = false
+
+        fab.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = ev.rawX
+                    downRawY = ev.rawY
+                    startX = box.x
+                    startY = box.y
+                    dragging = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = ev.rawX - downRawX
+                    val dy = ev.rawY - downRawY
+                    if (!dragging && (abs(dx) > slop || abs(dy) > slop)) {
+                        dragging = true
+                        if (menuExpanded) setMenuExpanded(false)
+                    }
+                    if (dragging) {
+                        val maxX = (root.width - box.width).coerceAtLeast(0).toFloat()
+                        val maxY = (root.height - box.height - dp(16)).coerceAtLeast(0).toFloat()
+                        box.x = (startX + dx).coerceIn(0f, maxX)
+                        box.y = (startY + dy).coerceIn(dp(12).toFloat(), maxY)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (dragging) {
+                        val margin = dp(8).toFloat()
+                        val snapLeft = (box.x + box.width / 2f) < (root.width / 2f)
+                        box.gravity = if (snapLeft) Gravity.START else Gravity.END
+                        val targetX = if (snapLeft) margin else (root.width - box.width - margin).coerceAtLeast(margin)
+                        box.animate().x(targetX).setDuration(220).setInterpolator(OvershootInterpolator(1.2f)).start()
+                        JsBridge.triggerHaptic(this, "tick")
+                    } else {
+                        JsBridge.triggerHaptic(this, "tick")
+                        setMenuExpanded(!menuExpanded)
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
 
         findViewById<View>(R.id.quick_restart).setOnClickListener {
             setMenuExpanded(false)
@@ -114,9 +183,14 @@ class GameActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.quick_fav).setOnClickListener {
             val now = userData.toggleFavorite(gameId)
-            refreshQuickFavLabel()
+            JsBridge.triggerHaptic(this, if (now) "impact" else "tick")
+            refreshQuickMenuMeta()
             Toast.makeText(this, if (now) "♥ 已收藏" else "已取消收藏", Toast.LENGTH_SHORT).show()
             setMenuExpanded(false)
+        }
+        findViewById<View>(R.id.quick_leaderboard).setOnClickListener {
+            setMenuExpanded(false)
+            openCurrentGameDetail()
         }
         findViewById<View>(R.id.quick_random).setOnClickListener {
             setMenuExpanded(false)
@@ -133,20 +207,65 @@ class GameActivity : AppCompatActivity() {
         panel.visibility = View.GONE
     }
 
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
     private fun setMenuExpanded(expanded: Boolean) {
         menuExpanded = expanded
+        val root = findViewById<FrameLayout>(R.id.game_root)
+        val box = findViewById<LinearLayout>(R.id.quick_menu_box)
         val fab = findViewById<TextView>(R.id.quick_fab)
         val panel = findViewById<View>(R.id.quick_menu_panel)
+        if (expanded) refreshQuickMenuMeta()
         fab.text = if (expanded) "✕" else "☰"
-        fab.alpha = if (expanded) 0.96f else 0.72f
+        fab.alpha = if (expanded) 0.96f else 0.76f
         panel.visibility = if (expanded) View.VISIBLE else View.GONE
+        if (expanded && root.width > 0) {
+            box.post {
+                val margin = dp(8).toFloat()
+                if (box.x + box.width > root.width - margin) {
+                    box.x = (root.width - box.width - margin).coerceAtLeast(margin)
+                }
+            }
+        }
     }
 
-    private fun refreshQuickFavLabel() {
+    private fun refreshQuickMenuMeta() {
         val favTv = findViewById<TextView>(R.id.quick_fav)
         val fav = userData.isFavorite(gameId)
         favTv.text = if (fav) "♥ 已收藏" else "♡ 收藏游戏"
         favTv.setTextColor(getColor(if (fav) R.color.badge_red else R.color.text_primary))
+
+        val best = userData.getBestScore(gameId)
+        findViewById<TextView>(R.id.quick_best_label).text =
+            if (best > 0) "🏆 本机纪录：$best" else "🎯 待创纪录"
+    }
+
+    private fun openCurrentGameDetail() {
+        if (!MainActivity.gameCache.containsKey(gameId)) {
+            val metaFile = File(filesDir, "games/$gameId/meta.json")
+            if (metaFile.exists()) {
+                runCatching {
+                    val m = JSONObject(metaFile.readText())
+                    MainActivity.gameCache[gameId] = RemoteGame(
+                        id = gameId,
+                        name = m.optString("name", gameId),
+                        desc = m.optString("desc", ""),
+                        version = m.optInt("version", 1),
+                        icon = m.optString("icon", "🎮"),
+                        color = m.optString("color", "#FFD43B"),
+                        category = m.optString("category", "休闲模拟"),
+                        url = "",
+                        size = 0L,
+                        studio = m.optString("studio", "Muse"),
+                    )
+                }
+            }
+        }
+        if (MainActivity.gameCache.containsKey(gameId)) {
+            startActivity(Intent(this, GameDetailActivity::class.java).putExtra("game_id", gameId))
+        } else {
+            Toast.makeText(this, "请从大厅打开详情查看排行", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun switchToNextRandomGame() {
@@ -157,10 +276,10 @@ class GameActivity : AppCompatActivity() {
             recentIds = userData.getRecentPlayIds()
         )
         if (next != null && loadGameById(next.id)) {
+            JsBridge.triggerHaptic(this, "impact")
             Toast.makeText(this, "🎲 切换到：${next.name}", Toast.LENGTH_SHORT).show()
             return
         }
-        // 快照为空时扫描本机已装游戏目录兜底
         val localIds = File(filesDir, "games").listFiles()
             ?.filter { it.isDirectory && File(it, "index.html").exists() && it.name != gameId }
             ?.map { it.name }
@@ -172,11 +291,11 @@ class GameActivity : AppCompatActivity() {
         val pickId = localIds[java.util.Random().nextInt(localIds.size)]
         if (loadGameById(pickId)) {
             val title = MainActivity.gameCache[pickId]?.name ?: pickId
+            JsBridge.triggerHaptic(this, "impact")
             Toast.makeText(this, "🎲 切换到：$title", Toast.LENGTH_SHORT).show()
         }
     }
 
-    /** 玩满 30 秒且从未评分/从未提示过时，退出前温和弹一次 1-Tap 轻量评分 */
     private fun requestExitWithOptionalRating() {
         val playedMs = System.currentTimeMillis() - sessionStartMs
         if (playedMs < POST_PLAY_PROMPT_MIN_MS ||
@@ -189,8 +308,6 @@ class GameActivity : AppCompatActivity() {
         userData.markPromptedRating(gameId)
         val gameName = MainActivity.gameCache[gameId]?.name ?: gameId
         var chosenStars = 5
-        val density = resources.displayMetrics.density
-        fun dp(v: Int) = (v * density).toInt()
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -214,6 +331,7 @@ class GameActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
                 setOnClickListener {
                     chosenStars = idx + 1
+                    JsBridge.triggerHaptic(this@GameActivity, "tick")
                     updateStars()
                 }
             }
@@ -225,12 +343,13 @@ class GameActivity : AppCompatActivity() {
 
         AlertDialog.Builder(this)
             .setTitle("刚才「$gameName」好玩吗？")
-            .setMessage("给个星级，帮助大家发现好游戏")
+            .setMessage("给个星级，5 星好评会自动为你置顶到前排")
             .setView(root)
             .setPositiveButton("提交并退出") { _, _ ->
                 val targetId = gameId
                 val stars = chosenStars
                 userData.setRating(targetId, stars)
+                if (stars == 5) userData.pinGame(targetId)
                 val appCtx = applicationContext
                 kotlin.concurrent.thread(isDaemon = true) {
                     ReviewSync.submit(appCtx, targetId, stars, emptyList(), "")
@@ -243,12 +362,36 @@ class GameActivity : AppCompatActivity() {
             .show()
     }
 
-    /** 游戏主动 reportScore，或注入脚本从 localStorage 嗅探到的新高分 */
+    private fun showRecordCelebration(score: Int) {
+        val banner = findViewById<TextView>(R.id.record_banner)
+        banner.removeCallbacks(hideRecordRunnable)
+        banner.text = "🏆 新纪录 · $score 分！"
+        banner.visibility = View.VISIBLE
+        banner.alpha = 0f
+        banner.translationY = -36f
+        banner.scaleX = 0.86f
+        banner.scaleY = 0.86f
+        banner.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(320)
+            .setInterpolator(OvershootInterpolator(1.8f))
+            .start()
+        banner.postDelayed(hideRecordRunnable, 2600L)
+        JsBridge.triggerHaptic(this, "success")
+    }
+
     private fun onScoreReported(score: Int) {
         if (score <= 0) return
+        val prevBest = userData.getBestScore(gameId)
         val isRecord = userData.reportScore(gameId, score)
         if (isRecord) {
-            Toast.makeText(this, "🎉 新纪录：$score 分！", Toast.LENGTH_SHORT).show()
+            refreshQuickMenuMeta()
+            if (prevBest > 0) {
+                showRecordCelebration(score)
+            }
         }
         if (score > lastCloudScore) {
             lastCloudScore = score
@@ -340,6 +483,7 @@ class GameActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        findViewById<View?>(R.id.record_banner)?.removeCallbacks(hideRecordRunnable)
         if (::webView.isInitialized) {
             webView.destroy()
         }

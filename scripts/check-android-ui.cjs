@@ -2,7 +2,34 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-const { xml2js } = require('xml-js');
+let xml2js;
+try {
+  ({ xml2js } = require('xml-js'));
+} catch (_) {
+  // Zero-dependency XML parser fallback producing { name, attributes, elements } trees
+  xml2js = function parseXml(src) {
+    const clean = src.replace(/<\?xml[\s\S]*?\?>/g, '').replace(/<!--[\s\S]*?-->/g, '');
+    const root = { elements: [] };
+    const stack = [root];
+    const tagRe = /<\/?([A-Za-z0-9_.:-]+)([\s\S]*?)(\/?)>/g;
+    let m;
+    while ((m = tagRe.exec(clean)) !== null) {
+      const full = m[0], name = m[1], attrRaw = m[2], selfClose = m[3] === '/';
+      if (full.startsWith('</')) {
+        const top = stack.pop();
+        assert.equal(top?.name, name, `Mismatched closing tag </${name}>`);
+      } else {
+        const attributes = {};
+        for (const am of attrRaw.matchAll(/([A-Za-z0-9_.:-]+)\s*=\s*"([^"]*)"/g)) attributes[am[1]] = am[2];
+        const node = { name, attributes, elements: [] };
+        stack[stack.length - 1].elements.push(node);
+        if (!selfClose) stack.push(node);
+      }
+    }
+    assert.equal(stack.length, 1, 'Unclosed XML tags remain');
+    return root;
+  };
+}
 const root = path.resolve(__dirname, '../android/app/src/main');
 const resources = new Map();
 const idsByLayout = new Map();
@@ -46,9 +73,10 @@ visit(homeTree, node => {
     });
   }
 });
-for (const id of ['science_banner','search_bar','quick_actions_row','cat_scroll','continue_section_header','feat_section_header','new_section_header','recycler']) {
+for (const id of ['tab_panel_discover','tab_panel_library','tab_panel_topics','tab_panel_mine','science_banner','search_bar','quick_actions_row','cat_scroll','tag_scroll','continue_section_header','feat_section_header','new_section_header','recycler']) {
   assert.ok(homeScrollIds.has(id), `${id} must scroll with the homepage content`);
 }
+assert.ok(idsByLayout.get('activity_main')?.has('bottom_nav'), 'activity_main must include bottom_nav');
 const activities = { MainActivity:['activity_main','dialog_download'], ScienceLabActivity:['activity_science_lab','item_science_card'], GameDetailActivity:['activity_game_detail'], SettingsActivity:['activity_settings'], GameActivity:['activity_game'] };
 for(const [activity,layouts] of Object.entries(activities)) {
   const source=fs.readFileSync(path.join(root,'java/com/game100/center',activity+'.kt'),'utf8');

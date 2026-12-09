@@ -97,6 +97,32 @@ class GameAdapter(
                 Color.TRANSPARENT, Color.TRANSPARENT, ctx.getColor(R.color.bg_top)))
             return LayerDrawable(arrayOf(top, fade))
         }
+
+        /** 主题合集卡：主题色深空极光渐变 + 半透明高光边 + 5dp 立体底台。 */
+        fun collectionBackground(ctx: Context, colorStr: String): Drawable {
+            val c = candy(parse(ctx, colorStr))
+            val r = dp(ctx, 22f)
+            val ledge = GradientDrawable().apply {
+                setColor(ColorUtils.blendARGB(c, Color.BLACK, 0.62f))
+                cornerRadius = r
+            }
+            val face = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    ColorUtils.blendARGB(c, Color.WHITE, 0.22f),
+                    ColorUtils.blendARGB(c, ctx.getColor(R.color.bg_card), 0.36f),
+                    ColorUtils.blendARGB(c, Color.BLACK, 0.48f),
+                )
+            ).apply {
+                cornerRadius = r
+                setStroke(dp(ctx, 1.5f).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(Color.WHITE, 140))
+            }
+            return LayerDrawable(arrayOf(ledge, face)).apply {
+                val lh = dp(ctx, 5f).toInt()
+                setLayerInset(0, 0, lh, 0, 0)
+                setLayerInset(1, 0, 0, 0, lh)
+            }
+        }
     }
 
     fun submit(items: List<GameItem>) = submitList(items)

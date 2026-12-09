@@ -237,7 +237,27 @@
     return 0;
   }
   function syncUpgradeBadge(container) {
-    if (!container || !/over|end/i.test(container.id)) return;
+    if (!container || !/over|end|result/i.test(container.id)) return;
+    if (isVis(container)) {
+      var panel = container.querySelector('.ui-panel') || container;
+      var scEl = panel.querySelector('#finalScore,.score,.bigscore,.bigScore,.scorebig') || document.querySelector('#score,#scoreV,.topbar b,#hud b');
+      var val = scEl ? parseInt((scEl.textContent || '').replace(/[^\d]/g, ''), 10) : 0;
+      if (val > 0 && val <= 1000000000) {
+        try {
+          if (window.NativeBridge && typeof window.NativeBridge.reportScore === 'function') {
+            window.NativeBridge.reportScore(val);
+          }
+        } catch (_) {}
+        if ((runRecordShown || (runBestBase > 0 && val > runBestBase)) && !panel.querySelector('.ui-record-pill')) {
+          var badge = document.createElement('span');
+          badge.className = 'ui-record-pill';
+          badge.textContent = '🏆 本局新纪录';
+          var hd = panel.querySelector('h1,h2,.gamename');
+          if (hd) hd.insertAdjacentElement('afterend', badge);
+          if (window.GameUI && typeof window.GameUI.haptic === 'function') window.GameUI.haptic('success');
+        }
+      }
+    }
     var menuBtn = container.querySelector('#menu2Btn,#menuBtn');
     if (!menuBtn) return;
     var canBuy = false;
@@ -262,6 +282,7 @@
     var b = event.target.closest('button');
     if (b && /^(startBtn|btnStart|restartBtn|againBtn|retryBtn|btnAgain|btnRestart|playAgain|nextBtn)$/i.test(b.id)) {
       used = { hint: 0, undo: 0 }; gesture = new WeakMap();
+      document.querySelectorAll('.ui-record-pill').forEach(function (el) { el.remove(); });
       setTimeout(function () { runBestBase = readCurrentBest(); runRecordShown = false; }, 30);
     }
   }
@@ -303,6 +324,8 @@
             runRecordShown = true;
             showPlayTip('🏆 新纪录！突破 ' + runBestBase + ' 分');
             if (window.GameUI && GameUI.sfx) GameUI.sfx.play('combo', 5);
+            if (window.GameUI && GameUI.haptic) GameUI.haptic('success');
+            try { if (window.NativeBridge && NativeBridge.reportScore) NativeBridge.reportScore(v); } catch (_) {}
           }
         }
         if (!quiet) return;

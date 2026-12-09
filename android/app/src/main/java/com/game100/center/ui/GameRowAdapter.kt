@@ -7,9 +7,12 @@ import android.widget.TextView
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.game100.center.R
+import com.game100.center.data.GameCollections
+import com.game100.center.data.UserData
 import com.game100.center.model.GameItem
+import com.game100.center.net.ReviewSync
 
-/** Game library row with a clear, accessible action for each download state. */
+/** v6.0 3 列游戏卡片适配器：智能展示分类、个人最高分、全服口碑与置顶/收藏角标。 */
 class GameRowAdapter(
     private val onClick: (GameItem) -> Unit,
     private val onAction: (GameItem) -> Unit,
@@ -27,13 +30,13 @@ class GameRowAdapter(
         val rating: TextView = v.findViewById(R.id.row_rating)
         val action: TextView = v.findViewById(R.id.row_action)
         val studio: TextView = v.findViewById(R.id.row_studio)
+        val cornerBadge: TextView = v.findViewById(R.id.row_corner_badge)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val v = LayoutInflater.from(parent.context).inflate(R.layout.item_game_row, parent, false)
-        // 图标圆角
         return VH(v).also {
-            UiMotion.press(v, 0.98f)
+            UiMotion.press(v, 0.97f)
             UiMotion.press(it.action)
         }
     }
@@ -42,34 +45,75 @@ class GameRowAdapter(
         UiMotion.reset(h.icon)
         val item = getItem(position)
         val ctx = h.itemView.context
+        val userData = UserData(ctx)
         h.icon.text = item.icon
         h.iconBg.background = GameAdapter.tileBackground(ctx, item.color, sizeDp = 68f, radiusDp = 20f)
         h.name.text = item.name
         StudioUi.bindCardBadge(h.studio, item.studio)
-        // 网格卡片较窄：只显示一个最重要的状态
+
+        // 右上角微标：置顶 > 收藏 > 新上架
+        val isPinned = userData.isPinned(item.id)
+        val isFav = userData.isFavorite(item.id)
+        when {
+            isPinned -> {
+                h.cornerBadge.visibility = View.VISIBLE
+                h.cornerBadge.text = "📌"
+                h.cornerBadge.setTextColor(ctx.getColor(R.color.accent))
+            }
+            isFav -> {
+                h.cornerBadge.visibility = View.VISIBLE
+                h.cornerBadge.text = "♥"
+                h.cornerBadge.setTextColor(ctx.getColor(R.color.badge_red))
+            }
+            item.isNew -> {
+                h.cornerBadge.visibility = View.VISIBLE
+                h.cornerBadge.text = "NEW"
+                h.cornerBadge.setTextColor(ctx.getColor(R.color.mint))
+            }
+            else -> h.cornerBadge.visibility = View.GONE
+        }
+
+        // 第一辅助行：不再千篇一律写“已下载”，优先展示版本更新、下载体积或分类
+        val bestScore = userData.getBestScore(item.id)
         val subText = when {
-            item.hasUpdate -> "v${item.installedVersion} → v${item.remote?.version ?: item.installedVersion}"
-            item.isNew -> "✨ 新上架"
-            item.isPremium -> "🔥 精选"
-            item.installed -> "已下载 · 离线可玩"
+            item.hasUpdate -> "⬆ v${item.installedVersion} → v${item.remote?.version ?: item.installedVersion}"
+            item.canDownload -> {
+                val kb = ((item.remote?.size ?: 0L) / 1024L).coerceAtLeast(1L)
+                "⬇ ${kb}KB · ${item.category}"
+            }
             else -> item.category
         }
         h.sub.text = subText
 
-        // 优先展示全服均分（如 ★4.8），无全服数据时回退本机个人评分
-        val community = com.game100.center.net.ReviewSync.cachedSummaryOf(item.id)
-        val userData = com.game100.center.data.UserData(ctx)
+        // 第二辅助行（固定单行高度，网格整齐对齐）：全服口碑 > 本机高分战绩 > 个人评分 > 品类风味短签
+        val community = ReviewSync.cachedSummaryOf(item.id)
         val localRating = userData.getRating(item.id)
-        if (community != null && community.count > 0) {
-            h.rating.visibility = View.VISIBLE
-            h.rating.text = String.format("★ %.1f (%d)", community.avgRating, community.count)
-            h.rating.contentDescription = "全服评分 ${community.avgRating} 分，${community.count} 人评价"
-        } else if (localRating > 0) {
-            h.rating.visibility = View.VISIBLE
-            h.rating.text = "★".repeat(localRating) + "☆".repeat(5 - localRating)
-            h.rating.contentDescription = "你的评分：$localRating 星"
-        } else {
-            h.rating.visibility = View.GONE
+        h.rating.visibility = View.VISIBLE
+        when {
+            community != null && community.count > 0 -> {
+                h.rating.text = if (bestScore > 0) {
+                    String.format("★ %.1f · 🏆 %d", community.avgRating, bestScore)
+                } else {
+                    String.format("★ %.1f (%d)", community.avgRating, community.count)
+                }
+                h.rating.setTextColor(ctx.getColor(R.color.accent))
+                h.rating.contentDescription = "全服评分 ${community.avgRating} 分，${community.count} 人评价"
+            }
+            bestScore > 0 -> {
+                h.rating.text = "🏆 纪录 $bestScore"
+                h.rating.setTextColor(ctx.getColor(R.color.mint))
+                h.rating.contentDescription = "本机最高纪录 $bestScore 分"
+            }
+            localRating > 0 -> {
+                h.rating.text = "★".repeat(localRating) + "☆".repeat(5 - localRating)
+                h.rating.setTextColor(ctx.getColor(R.color.accent))
+                h.rating.contentDescription = "你的评分：$localRating 星"
+            }
+            else -> {
+                h.rating.text = if (item.isPremium) "🔥 殿堂精选" else GameCollections.shortFlavorOf(item)
+                h.rating.setTextColor(ctx.getColor(if (item.isPremium) R.color.accent else R.color.text_dim))
+                h.rating.contentDescription = null
+            }
         }
 
         val actionText = when {

@@ -218,6 +218,7 @@ html.game-ui[data-skin="b"] .ui-hit{animation:uiB-hit .16s var(--ease)}
 html.game-ui[data-skin="b"] .ui-win-glow{animation:uiB-wglow .36s var(--ease)}
 html.game-ui[data-skin="b"] .ui-up-ready{position:relative;border-color:#facc15!important;box-shadow:0 0 0 2px rgba(250,204,21,.45),0 6px 14px rgba(245,158,11,.25)!important}
 html.game-ui[data-skin="b"] .ui-up-ready::after{content:"✨可升级";margin-left:5px;padding:1px 6px;border-radius:999px;background:#facc15;color:#422006;font-size:10.5px;font-weight:900;vertical-align:middle}
+html.game-ui[data-skin="b"] .ui-record-pill{display:inline-flex;align-items:center;align-self:center;padding:3px 12px;border-radius:999px;background:linear-gradient(180deg,#ffec99,#ffd43b);color:#4a2000;border:1px solid #fff8d4;box-shadow:0 2px 0 #c77200,0 6px 14px rgba(255,190,20,.35);font-size:11.5px;font-weight:900;letter-spacing:.4px;animation:uiB-pop .38s var(--bounce)}
 @keyframes uiB-hit{0%{transform:translate3d(0,0,0)}25%{transform:translate3d(-3px,2px,0)}55%{transform:translate3d(3px,-1.5px,0)}100%{transform:translate3d(0,0,0)}}
 @keyframes uiB-wglow{0%{filter:brightness(1)}40%{filter:brightness(1.14) saturate(1.18)}100%{filter:brightness(1)}}
 
@@ -504,7 +505,27 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
     return 0;
   }
   function syncUpgradeBadge(container) {
-    if (!container || !/over|end/i.test(container.id)) return;
+    if (!container || !/over|end|result/i.test(container.id)) return;
+    if (isVis(container)) {
+      var panel = container.querySelector('.ui-panel') || container;
+      var scEl = panel.querySelector('#finalScore,.score,.bigscore,.bigScore,.scorebig') || document.querySelector('#score,#scoreV,.topbar b,#hud b');
+      var val = scEl ? parseInt((scEl.textContent || '').replace(/[^\d]/g, ''), 10) : 0;
+      if (val > 0 && val <= 1000000000) {
+        try {
+          if (window.NativeBridge && typeof window.NativeBridge.reportScore === 'function') {
+            window.NativeBridge.reportScore(val);
+          }
+        } catch (_) {}
+        if ((runRecordShown || (runBestBase > 0 && val > runBestBase)) && !panel.querySelector('.ui-record-pill')) {
+          var badge = document.createElement('span');
+          badge.className = 'ui-record-pill';
+          badge.textContent = '🏆 本局新纪录';
+          var hd = panel.querySelector('h1,h2,.gamename');
+          if (hd) hd.insertAdjacentElement('afterend', badge);
+          if (window.GameUI && typeof window.GameUI.haptic === 'function') window.GameUI.haptic('success');
+        }
+      }
+    }
     var menuBtn = container.querySelector('#menu2Btn,#menuBtn');
     if (!menuBtn) return;
     var canBuy = false;
@@ -529,6 +550,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
     var b = event.target.closest('button');
     if (b && /^(startBtn|btnStart|restartBtn|againBtn|retryBtn|btnAgain|btnRestart|playAgain|nextBtn)$/i.test(b.id)) {
       used = { hint: 0, undo: 0 }; gesture = new WeakMap();
+      document.querySelectorAll('.ui-record-pill').forEach(function (el) { el.remove(); });
       setTimeout(function () { runBestBase = readCurrentBest(); runRecordShown = false; }, 30);
     }
   }
@@ -570,6 +592,8 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
             runRecordShown = true;
             showPlayTip('🏆 新纪录！突破 ' + runBestBase + ' 分');
             if (window.GameUI && GameUI.sfx) GameUI.sfx.play('combo', 5);
+            if (window.GameUI && GameUI.haptic) GameUI.haptic('success');
+            try { if (window.NativeBridge && NativeBridge.reportScore) NativeBridge.reportScore(v); } catch (_) {}
           }
         }
         if (!quiet) return;
@@ -786,14 +810,21 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   function haptic(pattern) {
     if (isMuted()) return;
     var now = performance.now();
-    if (now - lastHap < 65) return;
+    if (now - lastHap < 60) return;
     lastHap = now;
     try {
       if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      if (window.NativeBridge && typeof window.NativeBridge.vibrate === 'function') {
-        window.NativeBridge.vibrate(Array.isArray(pattern) ? pattern[0] : (pattern || 14));
+      var kind = typeof pattern === 'string' ? pattern
+               : Array.isArray(pattern) ? 'success'
+               : (pattern || 12) <= 13 ? 'tick'
+               : pattern <= 22 ? 'impact' : 'heavy';
+      var ms = Array.isArray(pattern) ? pattern[0] : (typeof pattern === 'number' ? pattern : (kind === 'tick' ? 10 : kind === 'impact' ? 18 : 30));
+      if (window.NativeBridge && typeof window.NativeBridge.haptic === 'function') {
+        window.NativeBridge.haptic(kind);
+      } else if (window.NativeBridge && typeof window.NativeBridge.vibrate === 'function') {
+        window.NativeBridge.vibrate(ms);
       } else if (navigator.vibrate) {
-        navigator.vibrate(pattern || 14);
+        navigator.vibrate(typeof pattern === 'string' ? ms : (pattern || 12));
       }
     } catch (_) {}
   }
@@ -881,7 +912,8 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
         case 'coin':
           var cf = (988 + Math.min(6, (n || 0)) * 55) * t.pitch;
           synth({ f: cf, a: .003, s: .02, r: .09 * t.dec, w: 0, h: 1, v: .14 });
-          synth({ f: cf * (t.fifth ? 1.498 : 1.334), a: .003, s: .03, r: .14 * t.dec, w: 0, h: 1, v: .13, d: .052 }); break;
+          synth({ f: cf * (t.fifth ? 1.498 : 1.334), a: .003, s: .03, r: .14 * t.dec, w: 0, h: 1, v: .13, d: .052 });
+          haptic('tick'); break;
         case 'good':
           synth({ f: 659 * t.pitch, a: .004, s: .02 * t.dec, r: .09 * t.dec, w: t.w, h: t.h, v: .13 });
           synth({ f: (t.fifth ? 988 : 880) * t.pitch, a: .004, s: .03 * t.dec, r: .12 * t.dec, w: 0, h: 1, v: .13, d: .052 }); break;
