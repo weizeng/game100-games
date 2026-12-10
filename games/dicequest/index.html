@@ -2272,13 +2272,93 @@ cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault(
   if(!diceReady){toast('先掷骰');return;}
   const slotW=W/Math.max(1,hand.length);for(let i=0;i<hand.length;i++){if(p.x>i*slotW&&p.x<(i+1)*slotW&&p.y>H*0.55&&p.y<H-80){const c=hand[i];if(c.v>diceVal){toast('点数不足');return;}let dmg=c.v+1+(prog.diceLv|0);if(c.c===lastCol){combo++;dmg+=combo;}else{combo=1;lastCol=c.c;}enemyHp-=dmg;dealt+=dmg;score+=dmg*3;$('score').textContent=score;hand.splice(i,1);drawCard();diceReady=false;window.__dqLock=0;beep(780,.06);if(FX)FX.burst(sparks,W/2,160,'#ffe08a',8);if(enemyHp<=0)return win();if(rollLeft<=0&&hand.every(h=>h.v>diceVal||!diceReady)){/* check after */}return;}}
 });
+
+function rrQ(x,y,w,h,r){ctx.beginPath();if(ctx.roundRect)ctx.roundRect(x,y,w,h,r);else ctx.rect(x,y,w,h);}
+function drawDungeonMonster(cx,cy,isBoss){
+  ctx.save();
+  const k=isBoss?1.25:1;
+  ctx.translate(cx,cy);ctx.scale(k,k);
+  // 地牢地面与光晕
+  const halo=ctx.createRadialGradient(0,0,10,0,0,70);halo.addColorStop(0,isBoss?'rgba(255,90,90,.35)':'rgba(178,107,255,.35)');halo.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=halo;ctx.beginPath();ctx.arc(0,0,70,0,7);ctx.fill();
+  ctx.fillStyle='rgba(0,0,0,.4)';ctx.beginPath();ctx.ellipse(0,40,40,8,0,0,7);ctx.fill();
+  const main=isBoss?'#ff5a6e':'#9b5cf6',dark=isBoss?'#8f1230':'#4c1d95',lite=isBoss?'#ffb3bf':'#d8b4fe';
+  // 翅膀
+  for(const sx of [-1,1]){ctx.fillStyle=dark;ctx.beginPath();ctx.moveTo(sx*22,-6);ctx.quadraticCurveTo(sx*58,-34,sx*62,-2);ctx.quadraticCurveTo(sx*50,4,sx*44,14);ctx.quadraticCurveTo(sx*34,4,sx*22,10);ctx.closePath();ctx.fill();
+    ctx.strokeStyle=lite;ctx.lineWidth=1.5;ctx.stroke();}
+  // 身体
+  const bg=ctx.createRadialGradient(-12,-16,4,0,4,44);bg.addColorStop(0,lite);bg.addColorStop(.45,main);bg.addColorStop(1,dark);
+  ctx.fillStyle=bg;ctx.beginPath();ctx.ellipse(0,4,34,36,0,0,7);ctx.fill();ctx.strokeStyle='rgba(20,5,40,.7)';ctx.lineWidth=2;ctx.stroke();
+  // 肚皮
+  ctx.fillStyle='rgba(255,255,255,.22)';ctx.beginPath();ctx.ellipse(0,16,20,16,0,0,7);ctx.fill();
+  // 角
+  for(const sx of [-1,1]){ctx.fillStyle='#fef3c7';ctx.strokeStyle='#92400e';ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(sx*14,-26);ctx.quadraticCurveTo(sx*26,-40,sx*20,-52);ctx.quadraticCurveTo(sx*14,-40,sx*6,-32);ctx.closePath();ctx.fill();ctx.stroke();}
+  // 眼睛
+  for(const sx of [-1,1]){ctx.fillStyle='#fff';ctx.beginPath();ctx.ellipse(sx*12,-6,8,9,0,0,7);ctx.fill();
+    ctx.fillStyle=isBoss?'#facc15':'#22d3ee';ctx.beginPath();ctx.arc(sx*12,-5,5,0,7);ctx.fill();
+    ctx.fillStyle='#12071f';ctx.beginPath();ctx.ellipse(sx*12,-5,2.2,4.5,0,0,7);ctx.fill();
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(sx*12-1.5,-8,1.6,0,7);ctx.fill();}
+  // 眉
+  ctx.strokeStyle='rgba(20,5,40,.8)';ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(-20,-17);ctx.lineTo(-6,-13);ctx.moveTo(20,-17);ctx.lineTo(6,-13);ctx.stroke();
+  // 嘴和牙
+  ctx.fillStyle='#2a0a1a';ctx.beginPath();ctx.ellipse(0,12,12,7,0,0,Math.PI);ctx.fill();
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(-8,12);ctx.lineTo(-5,18);ctx.lineTo(-2,12);ctx.fill();ctx.beginPath();ctx.moveTo(3,12);ctx.lineTo(6,18);ctx.lineTo(9,12);ctx.fill();
+  // 小手
+  for(const sx of [-1,1]){ctx.fillStyle=main;ctx.beginPath();ctx.arc(sx*34,14,7,0,7);ctx.fill();ctx.strokeStyle='rgba(20,5,40,.6)';ctx.lineWidth=1.2;ctx.stroke();}
+  if(isBoss){ctx.fillStyle='#fde68a';ctx.strokeStyle='#92400e';ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(-16,-40);ctx.lineTo(-10,-52);ctx.lineTo(-4,-42);ctx.lineTo(0,-56);ctx.lineTo(4,-42);ctx.lineTo(10,-52);ctx.lineTo(16,-40);ctx.closePath();ctx.fill();ctx.stroke();}
+  ctx.restore();
+}
+const PIP={1:[[0,0]],2:[[-1,-1],[1,1]],3:[[-1,-1],[0,0],[1,1]],4:[[-1,-1],[1,-1],[-1,1],[1,1]],5:[[-1,-1],[1,-1],[0,0],[-1,1],[1,1]],6:[[-1,-1],[1,-1],[-1,0],[1,0],[-1,1],[1,1]]};
+function drawStarDie(cx,cy,v,ready){
+  ctx.save();
+  const s=58,d=12;
+  ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.ellipse(cx+4,cy+s/2+8,s*.55,7,0,0,7);ctx.fill();
+  // 侧面（立体）
+  ctx.fillStyle=ready?'#c99a2e':'#5b4a7a';ctx.beginPath();ctx.moveTo(cx+s/2,cy-s/2);ctx.lineTo(cx+s/2+d,cy-s/2-d*.6);ctx.lineTo(cx+s/2+d,cy+s/2-d*.6);ctx.lineTo(cx+s/2,cy+s/2);ctx.closePath();ctx.fill();
+  ctx.fillStyle=ready?'#a87c1c':'#463a63';ctx.beginPath();ctx.moveTo(cx-s/2,cy+s/2);ctx.lineTo(cx-s/2+d,cy+s/2-d*.6);ctx.lineTo(cx+s/2+d,cy+s/2-d*.6);ctx.lineTo(cx+s/2,cy+s/2);ctx.closePath();ctx.fill();
+  const g=ctx.createLinearGradient(cx-s/2,cy-s/2,cx+s/2,cy+s/2);g.addColorStop(0,ready?'#fff8dc':'#8b7bb0');g.addColorStop(1,ready?'#ffd766':'#5e5086');
+  ctx.fillStyle=g;rrQ(cx-s/2,cy-s/2,s,s,12);ctx.fill();ctx.strokeStyle=ready?'#b8860b':'#c4b5fd';ctx.lineWidth=2.5;rrQ(cx-s/2,cy-s/2,s,s,12);ctx.stroke();
+  ctx.fillStyle='rgba(255,255,255,.45)';rrQ(cx-s/2+5,cy-s/2+4,s-10,s*.28,8);ctx.fill();
+  if(ready&&PIP[v]){
+    for(const [px,py] of PIP[v]){const x=cx+px*15,y=cy+py*15;const pg=ctx.createRadialGradient(x-2,y-2,1,x,y,6);pg.addColorStop(0,'#6b4a00');pg.addColorStop(1,'#2a1a00');ctx.fillStyle=pg;ctx.beginPath();ctx.arc(x,y,5.5,0,7);ctx.fill();}
+  }else{
+    ctx.fillStyle='#f5f0ff';ctx.font='bold 28px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('?',cx,cy+1);
+  }
+  ctx.restore();
+}
+function drawSpellCard(x,top,c){
+  const col=COLORS[c.c]||'#b26bff';
+  const w=60,h=80;
+  ctx.save();
+  ctx.fillStyle='rgba(0,0,0,.35)';rrQ(x-w/2+2,top+4,w,h,10);ctx.fill();
+  const g=ctx.createLinearGradient(x,top,x,top+h);g.addColorStop(0,'#fff');g.addColorStop(.12,col);g.addColorStop(1,shadeQ(col,-60));
+  ctx.fillStyle=g;rrQ(x-w/2,top,w,h,10);ctx.fill();
+  ctx.strokeStyle='rgba(255,255,255,.75)';ctx.lineWidth=2;rrQ(x-w/2+1,top+1,w-2,h-2,9);ctx.stroke();
+  ctx.fillStyle='rgba(20,8,40,.35)';rrQ(x-w/2+6,top+8,w-12,h-16,7);ctx.fill();
+  // 小星星徽记
+  ctx.fillStyle='rgba(255,255,255,.85)';ctx.beginPath();const r1=9,r2=4;for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?r2:r1;const px=x+Math.cos(a)*r,py=top+22+Math.sin(a)*r;i?ctx.lineTo(px,py):ctx.moveTo(px,py);}ctx.closePath();ctx.fill();
+  ctx.fillStyle='#fff';ctx.font='bold 26px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.shadowColor='rgba(0,0,0,.5)';ctx.shadowBlur=3;ctx.fillText(String(c.v),x,top+54);ctx.shadowBlur=0;
+  ctx.restore();
+}
+function shadeQ(hex,amt){const n=parseInt(hex.slice(1),16);const f=v=>Math.max(0,Math.min(255,v+amt));return '#'+((1<<24)|(f(n>>16)<<16)|(f((n>>8)&255)<<8)|f(n&255)).toString(16).slice(1);}
+function drawRollButton(){
+  const x=W*0.2,y=H-52,w=W*0.6,h=44;
+  ctx.save();
+  ctx.fillStyle='rgba(0,0,0,.35)';rrQ(x+2,y+4,w,h,14);ctx.fill();
+  const g=ctx.createLinearGradient(x,y,x,y+h);g.addColorStop(0,'#c4a6ff');g.addColorStop(.5,'#8b5cf6');g.addColorStop(1,'#5b21b6');
+  ctx.fillStyle=g;rrQ(x,y,w,h,14);ctx.fill();ctx.strokeStyle='rgba(255,255,255,.6)';ctx.lineWidth=2;rrQ(x+1,y+1,w-2,h-2,13);ctx.stroke();
+  ctx.fillStyle='#fff';ctx.font='bold 15px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('🎲 掷星骰 (剩'+rollLeft+')',W/2,y+h/2+1);
+  ctx.restore();
+}
+
 function draw(){if(FX)FX.stage(ctx,W,H,'#2a1848','#120a24');else{ctx.fillStyle='#120a24';ctx.fillRect(0,0,W,H);}if(state!=='play'&&state!=='pause')return;
   ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.textAlign='left';ctx.fillText('骰'+rollLeft+' 连'+combo+' 盾'+shield+(boss?' 👑':''),10,22);
-  const ew=Math.max(0,enemyHp/enemyMax)*(W-40);ctx.fillStyle='#ff6b6b';ctx.fillRect(20,50,ew,14);ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.textAlign='center';ctx.fillText('敌 '+(Math.max(0,enemyHp|0))+'/'+enemyMax+(boss?' Boss':''),W/2,78);
-  if(FX)FX.orb(ctx,W/2,140,28,boss?'#ff6b6b':'#b26bff');else{ctx.fillStyle=boss?'#ff6b6b':'#b26bff';ctx.beginPath();ctx.arc(W/2,140,28,0,7);ctx.fill();}
-  ctx.fillStyle=diceReady?'#ffe08a':'rgba(255,255,255,.25)';ctx.beginPath();ctx.roundRect?ctx.roundRect(W/2-30,200,60,60,8):(ctx.fillRect(W/2-30,200,60,60));ctx.fill();ctx.fillStyle='#1a1030';ctx.font='bold 28px sans-serif';ctx.fillText(diceReady?diceVal:'?',W/2,240);
-  const slotW=W/Math.max(1,hand.length);for(let i=0;i<hand.length;i++){const c=hand[i];const x=i*slotW+slotW/2;ctx.fillStyle=COLORS[c.c];ctx.fillRect(x-28,H*0.58,56,70);ctx.fillStyle='#fff';ctx.font='bold 22px sans-serif';ctx.fillText(c.v,x,H*0.58+42);}
-  ctx.fillStyle='rgba(183,155,255,.55)';ctx.fillRect(W*0.2,H-52,W*0.6,44);ctx.fillStyle='#fff';ctx.font='13px sans-serif';ctx.fillText('掷星骰 (剩'+rollLeft+')',W/2,H-24);
+  const ew=Math.max(0,enemyHp/enemyMax)*(W-40);ctx.fillStyle='#ff6b6b';ctx.fillRect(20,50,ew,14);ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.textAlign='center';ctx.fillText('敌 '+(Math.max(0,enemyHp|0))+'/'+enemyMax+(boss?' Boss':''),W/2,57);
+  drawDungeonMonster(W/2,138,boss);
+  drawStarDie(W/2,236,diceReady?diceVal:0,diceReady);
+  const slotW=W/Math.max(1,hand.length);for(let i=0;i<hand.length;i++){const c=hand[i];const x=i*slotW+slotW/2;drawSpellCard(x,H*0.58,c);}
+  drawRollButton();
   if(rollLeft<=0&&enemyHp>0&&!diceReady&&!window.__dqLock){window.__dqLock=1;if(shield>0){shield--;rollLeft=2;window.__dqLock=0;toast('护盾续命');beep(400,.08);}else lose('星骰耗尽');}
   if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);}
 window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);enemyHp=0;win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,score,boss,enemyHp,rollLeft,combo}}};

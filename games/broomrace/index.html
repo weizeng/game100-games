@@ -2353,7 +2353,7 @@ const Kit=(function(){
 
 const W=360,H=480;
 const cv=$('cv'),ctx=cv.getContext('2d');if(FX)FX.hidpi(cv,ctx,W,H);else{cv.width=W;cv.height=H;}
-const OBT=[{e:'🌲',w:44,h:52},{e:'🦇',w:46,h:38,swing:1},{e:'⛈️',w:70,h:56,drift:1}];
+const OBT=[{e:'🌲',w:44,h:52,kind:'tree',nm:'大树'},{e:'🦇',w:46,h:38,swing:1,kind:'bat',nm:'蝙蝠'},{e:'⛈️',w:70,h:56,drift:1,kind:'storm',nm:'雷云'}];
 const LV=[
  {need:400,spd:180,dens:.9,star:3},{need:500,spd:200,dens:1,star:4},{need:600,spd:220,dens:1.1,star:4},{need:700,spd:240,dens:1.2,star:5},
  {boss:{name:'夜林风暴',need:650,spd:280,dens:1.6,star:5}},
@@ -2363,9 +2363,9 @@ const LV=[
  {boss:{name:'终末魔夜',need:1400,spd:420,dens:2.2,star:8,bat:1}}
 ];
 const NIGHTS=[{top:'#0d47a1',bot:'#01579b',name:'幽蓝月夜'},{top:'#311b92',bot:'#140940',name:'紫雾妖森'},{top:'#4a142c',bot:'#1c0610',name:'血月魔宵'}];
-let L,px,tx,lives,score,ended,raf=0,last=0,fast=1,need,dist,stars,boss,obs,items,inv,sparks,spd,dens,obT,itemT,dragging,rings=[],pops=[],trail=[],boostT=0;
+let L,px,tx,lives,score,ended,raf=0,last=0,fast=1,need,dist,stars,boss,obs,items,inv,sparks,spd,dens,obT,itemT,dragging,rings=[],pops=[],trail=[],boostT=0,graceT=0,hitFlash=0,starWarn=false;
 $('spdBtn').onclick=()=>{fast=fast===1?2:1;$('spdBtn').textContent=fast+'×';};
-function start(i){L=LV[i];score=0;ended=false;dist=0;stars=0;obs=[];items=[];sparks=[];rings=[];pops=[];trail=[];inv=0;boostT=0;dragging=false;lives=3+Kit.up('life');
+function start(i){L=LV[i];score=0;ended=false;dist=0;stars=0;obs=[];items=[];sparks=[];rings=[];pops=[];trail=[];inv=0;boostT=0;dragging=false;lives=3+Kit.up('life');graceT=2.2;hitFlash=0;starWarn=false;
   const b=L.boss||L;need=b.need;spd=b.spd;dens=b.dens;boss=L.boss?{name:L.boss.name}:null;px=W/2;tx=W/2;obT=.3;itemT=.5;
   hud();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);}
 function pos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
@@ -2373,7 +2373,7 @@ cv.addEventListener('pointerdown',e=>{e.preventDefault();if(Kit.state!=='play'||
 cv.addEventListener('pointermove',e=>{if(!dragging)return;tx=pos(e).x;});
 cv.addEventListener('pointerup',()=>{dragging=false;});cv.addEventListener('pointercancel',()=>{dragging=false;});
 function spawnOb(){const b=L.boss||L;const t=b.bat&&Math.random()<.6?OBT[1]:OBT[Math.random()*OBT.length|0];
-  obs.push({x:30+Math.random()*(W-60),y:-60,w:t.w,h:t.h,e:t.e,swing:t.swing,drift:t.drift,ph:Math.random()*6});}
+  obs.push({x:30+Math.random()*(W-60),y:-60,w:t.w,h:t.h,e:t.e,kind:t.kind,nm:t.nm,swing:t.swing,drift:t.drift,ph:Math.random()*6});}
 function spawnItem(){const isBoost=Math.random()<0.14;items.push({x:40+Math.random()*(W-80),y:-40,r:14,e:isBoost?'⚡':'⭐',boost:isBoost});}
 function upd(dt){if(ended)return;
   rings=rings.filter(r=>(r.t-=dt)>0);pops=pops.filter(p=>{p.y-=22*dt;return(p.t-=dt)>0;});
@@ -2386,40 +2386,76 @@ function upd(dt){if(ended)return;
   const mag=Kit.up('magnet')*.18+(boostT>0?.35:0);
   for(let i=obs.length-1;i>=0;i--){const o=obs[i];o.y+=curSpd*dt;if(o.swing)o.x+=Math.sin((o.ph+=dt*3))*40*dt;if(o.drift)o.x+=Math.sin(o.ph+=dt)*30*dt;
     if(o.y>H+80){obs.splice(i,1);continue;}
-    if(inv<=0&&boostT<=0&&Math.abs(o.x-px)<(o.w*.35+18)&&Math.abs(o.y-(H-80))<(o.h*.35+16)){lives--;inv=.9+Kit.up('shield')*.4;Kit.sfx('bad');Kit.vibrate(80);rings.push({x:px,y:H-80,r:28,t:0.3,m:0.3,c:'#ef5350'});if(FX)FX.burst(sparks,px,H-80,'#ef5350',10);
-      if(lives<=0)return endLv(false,'撞到障碍');}}
+    if(inv<=0&&graceT<=0&&boostT<=0&&!o.hit&&Math.abs(o.x-px)<(o.w*.28+12)&&Math.abs(o.y-(H-80))<(o.h*.28+10)){o.hit=true;lives--;inv=1.4+Kit.up('shield')*.4;hitFlash=.35;Kit.sfx('bad');Kit.vibrate(80);rings.push({x:px,y:H-80,r:28,t:0.45,m:0.45,c:'#ff5252'});pops.push({x:px,y:H-118,txt:'撞到'+(o.nm||'障碍')+'！剩 '+Math.max(0,lives)+' 命',c:'#ffe082',t:1.3});if(FX)FX.burst(sparks,px,H-80,'#ef5350',10);
+      if(lives<=0)return endLv(false,'撞到'+(o.nm||'障碍')+'，生命耗尽');}}
   for(let i=items.length-1;i>=0;i--){const it=items[i];it.y+=curSpd*.85*dt;if(mag)it.x+=(px-it.x)*mag*dt*3;
     if(Math.hypot(it.x-px,it.y-(H-80))<28+mag*40){if(it.boost){boostT=2.5;score+=30;Kit.sfx('good');Kit.toast('⚡ 魔力冲刺！');rings.push({x:it.x,y:it.y,r:32,t:0.35,m:0.35,c:'#00e5ff'});pops.push({x:it.x,y:it.y-10,txt:'⚡冲刺',c:'#00e5ff',t:0.7});}else{stars++;score+=20;Kit.sfx('coin');rings.push({x:it.x,y:it.y,r:22,t:0.25,m:0.25,c:'#ffd54f'});pops.push({x:it.x,y:it.y-10,txt:'+1⭐',c:'#ffd54f',t:0.55});}if(FX)FX.burst(sparks,it.x,it.y,it.boost?'#00e5ff':'#ffd54f',8);items.splice(i,1);}
     else if(it.y>H+40)items.splice(i,1);}
-  if(inv>0)inv-=dt;
+  if(inv>0)inv-=dt;if(graceT>0)graceT-=dt;if(hitFlash>0)hitFlash-=dt;
   const needStar=(L.boss||L).star;hud();
   if(dist>=need&&stars>=needStar)return endLv(true);
-  if(dist>=need*1.35&&stars<needStar)return endLv(false,'星星不够');}
+  if(!starWarn&&dist>=need&&stars<needStar){starWarn=true;Kit.toast('⭐ 还差 '+(needStar-stars)+' 颗星星才能过关');pops.push({x:W/2,y:70,txt:'还差 '+(needStar-stars)+' ⭐',c:'#ffe082',t:1.6});}
+  if(dist>=need*1.35&&stars<needStar)return endLv(false,'星星不够：只收集了 '+stars+'/'+needStar+' 颗');}
 function hud(){const needStar=(L.boss||L).star;$('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('hitT').textContent=stars+'/'+needStar;$('score').textContent=score|0;
-  $('goalLbl').textContent=boss?'👑 '+boss.name:'距 '+(dist|0)+'/'+need;$('progI').style.width=Math.min(100,dist/need*100)+'%';
+  $('goalLbl').textContent=(boss?'👑 ':'距 ')+(dist|0)+'/'+need+(dist>=need&&stars<needStar?' · 还差'+(needStar-stars)+'⭐':'');$('progI').style.width=Math.min(100,dist/need*100)+'%';
   $('infoT').textContent='速'+(spd|0);}
 function endLv(won,why){if(ended)return;ended=true;
   if(won){const st=lives>=3?3:lives>=2?2:1;setTimeout(()=>Kit.win(st,score|0,boss?'击败 '+boss.name:'飞抵目标'),280);}
   else setTimeout(()=>Kit.lose(why||'坠落',score|0),250);}
 function frame(t){const dt=Math.min(.033,(t-last)/1000);last=t;if(Kit.state==='play'&&!ended)for(let k=0;k<fast;k++){if(!ended)upd(dt);}draw();raf=requestAnimationFrame(frame);}
+
+function drawObstacle(o){
+  const x=o.x,y=o.y;
+  ctx.save();
+  // danger halo so obstacles read clearly against the night sky
+  const halo=ctx.createRadialGradient(x,y,4,x,y,Math.max(o.w,o.h)*.72);
+  halo.addColorStop(0,'rgba(255,82,82,.34)');halo.addColorStop(1,'rgba(255,82,82,0)');
+  ctx.fillStyle=halo;ctx.beginPath();ctx.arc(x,y,Math.max(o.w,o.h)*.72,0,7);ctx.fill();
+  ctx.lineWidth=2.5;ctx.strokeStyle='rgba(255,120,120,.85)';ctx.beginPath();ctx.arc(x,y,Math.max(o.w,o.h)*.5,0,7);ctx.stroke();
+  if(o.kind==='bat'){
+    ctx.fillStyle='#2a1748';
+    ctx.beginPath();ctx.moveTo(x-4,y);ctx.quadraticCurveTo(x-16,y-16,x-30,y-4);ctx.quadraticCurveTo(x-20,y+2,x-14,y+8);ctx.quadraticCurveTo(x-8,y+2,x-4,y+4);ctx.closePath();ctx.fill();
+    ctx.beginPath();ctx.moveTo(x+4,y);ctx.quadraticCurveTo(x+16,y-16,x+30,y-4);ctx.quadraticCurveTo(x+20,y+2,x+14,y+8);ctx.quadraticCurveTo(x+8,y+2,x+4,y+4);ctx.closePath();ctx.fill();
+    ctx.strokeStyle='#c9a6ff';ctx.lineWidth=1.6;ctx.stroke();
+    const bg=ctx.createRadialGradient(x-3,y-4,2,x,y,14);bg.addColorStop(0,'#7b5cc9');bg.addColorStop(1,'#3a2266');
+    ctx.fillStyle=bg;ctx.beginPath();ctx.ellipse(x,y,9,11,0,0,7);ctx.fill();
+    ctx.fillStyle='#2a1748';ctx.beginPath();ctx.moveTo(x-7,y-8);ctx.lineTo(x-4,y-16);ctx.lineTo(x-1,y-8);ctx.fill();ctx.beginPath();ctx.moveTo(x+7,y-8);ctx.lineTo(x+4,y-16);ctx.lineTo(x+1,y-8);ctx.fill();
+    ctx.fillStyle='#ff5252';ctx.beginPath();ctx.arc(x-3.5,y-2,2.2,0,7);ctx.arc(x+3.5,y-2,2.2,0,7);ctx.fill();
+  }else if(o.kind==='storm'){
+    const cg=ctx.createLinearGradient(x,y-22,x,y+14);cg.addColorStop(0,'#e8ecf8');cg.addColorStop(1,'#7f8bb3');
+    ctx.fillStyle=cg;ctx.beginPath();ctx.arc(x-16,y-2,14,0,7);ctx.arc(x,y-12,18,0,7);ctx.arc(x+18,y-2,15,0,7);ctx.arc(x,y+4,16,0,7);ctx.fill();
+    ctx.strokeStyle='#4a5680';ctx.lineWidth=2;ctx.stroke();
+    ctx.fillStyle='#ffe14d';ctx.strokeStyle='#b8860b';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.moveTo(x+2,y-2);ctx.lineTo(x-8,y+16);ctx.lineTo(x-1,y+15);ctx.lineTo(x-6,y+30);ctx.lineTo(x+10,y+8);ctx.lineTo(x+2,y+9);ctx.closePath();ctx.fill();ctx.stroke();
+  }else{
+    ctx.fillStyle='#6d4c2f';ctx.fillRect(x-4,y+8,8,20);
+    const tg=ctx.createLinearGradient(x-20,y-26,x+20,y+12);tg.addColorStop(0,'#7ee08a');tg.addColorStop(1,'#1f8f4a');
+    ctx.fillStyle=tg;ctx.strokeStyle='#0f5a2c';ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(x,y-30);ctx.lineTo(x+20,y-4);ctx.lineTo(x+11,y-4);ctx.lineTo(x+24,y+12);ctx.lineTo(x-24,y+12);ctx.lineTo(x-11,y-4);ctx.lineTo(x-20,y-4);ctx.closePath();ctx.fill();ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function draw(){
   const nz=NIGHTS[Math.min(2,(Kit.lv/5)|0)];
   if(FX)FX.stage(ctx,W,H,nz.top,nz.bot);else{ctx.fillStyle=nz.bot;ctx.fillRect(0,0,W,H);}
   ctx.fillStyle='rgba(255,255,255,.5)';for(let i=0;i<30;i++){const y=((i*53+(dist*.2))%H);ctx.beginPath();ctx.arc((i*97)%W,y,1.2,0,7);ctx.fill();}
   for(const tr of trail){ctx.fillStyle=boostT>0?'rgba(0,229,255,'+(tr.t*2)+')':'rgba(255,213,79,'+(tr.t*1.6)+')';ctx.beginPath();ctx.arc(tr.x,tr.y,tr.t*12,0,7);ctx.fill();}
   for(const r of rings){ctx.save();ctx.globalAlpha=r.t/r.m;ctx.strokeStyle=r.c;ctx.lineWidth=2;ctx.beginPath();ctx.arc(r.x,r.y,r.r*(1.2-r.t/r.m),0,7);ctx.stroke();ctx.restore();}
-  for(const o of obs){ctx.font=(o.h*.7|0)+'px serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(o.e,o.x,o.y);}
+  for(const o of obs)drawObstacle(o);
   for(const it of items){if(FX&&it.boost){FX.glow(ctx,'#00e5ff',10);FX.orb(ctx,it.x,it.y,12,'#00e5ff');FX.noGlow(ctx);}ctx.font='22px serif';ctx.textAlign='center';ctx.fillText(it.e,it.x,it.y);}
-  const py=H-80;if(inv>0&&(inv*10|0)%2===0)ctx.globalAlpha=.5;
+  const py=H-80;if(inv>0&&(inv*10|0)%2===0)ctx.globalAlpha=.5;if(graceT>0){ctx.save();ctx.strokeStyle='rgba(120,220,255,.9)';ctx.lineWidth=3;ctx.beginPath();ctx.arc(px,py-6,30,0,7);ctx.stroke();ctx.restore();}
   if(boostT>0){ctx.strokeStyle='rgba(0,229,255,.75)';ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(px,py-8,24,0,7);ctx.stroke();}
   ctx.font='36px serif';ctx.textAlign='center';ctx.fillText('🧹',px,py);ctx.globalAlpha=1;
   for(const p of pops){ctx.save();ctx.globalAlpha=Math.min(1,p.t*2);ctx.fillStyle=p.c;ctx.font='bold 11px sans-serif';ctx.textAlign='center';ctx.fillText(p.txt,p.x,p.y);ctx.restore();}
+  if(hitFlash>0){ctx.fillStyle='rgba(255,40,60,'+(hitFlash*1.1).toFixed(3)+')';ctx.fillRect(0,0,W,H);}
+  if(graceT>0){ctx.fillStyle='#b3ecff';ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.fillText('🛡️ 开局保护 '+graceT.toFixed(1)+'s',W/2,26);}
   if(FX)FX.drawBurst(ctx,sparks);
 }
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}
 addEventListener('resize',layout);layout();
 Kit.init({id:'broomrace',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,start:start,stop:()=>{ended=true;dragging=false;},pause:()=>{dragging=false;},
-  note:()=>'左右躲障碍，收够星星飞到目标距离',
+  note:()=>'左右躲障碍；飞到目标距离时还要收够⭐星星，否则会失败',
   tut:[['驾驶','按住左右拖动扫帚。','🧹'],
        ['躲避','躲开树、蝙蝠和雷云。','🌲'],
        ['星星','收够星星并飞到目标距离。','⭐'],

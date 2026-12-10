@@ -2323,13 +2323,13 @@ function startLevel(n){
   needF=0;freq=0;
   if(boss&&(lvl===10||lvl===15))needF=1;
   spoof=(boss&&(lvl===5||lvl===15))?{x:70+rng()*80,y:120+rng()*80}:null;
-  if(lvl===1){tx={x:180,y:180};stations=[{x:60,y:400,spoof:false},{x:300,y:400,spoof:false}];}
+  if(lvl===1){tx={x:180,y:130};stations=[{x:64,y:292,spoof:false},{x:296,y:292,spoof:false}];}
   else{
     tx={x:70+rng()*220,y:80+rng()*200};
-    stations=[{x:50,y:410,spoof:!!spoof},{x:310,y:410,spoof:false}];
-    if(lvl>=7||prog.portLv)stations.push({x:180,y:480,spoof:false,port:true});
+    stations=[{x:54,y:292,spoof:!!spoof},{x:306,y:292,spoof:false}];
+    if(lvl>=7||prog.portLv)stations.push({x:180,y:300,spoof:false,port:true});
   }
-  if(prog.portLv&&stations.length<3)stations.push({x:180,y:480,spoof:false,port:true});
+  if(prog.portLv&&stations.length<3)stations.push({x:180,y:300,spoof:false,port:true});
   bear=stations.map((st,i)=>-Math.PI/2);
   port=stations.findIndex(s=>s.port);
   diff=lvl*10+Math.round((50-thresh)*1.4)+(boss?28:0)+(spoof?12:0)+(needF?10:0)-stations.length*4;
@@ -2362,10 +2362,75 @@ function peakScan(i){
   }
   bear[i]=bang;return bang;
 }
-function onDown(p){
-  if(inHit(p))return;
-  if(port>=0&&p.y<460)movePort(p.x,p.y);
+let dragMap=false,dragPort=false;
+function inMap(p){return p.x>=8&&p.x<=352&&p.y>=28&&p.y<=328;}
+function aimSelected(p){
+  const st=stations[sel];if(!st)return;
+  const a=Math.atan2(p.y-st.y,p.x-st.x);
+  if(Math.hypot(p.x-st.x,p.y-st.y)<14)return;
+  bear[sel]=a;
 }
+
+function drawRadarGrid(){
+  ctx.save();ctx.beginPath();ctx.rect(8,28,344,300);ctx.clip();
+  ctx.strokeStyle='rgba(125,211,252,.13)';ctx.lineWidth=1;
+  for(let x=8;x<=352;x+=28){ctx.beginPath();ctx.moveTo(x,28);ctx.lineTo(x,328);ctx.stroke();}
+  for(let y=28;y<=328;y+=28){ctx.beginPath();ctx.moveTo(8,y);ctx.lineTo(352,y);ctx.stroke();}
+  ctx.strokeStyle='rgba(125,211,252,.22)';
+  for(const r of [60,120,180]){ctx.beginPath();ctx.arc(180,300,r,Math.PI,Math.PI*2);ctx.stroke();}
+  ctx.fillStyle='rgba(186,230,253,.55)';ctx.font='bold 10px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText('北',180,40);
+  ctx.restore();
+}
+function drawStation(st,i){
+  const on=i===sel;
+  ctx.save();
+  ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.ellipse(st.x,st.y+12,18,5,0,0,7);ctx.fill();
+  // 三脚架
+  ctx.strokeStyle='#94a3b8';ctx.lineWidth=2.5;
+  ctx.beginPath();ctx.moveTo(st.x,st.y);ctx.lineTo(st.x-12,st.y+16);ctx.moveTo(st.x,st.y);ctx.lineTo(st.x+12,st.y+16);ctx.moveTo(st.x,st.y);ctx.lineTo(st.x,st.y+17);ctx.stroke();
+  // 天线碟，朝向方位
+  ctx.save();ctx.translate(st.x,st.y);ctx.rotate(bear[i]);
+  const dg=ctx.createLinearGradient(0,-12,0,12);dg.addColorStop(0,'#f8fafc');dg.addColorStop(1,'#64748b');
+  ctx.fillStyle=dg;ctx.beginPath();ctx.ellipse(0,0,7,14,0,0,7);ctx.fill();
+  ctx.strokeStyle=on?'#ffd34d':'#38bdf8';ctx.lineWidth=2;ctx.stroke();
+  ctx.strokeStyle='#e2e8f0';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(14,0);ctx.stroke();
+  ctx.fillStyle='#fde68a';ctx.beginPath();ctx.arc(15,0,2.5,0,7);ctx.fill();
+  ctx.restore();
+  if(on){ctx.strokeStyle='rgba(255,211,77,.9)';ctx.lineWidth=2;ctx.setLineDash([4,4]);ctx.beginPath();ctx.arc(st.x,st.y,24,0,7);ctx.stroke();ctx.setLineDash([]);}
+  ctx.fillStyle=on?'#ffd34d':'#e0f2fe';ctx.font='bold 11px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText((i+1)+'站'+(st.port?' 🚐':''),st.x,st.y+27);
+  ctx.restore();
+}
+function drawFix(p){
+  ctx.save();
+  if(FX)FX.glow(ctx,'#fde68a',14);
+  ctx.strokeStyle='#fde68a';ctx.lineWidth=2.5;
+  ctx.beginPath();ctx.arc(p.x,p.y,13,0,7);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(p.x-20,p.y);ctx.lineTo(p.x-6,p.y);ctx.moveTo(p.x+6,p.y);ctx.lineTo(p.x+20,p.y);ctx.moveTo(p.x,p.y-20);ctx.lineTo(p.x,p.y-6);ctx.moveTo(p.x,p.y+6);ctx.lineTo(p.x,p.y+20);ctx.stroke();
+  orb(p.x,p.y,4,'#fff7cc');
+  if(FX)FX.noGlow&&FX.noGlow(ctx);
+  ctx.fillStyle='#fde68a';ctx.font='bold 11px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText('交会点',p.x,p.y-28);
+  ctx.restore();
+}
+
+function onDown(p){
+  dragMap=false;dragPort=false;
+  if(inHit(p))return;
+  if(!inMap(p))return;
+  // 点中便携站：拖动它换位置；否则在地图上拖动 = 转动当前选中站的天线
+  if(port>=0&&stations[port]&&Math.hypot(p.x-stations[port].x,p.y-stations[port].y)<26){dragPort=true;sel=port;return;}
+  let best=-1,bd=26;
+  stations.forEach((st,i)=>{const d=Math.hypot(p.x-st.x,p.y-st.y);if(d<bd){bd=d;best=i;}});
+  if(best>=0)sel=best;
+  dragMap=true;aimSelected(p);
+}
+function onMove(p){
+  if(dragPort){movePort(p.x,Math.min(p.y,306));return;}
+  if(dragMap)aimSelected(p);
+}
+function onUp(){dragMap=false;dragPort=false;}
 function draw(){
   hits=[];stage('#0f3256','#03101f');
   if(state!=='play'&&state!=='pause')return;
@@ -2373,18 +2438,25 @@ function draw(){
   label('频 '+freq+'/'+needF,346,18,'#ffd34d',12,'right');
   // map area
   tile(8,28,344,300,'#0a243c',10);
+  drawRadarGrid();
   stations.forEach((st,i)=>{
-    orb(st.x,st.y+0,8,sel===i?'#ffd34d':'#7dd3fc');
-    ctx.strokeStyle='rgba(125,211,252,.7)';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(st.x,st.y);ctx.lineTo(st.x+Math.cos(bear[i])*240,st.y+Math.sin(bear[i])*240);ctx.stroke();
-    label((i+1)+'站',st.x,st.y+16,'#e0f2fe',10,'center');
-    addHit(st.x-22,st.y-22,44,44,()=>{sel=i;});
+    const sg=signal(st,bear[i]);
+    const col=i===sel?'#ffd34d':['#7dd3fc','#f0abfc','#86efac'][i%3];
+    // 信号波束：对准时更亮更粗
+    ctx.save();ctx.beginPath();ctx.rect(8,28,344,300);ctx.clip();
+    ctx.strokeStyle=col;ctx.globalAlpha=.25+.7*sg;ctx.lineWidth=2+4*sg;
+    if(FX&&sg>.5)FX.glow(ctx,col,12);
+    ctx.beginPath();ctx.moveTo(st.x,st.y);ctx.lineTo(st.x+Math.cos(bear[i])*420,st.y+Math.sin(bear[i])*420);ctx.stroke();
+    if(FX)FX.noGlow&&FX.noGlow(ctx);
+    ctx.globalAlpha=1;ctx.restore();
   });
+  stations.forEach((st,i)=>drawStation(st,i));
   const p=intersect();
-  if(p){orb(p.x,p.y,6,'#fde68a');if(FX)FX.glow(ctx,'#fde68a',10),orb(p.x,p.y,4,'#fff'),FX.noGlow&&FX.noGlow(ctx);}
+  if(p&&p.x>8&&p.x<352&&p.y>28&&p.y<328)drawFix(p);
   stations.forEach((st,i)=>{
     const y=340+i*42,sg=signal(st,bear[i]);
     tile(8,y,344,38,sel===i?'#1e3a5f':'#0a243c',8);
-    label((i+1)+'站',24,y+19,'#fff',11,'left');
+    label((i+1)+'站',24,y+19,sel===i?'#ffd34d':'#fff',11,'left');
     ctx.fillStyle='#083344';ctx.fillRect(70,y+10,140,16);
     ctx.fillStyle=sg>0.7?'#86efac':sg>0.35?'#fde68a':'#fda4af';
     ctx.fillRect(70,y+10,140*sg,16);

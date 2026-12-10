@@ -2335,24 +2335,95 @@ function playCard(i){
   return true;
 }
 function convene(){if(inf<need){toast('影响力不足');return false;}if(burstChk())return false;win();return true;}
+
+const FAC_LOOK=[{coat:'#3b82f6',coatDark:'#1e3a8a',skin:'#ffd9bf',hat:'#1e3a8a',trim:'#fde68a'},{coat:'#f97316',coatDark:'#9a3412',skin:'#f6c7a5',hat:'#7c2d12',trim:'#fef3c7'},{coat:'#10b981',coatDark:'#065f46',skin:'#ffdcc4',hat:'#064e3b',trim:'#fde68a'}];
+const CARD_THEME={env:{top:'#3b2a6e',bot:'#221647',badge:'#c4b5fd',badgeDark:'#6d28d9'},treat:{top:'#1f4d5e',bot:'#12303c',badge:'#a5f3fc',badgeDark:'#0e7490'},sanc:{top:'#5e2336',bot:'#3a1422',badge:'#fecaca',badgeDark:'#b91c1c'}};
+function rrD(x,y,w,h,r){ctx.beginPath();if(ctx.roundRect)ctx.roundRect(x,y,w,h,r);else ctx.rect(x,y,w,h);}
+function panel3d(x,y,w,h,top,bot){
+  ctx.save();
+  ctx.fillStyle='rgba(0,0,0,.35)';rrD(x+2,y+4,w,h,12);ctx.fill();
+  const g=ctx.createLinearGradient(x,y,x,y+h);g.addColorStop(0,top);g.addColorStop(1,bot);
+  ctx.fillStyle=g;rrD(x,y,w,h,12);ctx.fill();
+  ctx.strokeStyle='rgba(255,255,255,.28)';ctx.lineWidth=1.5;rrD(x+1,y+1,w-2,h-2,11);ctx.stroke();
+  const hl=ctx.createLinearGradient(x,y,x,y+h*.5);hl.addColorStop(0,'rgba(255,255,255,.18)');hl.addColorStop(1,'rgba(255,255,255,0)');
+  ctx.fillStyle=hl;rrD(x+3,y+3,w-6,h*.5,9);ctx.fill();
+  ctx.restore();
+}
+function drawEnvoy(cx,baseY,fi,locked,scale){
+  const look=FAC_LOOK[Math.abs(fi|0)%3];
+  const k=scale||1;
+  ctx.save();ctx.translate(cx,baseY);ctx.scale(k,k);
+  ctx.fillStyle='rgba(0,0,0,.3)';ctx.beginPath();ctx.ellipse(0,2,20,4,0,0,7);ctx.fill();
+  // 身体/礼服
+  const bg=ctx.createLinearGradient(-18,-30,18,0);bg.addColorStop(0,look.coat);bg.addColorStop(1,look.coatDark);
+  ctx.fillStyle=bg;ctx.beginPath();ctx.moveTo(-20,0);ctx.quadraticCurveTo(-18,-28,0,-30);ctx.quadraticCurveTo(18,-28,20,0);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='rgba(0,0,0,.45)';ctx.lineWidth=1.2;ctx.stroke();
+  // 衬衫与领带/绶带
+  ctx.fillStyle='#fffaf0';ctx.beginPath();ctx.moveTo(-6,-29);ctx.lineTo(6,-29);ctx.lineTo(0,-14);ctx.closePath();ctx.fill();
+  ctx.fillStyle=look.trim;ctx.fillRect(-2,-24,4,18);
+  // 勋章
+  ctx.fillStyle='#fbbf24';ctx.beginPath();ctx.arc(9,-18,3,0,7);ctx.fill();
+  // 头
+  const hg=ctx.createRadialGradient(-4,-44,2,0,-40,13);hg.addColorStop(0,'#fff1e6');hg.addColorStop(1,look.skin);
+  ctx.fillStyle=hg;ctx.beginPath();ctx.arc(0,-41,11,0,7);ctx.fill();ctx.strokeStyle='rgba(80,40,20,.5)';ctx.lineWidth=1;ctx.stroke();
+  // 眼睛
+  ctx.fillStyle='#241433';ctx.beginPath();ctx.arc(-4,-42,1.6,0,7);ctx.arc(4,-42,1.6,0,7);ctx.fill();
+  ctx.strokeStyle='#7a3b2a';ctx.lineWidth=1.2;ctx.beginPath();ctx.arc(0,-39,3.5,0.15*Math.PI,0.85*Math.PI);ctx.stroke();
+  // 礼帽/头饰
+  ctx.fillStyle=look.hat;rrD(-13,-54,26,5,2);ctx.fill();rrD(-8,-66,16,13,3);ctx.fill();
+  ctx.fillStyle=look.trim;ctx.fillRect(-8,-57,16,2.5);
+  if(locked){ctx.strokeStyle='#fde68a';ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(-22,-6);ctx.lineTo(22,-6);ctx.stroke();ctx.fillStyle='#fde68a';ctx.beginPath();ctx.arc(0,-6,4,0,7);ctx.fill();}
+  ctx.restore();
+}
+function drawCardGlyph(k,x,y){
+  ctx.save();ctx.translate(x,y);
+  if(k==='treat'){
+    // 卷轴条约
+    ctx.fillStyle='#fff7e6';ctx.strokeStyle='#0e7490';ctx.lineWidth=1.5;rrD(-13,-12,26,24,3);ctx.fill();ctx.stroke();
+    ctx.strokeStyle='#67e8f9';ctx.lineWidth=1.5;for(let i=0;i<3;i++){ctx.beginPath();ctx.moveTo(-8,-6+i*6);ctx.lineTo(8,-6+i*6);ctx.stroke();}
+    ctx.fillStyle='#dc2626';ctx.beginPath();ctx.arc(7,8,4.5,0,7);ctx.fill();
+  }else{
+    // 制裁：天平
+    ctx.strokeStyle='#fef3c7';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,-14);ctx.lineTo(0,12);ctx.moveTo(-13,-10);ctx.lineTo(13,-10);ctx.stroke();
+    ctx.fillStyle='#fde68a';ctx.fillRect(-8,11,16,3);
+    for(const sx of [-1,1]){ctx.beginPath();ctx.moveTo(sx*13,-10);ctx.lineTo(sx*7,-1);ctx.lineTo(sx*19,-1);ctx.closePath();ctx.stroke();}
+  }
+  ctx.restore();
+}
+
 function draw(){
   hits=[];stage('#1a1030','#120a24');
   if(state!=='play'&&state!=='pause')return;
   label((boss?'👑 ':'')+'第 '+lvl+' 关 · 影响力 '+inf+'/'+need,14,18,'#f4eeff',13,'left');
   label(inf>=need?'可召开':'继续出牌',346,18,inf>=need?'#86efac':'#c79bff',12,'right');
+  const gap=8,fw=(328-gap*(facs.length-1))/facs.length;
   facs.forEach((f,i)=>{
-    const x=16+i*114;tile(x,36,108,70,'#261a44',10);
-    label(f.n+(f.lock?' 约':''),x+54,52,'#f4eeff',12,'center');
-    tile(x+10,64,88,16,'#33245a',4);
-    ctx.fillStyle=f.t>=tmax-1?'#fda4af':'#c79bff';ctx.fillRect(x+10,64,88*(f.t/tmax),16);
-    label(f.t+'/'+tmax,x+54,88,'#f4eeff',11,'center');
+    const x=16+i*(fw+gap);
+    const danger=f.t>=tmax-1;
+    panel3d(x,36,fw,104,danger?'#4a1d3a':'#2e2158',danger?'#8a2f5a':'#4a3790');
+    drawEnvoy(x+fw/2,100,i,f.lock,.62);
+    label(f.n+(f.lock?' 🔒':''),x+fw/2,50,'#fdf6ff',13,'center');
+    tile(x+10,104,fw-20,10,'#1a1133',5);
+    const tg=ctx.createLinearGradient(x+10,0,x+fw-10,0);tg.addColorStop(0,danger?'#fb7185':'#a78bfa');tg.addColorStop(1,danger?'#f43f5e':'#e9d5ff');
+    ctx.fillStyle=tg;ctx.beginPath();ctx.roundRect?ctx.roundRect(x+10,104,(fw-20)*Math.min(1,f.t/tmax),10,5):ctx.rect(x+10,104,(fw-20)*Math.min(1,f.t/tmax),10);ctx.fill();
+    label('张力 '+f.t+'/'+tmax,x+fw/2,128,danger?'#fecdd3':'#f3ecff',10,'center');
+    
   });
   hand.forEach((c,i)=>{
-    const y=120+i*70;if(y>H-130)return;
-    tile(16,y,328,64,'#261a44',10);
-    label(c.n,24,y+22,'#f4eeff',13,'left');
-    label(c.d,24,y+44,'#bcaedb',11,'left');
-    btn(236,y+10,96,44,'打出','#d8b4fe',()=>playCard(i));
+    const y=162+i*66;if(y>H-124)return;
+    const th=CARD_THEME[c.k]||CARD_THEME.env;
+    panel3d(16,y,328,60,th.top,th.bot);
+    // 卡牌角色徽章
+    ctx.save();
+    const bx=46,by=y+30;
+    const bg=ctx.createRadialGradient(bx-6,by-8,2,bx,by,26);bg.addColorStop(0,'#ffffff');bg.addColorStop(.25,th.badge);bg.addColorStop(1,th.badgeDark);
+    ctx.fillStyle=bg;ctx.beginPath();ctx.arc(bx,by,24,0,7);ctx.fill();ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=2;ctx.stroke();
+    ctx.restore();
+    if(c.k==='env')drawEnvoy(bx,by+11,(c.f|0),false,.62);
+    else drawCardGlyph(c.k,bx,by);
+    label(c.n,80,y+21,'#fffaf0',14,'left');
+    label(c.d,80,y+42,'#e6dbff',11,'left');
+    btn(236,y+8,96,44,'打出','#d8b4fe',()=>playCard(i));
   });
   btn(16,H-62,328,48,inf>=need?'召开会议':'影响力不足','#ffd34d',convene);
   if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);
