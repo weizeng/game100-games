@@ -2238,10 +2238,11 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   </div>
   <div class="subbar"><span id="goalLbl">目标</span><div class="prog"><i id="progI"></i></div><span id="infoT"></span></div>
   <div class="stagebox" id="box"><canvas id="cv"></canvas></div>
-  <div class="pad"><button data-d="ul">↖</button><button data-d="ur">↗</button><button data-d="dl">↙</button><button data-d="dr">↘</button></div>
+  <div class="pad"><button data-d="ul" aria-label="向左上跳">↖<small>左上</small></button><button data-d="ur" aria-label="向右上跳">↗<small>右上</small></button><button data-d="dl" aria-label="向左下跳">↙<small>左下</small></button><button data-d="dr" aria-label="向右下跳">↘<small>右下</small></button></div>
 <div class="row2"><button class="btn ghost" id="btnRescue">传送顶点</button></div>
   <div class="aids" id="aids"></div>
   <div class="hint" id="hint"></div>
+<style>.pad{grid-template-columns:repeat(2,84px);gap:8px}.pad button{min-height:58px;font-size:26px;touch-action:none;-webkit-user-select:none;user-select:none}.pad button.held{transform:translateY(2px) scale(.96);filter:brightness(1.12)}.pad button small{display:block;font-size:11px;font-weight:700;opacity:.85}</style>
 </div>
 <div class="overlay" id="startScr"><h1 id="startH"></h1><p id="startP"></p><p id="bestLine"></p><button class="btn" id="startBtn">开始</button></div>
 <div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
@@ -2379,9 +2380,39 @@ function completed(){return tiles.every(row=>row.every(v=>v>=needPaint));}
 function paint(){const {r,c}=player;if(tiles[r][c]<needPaint){tiles[r][c]++;score+=8;if(FX)FX.burst(sparks,W/2,40+r*20,'#ffd54f',6);}
   if(completed()){score+=40+Math.floor(timeLeft);return endLv(true);}}
 function hurt(msg){lives--;Kit.sfx('bad');if(lives<=0)return endLv(false,msg||'被追上了');player={r:0,c:0};enemies=[];grace=1400;Kit.toast(msg+' 剩'+lives+'命');}
+let bumpT=0,bumpD=null,hopT=0,hopFrom=null;
 function move(d){if(Kit.state!=='play'||ended||!jumps[d])return;const [dr,dc]=jumps[d];const r=player.r+dr,c=player.c+dc;
-  if(!valid(r,c))return hurt('跳出边界');player={r,c};Kit.sfx('tap');paint();if(grace<=0&&enemies.some(e=>e.r===r&&e.c===c))hurt('撞上追逐球');hud();}
-document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>move(b.dataset.d));
+  // 跳出边界不再扣命：只是轻轻弹回并提示，避免方向按错就掉命
+  if(!valid(r,c)){bumpT=.28;bumpD=d;Kit.sfx('tap');Kit.toast('这边没有格子，换个方向',700);return;}
+  hopFrom={r:player.r,c:player.c};hopT=.16;
+  player={r,c};Kit.sfx('tap');paint();if(grace<=0&&enemies.some(e=>e.r===r&&e.c===c))hurt('撞上追逐球');hud();}
+// 方向键：pointerdown 立即响应（不等 click），按住可连跳
+document.querySelectorAll('[data-d]').forEach(b=>{let rep=0,delay=0;
+  const stop=()=>{clearTimeout(delay);clearInterval(rep);rep=0;delay=0;b.classList.remove('held');};
+  b.addEventListener('pointerdown',e=>{e.preventDefault();if(Kit.state!=='play'||ended)return;try{b.setPointerCapture(e.pointerId);}catch(_){}
+    b.classList.add('held');move(b.dataset.d);stop();b.classList.add('held');
+    delay=setTimeout(()=>{rep=setInterval(()=>move(b.dataset.d),170);},340);});
+  ['pointerup','pointercancel','lostpointercapture'].forEach(t=>b.addEventListener(t,stop));
+  b.addEventListener('contextmenu',e=>e.preventDefault());
+});
+addEventListener('keydown',e=>{const m={ArrowUp:'ul',ArrowRight:'ur',ArrowLeft:'dl',ArrowDown:'dr',q:'ul',e:'ur',a:'dl',d:'dr',Q:'ul',E:'ur',A:'dl',D:'dr'}[e.key];if(m&&Kit.state==='play'){e.preventDefault();move(m);}});
+// 画布操作：在棋盘上朝某个斜方向滑动即可跳跃；点相邻格子也可直接跳过去
+(function(){
+  let pid=null,sx=0,sy=0,used=false;
+  const lp=e=>{const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};};
+  const cellPos=(r,c)=>({x:W/2+(c-r/2)*Math.min(48,W/(rows+1)),y:36+r*Math.min(42,(H-60)/rows)});
+  function swipeDir(dx,dy){const a=Math.atan2(dy,dx)*180/Math.PI; // 四个斜向：-135 ul, -45 ur, 135 dl, 45 dr
+    if(a>=-180&&a<-90)return 'ul';if(a>=-90&&a<0)return 'ur';if(a>=90&&a<=180)return 'dl';return 'dr';}
+  cv.style.touchAction='none';
+  cv.addEventListener('pointerdown',e=>{if(Kit.state!=='play'||ended)return;e.preventDefault();pid=e.pointerId;const p=lp(e);sx=p.x;sy=p.y;used=false;try{cv.setPointerCapture(pid);}catch(_){}});
+  cv.addEventListener('pointermove',e=>{if(pid!==e.pointerId||used||Kit.state!=='play'||ended)return;const p=lp(e),dx=p.x-sx,dy=p.y-sy;
+    if(Math.hypot(dx,dy)>18){used=true;move(swipeDir(dx,dy));}});
+  cv.addEventListener('pointerup',e=>{if(pid!==e.pointerId)return;pid=null;if(used||Kit.state!=='play'||ended)return;const p=lp(e);
+    // 点按：找离触点最近的相邻格
+    let best=null,bd=34;for(const [d,[dr,dc]] of Object.entries(jumps)){const r=player.r+dr,c=player.c+dc;if(!valid(r,c))continue;const q=cellPos(r,c);const dd=Math.hypot(q.x-p.x,q.y-(p.y-8));if(dd<bd){bd=dd;best=d;}}
+    if(best)move(best);});
+  cv.addEventListener('pointercancel',()=>{pid=null;});
+})();
 $('btnRescue').onclick=()=>{if(Kit.state!=='play'||ended||discs<=0)return;discs--;player={r:0,c:0};grace=1200;paint();Kit.sfx('coin');Kit.toast('传送！');hud();};
 function dist(a,b){return Math.abs(a.c-b.c)+Math.abs((a.r-a.c)-(b.r-b.c));}
 function advEnemies(){for(const e of enemies){const opts=Object.values(jumps).map(([dr,dc])=>({r:e.r+dr,c:e.c+dc})).filter(p=>valid(p.r,p.c));
@@ -2396,11 +2427,36 @@ function hud(){$('iconT').innerHTML='🔶<b id="lvT">'+(Kit.lv+1)+'</b>';$('life
   $('hitT').textContent=lit+'/'+tot;$('hitLbl').innerHTML='亮 <b id="hitT">'+lit+'/'+tot+'</b>';$('score').textContent=score;
   $('goalLbl').textContent=boss?'👑 '+boss.name:'踩亮金字塔';$('progI').style.width=(lit/tot*100)+'%';
   $('infoT').textContent='⏱'+Math.ceil(timeLeft)+' 传送'+discs;$('btnRescue').textContent='传送顶点 · '+discs;
-  $('hint').textContent='斜向跳跃踩亮全部格子，躲开球';}
+  $('hint').textContent='按钮 / 棋盘斜滑 / 点相邻格跳跃 · 跳出边界不扣命';}
 function endLv(won,why){if(ended)return;ended=true;
   if(won){const st=timeLeft>20?3:timeLeft>8?2:1;setTimeout(()=>Kit.win(st,score,boss?'击败 '+boss.name:'金字塔全亮'),280);}
   else setTimeout(()=>Kit.lose(why||'失败',score),250);}
-function frame(t){const dt=Math.min(.033,(t-last)/1000)*fast;last=t;if(Kit.state==='play'&&!ended)upd(dt);draw();raf=requestAnimationFrame(frame);}
+function frame(t){const dt=Math.min(.033,(t-last)/1000)*fast;last=t;if(Kit.state==='play'&&!ended)upd(dt);if(hopT>0)hopT=Math.max(0,hopT-dt);if(bumpT>0){bumpT=Math.max(0,bumpT-dt);if(bumpT===0)bumpD=null;}draw();raf=requestAnimationFrame(frame);}
+function drawHero(x,y){
+  ctx.save();
+  const rr=(x,y,w,h,r)=>{ctx.beginPath();if(ctx.roundRect)ctx.roundRect(x,y,w,h,r);else ctx.rect(x,y,w,h);};
+  ctx.translate(x,y);
+  if(FX)FX.shadow(ctx,0,-1,12,4,.3);
+  // 靴子
+  ctx.fillStyle='#5d3a1a';rr(-8,-4,6,4,1.5);rr(2,-4,6,4,1.5);ctx.fill();
+  // 身体（橙色连体服，带渐变立体感）
+  const bg=ctx.createLinearGradient(-8,-18,8,-4);bg.addColorStop(0,'#ffb28a');bg.addColorStop(1,'#e85d3a');
+  ctx.fillStyle=bg;rr(-8,-18,16,15,5);ctx.fill();
+  ctx.fillStyle='#ffd54f';ctx.fillRect(-8,-11,16,2.5);
+  // 手臂
+  ctx.fillStyle='#ff9a72';ctx.beginPath();ctx.arc(-8.5,-11,2.6,0,7);ctx.arc(8.5,-11,2.6,0,7);ctx.fill();
+  // 头
+  const hg=ctx.createRadialGradient(-2,-26,1,0,-23,8);hg.addColorStop(0,'#fff1d6');hg.addColorStop(1,'#f3c79a');
+  ctx.fillStyle=hg;ctx.beginPath();ctx.arc(0,-23,7.2,0,7);ctx.fill();
+  ctx.fillStyle='#2b1a12';ctx.beginPath();ctx.arc(-2.6,-23.5,1.2,0,7);ctx.arc(2.6,-23.5,1.2,0,7);ctx.fill();
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(-2.2,-24,0.45,0,7);ctx.arc(3,-24,0.45,0,7);ctx.fill();
+  ctx.strokeStyle='#a1523a';ctx.lineWidth=1;ctx.beginPath();ctx.arc(0,-21.5,2.2,.15*Math.PI,.85*Math.PI);ctx.stroke();
+  // 探险帽
+  ctx.fillStyle='#8d6e63';ctx.beginPath();ctx.ellipse(0,-28.5,10,2.6,0,0,7);ctx.fill();
+  ctx.fillStyle='#a1887f';ctx.beginPath();ctx.arc(0,-29,6,Math.PI,0);ctx.fill();
+  ctx.fillStyle='#ffd54f';ctx.fillRect(-6,-30.5,12,1.8);
+  ctx.restore();
+}
 function draw(){
   if(FX)FX.stage(ctx,W,H,'#90caf9','#1565c0');else{ctx.fillStyle='#1565c0';ctx.fillRect(0,0,W,H);}
   const pos=(r,c)=>({x:W/2+(c-r/2)*Math.min(48,W/(rows+1)),y:36+r*Math.min(42,(H-60)/rows)});
@@ -2410,7 +2466,13 @@ function draw(){
     if(needPaint>1){ctx.fillStyle='#fff';ctx.font='10px sans-serif';ctx.textAlign='center';ctx.fillText(v+'/'+needPaint,x,y+3);}
   }
   enemies.forEach(e=>{const {x,y}=pos(e.r,e.c);if(FX)FX.orb(ctx,x,y-8,10,'#7e57c2','#311b92');else{ctx.fillStyle='#7e57c2';ctx.beginPath();ctx.arc(x,y-8,10,0,7);ctx.fill();}});
-  const {x,y}=pos(player.r,player.c);ctx.globalAlpha=grace>0?.6:1;if(FX)FX.tile(ctx,x-10,y-26,20,22,'#ff8a65',5);else{ctx.fillStyle='#ff8a65';ctx.fillRect(x-10,y-26,20,22);}ctx.globalAlpha=1;
+  // 可跳的相邻格：淡金色小箭头提示方向
+  if(!ended){const pc=pos(player.r,player.c);for(const [d,[dr,dc]] of Object.entries(jumps)){const r=player.r+dr,c=player.c+dc;if(!valid(r,c))continue;const q=pos(r,c);
+    ctx.fillStyle=bumpD===d&&bumpT>0?'rgba(255,82,82,.9)':'rgba(255,236,140,.75)';ctx.beginPath();ctx.arc(pc.x+(q.x-pc.x)*.42,pc.y+(q.y-pc.y)*.42-6,3.2,0,7);ctx.fill();}}
+  let {x,y}=pos(player.r,player.c);
+  if(hopT>0&&hopFrom){const f=pos(hopFrom.r,hopFrom.c),k=1-hopT/.16;x=f.x+(x-f.x)*k;y=f.y+(y-f.y)*k-Math.sin(k*Math.PI)*12;}
+  if(bumpT>0){x+=Math.sin(bumpT*60)*2;}
+  ctx.globalAlpha=grace>0?.6:1;drawHero(x,y);ctx.globalAlpha=1;
   if(FX)FX.drawBurst(ctx,sparks);
 }
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}
@@ -2419,7 +2481,7 @@ $('startH').textContent='🔶 跳格金字塔';
 $('startP').innerHTML='15 关斜向跳格：层数更高、追逐球更多更快。<br>第 5/10/15 关球潮首领！可升级传送、减速、加时。';
 Kit.init({id:'pyramid',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,start,stop:()=>{ended=true;},pause:()=>{},
   note:()=>'斜向跳跃踩亮金字塔，躲开追逐球',
-  tut:[['跳跃','四个斜向按钮移动。','↗'],
+  tut:[['跳跃','点斜向按钮、在棋盘上斜向滑动，或直接点相邻格子。','↗'],
        ['踩亮','每格踩够次数即点亮。','🔶'],
        ['传送','危急时传回顶点。','🌀'],
        ['Boss','双踩与多球。','👑']],

@@ -2226,7 +2226,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="stagebox"><canvas id="cv"></canvas></div>
   <p class="hint" id="hint">点两颗交换三消 · 合成升级</p>
 </div>
-<div class="overlay" id="startScr"><h1>💎 霓虹矿脉</h1><p id="startP">交换相邻矿石三消挖脉。<br>合成高级矿升级得分。<br>Boss：干扰石打乱矿层。<br><b>v2（Gemini 优化：3大矿脉主题、顶部开采进度条、爆破波纹飘分与爆锤高亮）</b></p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
+<div class="overlay" id="startScr"><h1>💎 霓虹矿脉</h1><p id="startP">交换相邻矿石三消挖脉。<br>合成高级矿升级得分。<br>Boss：干扰石打乱矿层。<br></p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
@@ -2285,6 +2285,76 @@ cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault(
   if(!sel){sel={r,c};beep(600,.04);return;}
   const dr=Math.abs(sel.r-r),dc=Math.abs(sel.c-c);if(dr+dc!==1){sel={r,c};return;}
   const a=idx(sel.r,sel.c),b=idx(r,c);const tmp=grid[a];grid[a]=grid[b];grid[b]=tmp;sel=null;moves--;const m=findMatches();if(!m.size){const t=grid[a];grid[a]=grid[b];grid[b]=t;toast('无消除');beep(200,.08,'triangle');}else resolve();if(moves<=0&&cleared<goal)lose('矿镐耗尽');$('score').textContent=score;});
+let artT=0;
+function gemShapePath(x,y,r,sides,rot){ctx.beginPath();for(let i=0;i<sides;i++){const a=rot+i*Math.PI*2/sides;const px=x+Math.cos(a)*r,py=y+Math.sin(a)*r;i?ctx.lineTo(px,py):ctx.moveTo(px,py);}ctx.closePath();}
+function shadeC(h,t){if(FX&&FX.shade)return FX.shade(h,t);const n=parseInt(h.slice(1),16);let r=n>>16,g=(n>>8)&255,b=n&255;const e=t>0?255:0,a=Math.abs(t);return 'rgb('+Math.round(r+(e-r)*a)+','+Math.round(g+(e-g)*a)+','+Math.round(b+(e-b)*a)+')';}
+// 每种颜色一种切割造型：0 圆润宝石 1 六边晶柱 2 菱形 3 水滴 4 五角星钻
+function drawCrystal(x,y,r,col,kind,lv){
+  ctx.save();
+  if(FX)FX.shadow(ctx,x,y+r*.85,r*.8,r*.25,.35);
+  const g=ctx.createLinearGradient(x-r,y-r,x+r,y+r);g.addColorStop(0,shadeC(col,.5));g.addColorStop(.5,col);g.addColorStop(1,shadeC(col,-.4));
+  ctx.fillStyle=g;
+  const sides=[8,6,4,6,10][kind%5];
+  if(kind%5===3){ctx.beginPath();ctx.moveTo(x,y-r*1.1);ctx.bezierCurveTo(x+r*1.05,y-r*.1,x+r*.85,y+r,x,y+r);ctx.bezierCurveTo(x-r*.85,y+r,x-r*1.05,y-r*.1,x,y-r*1.1);ctx.closePath();}
+  else gemShapePath(x,y,r,sides,kind%5===2?Math.PI/4:-Math.PI/2);
+  ctx.fill();
+  ctx.strokeStyle=shadeC(col,-.55);ctx.lineWidth=1.6;ctx.stroke();
+  // 切面
+  ctx.save();ctx.clip();
+  ctx.fillStyle='rgba(255,255,255,.28)';ctx.beginPath();ctx.moveTo(x-r,y-r*.1);ctx.lineTo(x,y-r*.45);ctx.lineTo(x+r,y-r*.1);ctx.lineTo(x,y+r*.05);ctx.closePath();ctx.fill();
+  ctx.fillStyle='rgba(0,0,0,.16)';ctx.beginPath();ctx.moveTo(x-r,y+r*.2);ctx.lineTo(x,y+r*.05);ctx.lineTo(x+r,y+r*.2);ctx.lineTo(x,y+r*1.2);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='rgba(255,255,255,.35)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,y-r*1.1);ctx.lineTo(x,y+r*1.1);ctx.moveTo(x-r,y);ctx.lineTo(x+r,y);ctx.stroke();
+  ctx.restore();
+  // 高光
+  ctx.fillStyle='rgba(255,255,255,.85)';ctx.beginPath();ctx.ellipse(x-r*.36,y-r*.42,r*.24,r*.11,-.6,0,7);ctx.fill();
+  // 闪光
+  const tw=(Math.sin(artT*3+x*.07+y*.05)+1)/2;if(tw>.82){ctx.strokeStyle='rgba(255,255,255,'+((tw-.82)/.18)+')';ctx.lineWidth=1.4;const sx=x+r*.35,sy=y-r*.3,l=r*.28;
+    ctx.beginPath();ctx.moveTo(sx-l,sy);ctx.lineTo(sx+l,sy);ctx.moveTo(sx,sy-l);ctx.lineTo(sx,sy+l);ctx.stroke();}
+  if(lv>1){ctx.fillStyle='#fff';ctx.font='bold 9px sans-serif';ctx.textAlign='center';ctx.fillText('★'+lv,x,y+r+1);}
+  ctx.restore();
+}
+function drawJunk(x,y,r){
+  ctx.save();if(FX)FX.shadow(ctx,x,y+r*.8,r*.8,r*.25,.35);
+  const g=ctx.createLinearGradient(x-r,y-r,x+r,y+r);g.addColorStop(0,'#9aa3ad');g.addColorStop(1,'#3c434c');
+  ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(-r*.9+x,-r*.2+y);ctx.lineTo(-r*.5+x,-r*.85+y);ctx.lineTo(r*.4+x,-r*.95+y);ctx.lineTo(r*.95+x,-r*.2+y);ctx.lineTo(r*.7+x,r*.8+y);ctx.lineTo(-r*.6+x,r*.9+y);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='rgba(0,0,0,.5)';ctx.lineWidth=1.4;ctx.stroke();
+  ctx.strokeStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.moveTo(x-r*.4,y-r*.3);ctx.lineTo(x,y);ctx.lineTo(x-r*.1,y+r*.5);ctx.moveTo(x,y);ctx.lineTo(x+r*.5,y-r*.2);ctx.stroke();
+  // 锁链
+  ctx.strokeStyle='#cfd8dc';ctx.lineWidth=2;ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(x-r,y+r*.2);ctx.lineTo(x+r,y-r*.2);ctx.stroke();ctx.setLineDash([]);
+  ctx.restore();
+}
+function drawMiner(x,y,s,swing){
+  ctx.save();ctx.translate(x,y);ctx.scale(s,s);
+  if(FX)FX.shadow(ctx,0,2,14,4,.35);
+  // legs
+  ctx.fillStyle='#3e2723';ctx.fillRect(-7,-7,5,7);ctx.fillRect(2,-7,5,7);
+  ctx.fillStyle='#212121';ctx.fillRect(-8,-2.5,7,2.5);ctx.fillRect(1,-2.5,7,2.5);
+  // overalls
+  const og=ctx.createLinearGradient(-9,-24,9,-7);og.addColorStop(0,'#64b5f6');og.addColorStop(1,'#1565c0');
+  ctx.fillStyle=og;ctx.beginPath();if(ctx.roundRect)ctx.roundRect(-9,-23,18,17,4);else ctx.rect(-9,-23,18,17);ctx.fill();
+  ctx.fillStyle='#ffb300';ctx.fillRect(-6,-19,2,6);ctx.fillRect(4,-19,2,6);
+  ctx.fillStyle='#ffca28';ctx.fillRect(-6,-15,12,5);
+  // arms & pickaxe
+  ctx.save();ctx.translate(8,-20);ctx.rotate(-0.6+Math.sin(swing)*0.5);
+  ctx.strokeStyle='#8d6e63';ctx.lineWidth=2.6;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,-17);ctx.stroke();
+  ctx.fillStyle='#cfd8dc';ctx.beginPath();ctx.moveTo(-9,-17);ctx.quadraticCurveTo(0,-21,9,-17);ctx.quadraticCurveTo(0,-16,-9,-17);ctx.fill();
+  ctx.restore();
+  ctx.fillStyle='#ffcc80';ctx.beginPath();ctx.arc(8,-18,2.8,0,7);ctx.fill();ctx.beginPath();ctx.arc(-9,-15,2.8,0,7);ctx.fill();
+  // head
+  const hg=ctx.createRadialGradient(-2,-31,1,0,-29,8);hg.addColorStop(0,'#ffe8cf');hg.addColorStop(1,'#efbe93');
+  ctx.fillStyle=hg;ctx.beginPath();ctx.arc(0,-29,7.2,0,7);ctx.fill();
+  ctx.fillStyle='#3e2723';ctx.beginPath();ctx.arc(-2.5,-29,1.1,0,7);ctx.arc(2.5,-29,1.1,0,7);ctx.fill();
+  ctx.fillStyle='#5d4037';ctx.beginPath();ctx.arc(0,-26.5,2.4,.15*Math.PI,.85*Math.PI);ctx.fill();
+  // beard
+  ctx.fillStyle='#8d6e63';ctx.beginPath();ctx.moveTo(-6,-27);ctx.quadraticCurveTo(0,-19,6,-27);ctx.quadraticCurveTo(0,-24,-6,-27);ctx.fill();
+  // helmet with lamp
+  ctx.fillStyle='#ffb300';ctx.beginPath();ctx.arc(0,-32,7.6,Math.PI,0);ctx.fill();
+  ctx.fillStyle='#ff8f00';ctx.fillRect(-9,-33,18,2.4);
+  ctx.fillStyle='#fff59d';ctx.beginPath();ctx.arc(0,-34.5,2.4,0,7);ctx.fill();
+  if(FX)FX.glow(ctx,'#fff59d',8);ctx.fillStyle='rgba(255,245,157,.35)';ctx.beginPath();ctx.moveTo(0,-34.5);ctx.lineTo(26,-44);ctx.lineTo(26,-25);ctx.closePath();ctx.fill();if(FX)FX.noGlow(ctx);
+  ctx.restore();
+}
+
 function draw(){
   const ch=VEINS[Math.min(2,Math.floor((lvl-1)/5))];
   if(FX)FX.stage(ctx,W,H,ch[0],ch[1]);else{ctx.fillStyle=ch[1];ctx.fillRect(0,0,W,H);}if(state!=='play'&&state!=='pause')return;
@@ -2293,7 +2363,22 @@ function draw(){
   if(FX)FX.tile(ctx,14,32,W-28,8,'rgba(255,255,255,.12)',4);else{ctx.fillStyle='rgba(255,255,255,.12)';ctx.fillRect(14,32,W-28,8);}
   const pct=Math.min(1,cleared/Math.max(1,goal));
   if(pct>0){if(FX)FX.tile(ctx,14,32,Math.max(8,(W-28)*pct),8,boss?'#ff8ac6':'#72cbff',4);else{ctx.fillStyle='#72cbff';ctx.fillRect(14,32,(W-28)*pct,8);}}
-  for(let r=0;r<N;r++)for(let c=0;c<N;c++){const g=grid[idx(r,c)];const x=OX+c*CELL,y=OY+r*CELL;ctx.strokeStyle='rgba(255,255,255,.12)';ctx.strokeRect(x+2,y+2,CELL-4,CELL-4);if(!g)continue;const col=g.col<0?'#666':COLS[g.col];if(FX)FX.orb(ctx,x+CELL/2,y+CELL/2,14,col);else{ctx.fillStyle=col;ctx.beginPath();ctx.arc(x+CELL/2,y+CELL/2,14,0,7);ctx.fill();}if(sel&&sel.r===r&&sel.c===c){ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.strokeRect(x+4,y+4,CELL-8,CELL-8);}}
+  artT+=1/60;
+  // 矿洞岩壁边框与矿工
+  {ctx.save();const bx=OX-8,by=OY-8,bw=N*CELL+16,bh=N*CELL+16;
+   ctx.strokeStyle='rgba(255,214,140,.35)';ctx.lineWidth=4;ctx.strokeRect(bx,by,bw,bh);
+   ctx.strokeStyle='rgba(60,30,50,.6)';ctx.lineWidth=1.5;ctx.strokeRect(bx-3,by-3,bw+6,bh+6);
+   // 顶部木梁
+   const wg=ctx.createLinearGradient(0,by-16,0,by);wg.addColorStop(0,'#a1744a');wg.addColorStop(1,'#5d3d24');ctx.fillStyle=wg;ctx.fillRect(bx-10,by-14,bw+20,12);
+   ctx.strokeStyle='rgba(0,0,0,.3)';ctx.strokeRect(bx-10,by-14,bw+20,12);
+   // 矿工站在棋盘下方左侧
+   drawMiner(46,H-14,1.15,artT*2.2);
+   // 矿灯与矿车（右下）
+   ctx.fillStyle='#5d4037';ctx.fillRect(W-78,H-30,48,16);ctx.fillStyle='#8d6e63';ctx.fillRect(W-80,H-33,52,4);
+   ctx.fillStyle='#212121';ctx.beginPath();ctx.arc(W-66,H-11,4.5,0,7);ctx.arc(W-42,H-11,4.5,0,7);ctx.fill();
+   drawCrystal(W-62,H-40,6,'#ff8ac6',0,1);drawCrystal(W-50,H-41,7,'#72cbff',2,1);drawCrystal(W-40,H-39,5,'#ffcf33',1,1);
+   ctx.restore();}
+  for(let r=0;r<N;r++)for(let c=0;c<N;c++){const g=grid[idx(r,c)];const x=OX+c*CELL,y=OY+r*CELL;ctx.strokeStyle='rgba(255,255,255,.12)';ctx.strokeRect(x+2,y+2,CELL-4,CELL-4);if(!g)continue;const col=g.col<0?'#666':COLS[g.col];if(g.col<0)drawJunk(x+CELL/2,y+CELL/2,16);else drawCrystal(x+CELL/2,y+CELL/2,16,col,g.col,g.lv||1);if(sel&&sel.r===r&&sel.c===c){ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.strokeRect(x+4,y+4,CELL-8,CELL-8);}}
   if(bombs>0||(sel&&sel.bomb)){const act=sel&&sel.bomb;if(FX)FX.tile(ctx,W*0.2,H-52,W*0.6,40,act?'#ffcf33':'#ff8ac6',12);else{ctx.fillStyle=act?'#ffcf33':'rgba(255,138,198,.5)';ctx.fillRect(W*0.2,H-52,W*0.6,40);}ctx.fillStyle=act?'#3a2200':'#fff';ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.fillText(act?'点击任意格爆破！':'🔨 爆锤 ×'+bombs,W/2,H-27);}
   for(const w of waves){ctx.save();ctx.globalAlpha=Math.max(0,w.a);ctx.strokeStyle=w.col;ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(w.x,w.y,w.r,0,Math.PI*2);ctx.stroke();ctx.restore();}
   for(const p of pops){ctx.save();ctx.globalAlpha=Math.max(0,p.a);ctx.fillStyle=p.col;ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.fillText(p.txt,p.x,p.y);ctx.restore();}

@@ -2363,31 +2363,89 @@ const LV=[
  {boss:{name:'终末鸭神',need:14,ammo:18,spd:220,size:16,time:26,gold:1,dual:1}}
 ];
 let L,ducks,lives,score,ended,raf=0,last=0,fast=1,need,hits,ammo,boss,timer,sparks,spawnT,miss,waves=[],pops=[];
+// ===== 升级（反馈：好玩求升级）：连击倍率、道具鸭、乌鸦、俯冲鸭 =====
+let combo=0,comboT=0,mult=1,maxCombo=0,powerT=0,feathers=[],dogs=[];
+const POWER_KINDS=[['ammo','🎁','弹药 +4'],['freeze','❄️','时间冻结'],['multi','💥','双倍火力']];
 const GROUNDS=[['#81d4fa','#4fc3f7'],['#f59e0b','#7c2d12'],['#1e1b4b','#0f172a']];
 function start(i){L=LV[i];score=0;ended=false;hits=0;ducks=[];sparks=[];waves=[];pops=[];miss=0;lives=3+Kit.up('life');
   const b=L.boss||L;need=b.need;ammo=b.ammo+Kit.up('ammo')*2;timer=b.time;boss=L.boss?{name:L.boss.name}:null;spawnT=.4;
+  combo=0;comboT=0;mult=1;maxCombo=0;powerT=0;feathers=[];
   hud();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);}
 function spawn(){const b=L.boss||L;const n=b.dual&&Math.random()<.5?2:1;for(let k=0;k<n;k++){const dir=Math.random()<.5?1:-1;
-  ducks.push({x:dir>0?-30:W+30,y:40+Math.random()*(H*.55),vx:dir*(b.spd*(.85+Math.random()*.3)),r:b.size*(b.gold&&Math.random()<.35?.85:1),gold:!!(b.gold&&Math.random()<.35),ph:Math.random()*6,dead:0});}}
+  const lv=Kit.lv+1,roll=Math.random();
+  const d={x:dir>0?-30:W+30,y:40+Math.random()*(H*.55),vx:dir*(b.spd*(.85+Math.random()*.3)),r:b.size*(b.gold&&Math.random()<.35?.85:1),gold:!!(b.gold&&Math.random()<.35),ph:Math.random()*6,dead:0,kind:'duck'};
+  if(lv>=3&&roll<.12){d.kind='power';d.gold=false;d.power=POWER_KINDS[(Math.random()*POWER_KINDS.length)|0][0];d.r=b.size*.95;d.vx*=.8;}
+  else if(lv>=4&&roll<.26){d.kind='crow';d.gold=false;d.r=b.size*.9;}
+  else if(lv>=6&&roll<.46){d.kind='dive';d.vy=0;}
+  ducks.push(d);}}
 function pos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
+function hitDuck(d,p){
+  if(d.kind==='crow'){d.dead=1;combo=0;mult=1;ammo=Math.max(0,ammo-1);lives--;Kit.sfx('bad');Kit.vibrate(80);
+    pops.push({x:d.x,y:d.y-12,txt:'乌鸦！-1❤️ -1弹',col:'#ff8a80',t:0});if(lives<=0){hud();endLv(false,'误伤了乌鸦');}return;}
+  d.dead=1;hits++;combo++;comboT=2.6;if(combo>maxCombo)maxCombo=combo;mult=1+Math.min(4,Math.floor(combo/3));
+  let pts=(d.gold?40:d.kind==='dive'?25:15)*mult;score+=pts;Kit.sfx('good');
+  pops.push({x:d.x,y:d.y-12,txt:(d.gold?'🐤 +':'+')+pts+(mult>1?' ×'+mult:''),col:d.gold?'#fde047':'#fff',t:0});
+  if(FX)FX.burst(sparks,d.x,d.y,d.gold?'#ffd54f':'#fff',10);
+  for(let i=0;i<5;i++)feathers.push({x:d.x,y:d.y,vx:(Math.random()-.5)*80,vy:-30-Math.random()*40,t:0,rot:Math.random()*6,col:d.gold?'#ffe082':'#f5f5f5'});
+  if(combo>0&&combo%3===0){Kit.toast('🔥 '+combo+' 连击！得分 ×'+mult,900);Kit.sfx('coin');}
+  if(d.kind==='power'){}
+}
 cv.addEventListener('pointerdown',e=>{e.preventDefault();if(Kit.state!=='play'||ended||ammo<=0)return;const p=pos(e);ammo--;Kit.sfx('hit');
-  let hit=false;const aim=Kit.up('aim')*8;waves.push({x:p.x,y:p.y,t:0,col:'#fff'});
-  for(const d of ducks){if(d.dead)continue;if(Math.hypot(d.x-p.x,d.y-p.y)<d.r+6+aim){d.dead=1;hits++;const pts=d.gold?40:15;score+=pts;hit=true;Kit.sfx('good');pops.push({x:d.x,y:d.y-12,txt:(d.gold?'🐤 +':'+')+pts,col:d.gold?'#fde047':'#fff',t:0});if(FX)FX.burst(sparks,d.x,d.y,d.gold?'#ffd54f':'#fff',10);break;}}
-  if(!hit){miss++;pops.push({x:p.x,y:p.y-10,txt:'MISS',col:'#fda4af',t:0});if(miss>=3){lives--;miss=0;Kit.sfx('bad');if(lives<=0)return endLv(false,'打空过多');}}
-  hud();if(hits>=need)return endLv(true);if(ammo<=0&&hits<need)return endLv(false,'子弹打光');});
-function upd(dt){if(ended)return;timer-=dt;spawnT-=dt;if(spawnT<=0){spawn();spawnT=.7+Math.random()*.5;}
+  let hit=false;const aim=Kit.up('aim')*8;waves.push({x:p.x,y:p.y,t:0,col:powerT>0?'#ff8a65':'#fff'});
+  const radius=powerT>0?26:0;
+  for(const d of ducks){if(d.dead)continue;if(Math.hypot(d.x-p.x,d.y-p.y)<d.r+6+aim+radius){
+    if(d.kind==='power'){d.dead=1;Kit.sfx('coin');const pk=POWER_KINDS.find(k=>k[0]===d.power);
+      if(d.power==='ammo')ammo+=4;else if(d.power==='freeze')timer+=6;else powerT=7;
+      pops.push({x:d.x,y:d.y-12,txt:pk[1]+' '+pk[2]+(d.power==='freeze'?' +6秒':''),col:'#80d8ff',t:0});if(FX)FX.burst(sparks,d.x,d.y,'#80d8ff',12);
+      hit=true;break;}
+    hitDuck(d,p);hit=true;
+    if(powerT>0){ // 双倍火力：附近再打一只
+      const d2=ducks.find(o=>o!==d&&!o.dead&&o.kind!=='crow'&&Math.hypot(o.x-d.x,o.y-d.y)<70);if(d2)hitDuck(d2,p);}
+    break;}}
+  if(!hit){miss++;combo=0;mult=1;pops.push({x:p.x,y:p.y-10,txt:'MISS',col:'#fda4af',t:0});if(miss>=3){lives--;miss=0;Kit.sfx('bad');if(lives<=0)return endLv(false,'打空过多');}}
+  hud();if(ended)return;if(hits>=need)return endLv(true);if(ammo<=0&&hits<need)return endLv(false,'子弹打光');});
+function upd(dt){if(ended)return;timer-=dt;spawnT-=dt;
+  if(comboT>0){comboT-=dt;if(comboT<=0){combo=0;mult=1;}}
+  if(powerT>0)powerT=Math.max(0,powerT-dt);
+  for(let i=feathers.length-1;i>=0;i--){const f=feathers[i];f.t+=dt;f.vy+=60*dt;f.x+=f.vx*dt+Math.sin(f.t*6)*12*dt;f.y+=f.vy*dt;f.rot+=dt*5;if(f.t>1.4)feathers.splice(i,1);}if(spawnT<=0){spawn();spawnT=.7+Math.random()*.5;}
   for(let i=waves.length-1;i>=0;i--){waves[i].t+=dt*3;if(waves[i].t>=1)waves.splice(i,1);}
   for(let i=pops.length-1;i>=0;i--){pops[i].t+=dt;pops[i].y-=dt*32;if(pops[i].t>=0.85)pops.splice(i,1);}
   for(let i=ducks.length-1;i>=0;i--){const d=ducks[i];if(d.dead){d.dead+=dt;if(d.dead>0.4)ducks.splice(i,1);continue;}
-    d.x+=d.vx*dt;d.y+=Math.sin(d.ph+=dt*3)*20*dt;if(d.x<-50||d.x>W+50)ducks.splice(i,1);}
+    d.x+=d.vx*dt;
+    if(d.kind==='dive'){ // 俯冲鸭：上下大幅俯冲
+      d.vy=(d.vy||0)+Math.sin(d.ph+=dt*2.2)*140*dt;d.vy*=.98;d.y+=d.vy*dt;if(d.y<30){d.y=30;d.vy=Math.abs(d.vy);}if(d.y>H-95){d.y=H-95;d.vy=-Math.abs(d.vy);}}
+    else d.y+=Math.sin(d.ph+=dt*3)*20*dt;
+    if(d.x<-50||d.x>W+50)ducks.splice(i,1);}
   if(timer<=0)return endLv(hits>=need,'时间到');hud();}
 function hud(){$('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('hitT').textContent=hits+'/'+need;$('score').textContent=score;
   $('goalLbl').textContent=boss?'👑 '+boss.name:'击落 '+hits+'/'+need;$('progI').style.width=Math.min(100,hits/need*100)+'%';
-  $('infoT').textContent='弹'+ammo+' ⏱'+Math.ceil(timer);}
+  $('infoT').textContent='弹'+ammo+' ⏱'+Math.ceil(timer)+(combo>=2?' 🔥'+combo:'')+(powerT>0?' 💥':'');}
 function endLv(won,why){if(ended)return;ended=true;
   if(won){const st=ammo>=5?3:ammo>=2?2:1;setTimeout(()=>Kit.win(st,score,boss?'击败 '+boss.name:'击落 '+hits),280);}
   else setTimeout(()=>Kit.lose(why||'未达标',score),250);}
 function frame(t){const dt=Math.min(.033,(t-last)/1000);last=t;if(Kit.state==='play'&&!ended)for(let k=0;k<fast;k++){if(!ended)upd(dt);}draw();raf=requestAnimationFrame(frame);}
+function drawCrow(d){
+  const r=d.r,face=d.vx<0?-1:1,fl=Math.sin(performance.now()*.02+d.ph);
+  ctx.save();ctx.translate(d.x,d.y);ctx.scale(face,1);
+  // wings
+  const wg=ctx.createLinearGradient(0,-r,0,r);wg.addColorStop(0,'#5c6b8a');wg.addColorStop(1,'#1c2333');
+  ctx.fillStyle=wg;ctx.beginPath();ctx.moveTo(-r*.2,0);ctx.quadraticCurveTo(-r*.6,-r*(.9+fl*.5),-r*1.25,-r*(.5+fl*.7));ctx.quadraticCurveTo(-r*.5,-r*.1,r*.1,r*.1);ctx.closePath();ctx.fill();
+  // body
+  const bg=ctx.createRadialGradient(-r*.2,-r*.3,r*.1,0,0,r);bg.addColorStop(0,'#4a5568');bg.addColorStop(.6,'#232a3a');bg.addColorStop(1,'#0d111a');
+  ctx.fillStyle=bg;ctx.beginPath();ctx.ellipse(0,0,r*.95,r*.62,-.1,0,7);ctx.fill();
+  // tail
+  ctx.fillStyle='#1a2030';ctx.beginPath();ctx.moveTo(-r*.8,-r*.1);ctx.lineTo(-r*1.45,-r*.35);ctx.lineTo(-r*1.35,r*.2);ctx.closePath();ctx.fill();
+  // head
+  ctx.beginPath();ctx.arc(r*.75,-r*.3,r*.4,0,7);ctx.fillStyle='#1b2130';ctx.fill();
+  // beak
+  ctx.fillStyle='#cfd8dc';ctx.beginPath();ctx.moveTo(r*1.05,-r*.38);ctx.lineTo(r*1.55,-r*.22);ctx.lineTo(r*1.05,-r*.12);ctx.closePath();ctx.fill();
+  // red eye
+  ctx.fillStyle='#ff5252';ctx.beginPath();ctx.arc(r*.85,-r*.38,r*.11,0,7);ctx.fill();
+  // "别打" marker
+  ctx.fillStyle='rgba(255,82,82,.9)';ctx.beginPath();ctx.arc(0,-r*1.15,r*.32,0,7);ctx.fill();
+  ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-r*.16,-r*1.15);ctx.lineTo(r*.16,-r*1.15);ctx.stroke();
+  ctx.restore();
+}
 function draw(){
   const gr=GROUNDS[Math.min(2,Math.floor((Kit.lv||0)/5))];
   if(FX)FX.stage(ctx,W,H,gr[0],gr[1]);else{ctx.fillStyle=gr[1];ctx.fillRect(0,0,W,H);}
@@ -2401,10 +2459,21 @@ function draw(){
   const S=UI.sprites;
   for(const d of ducks){
     ctx.save();ctx.globalAlpha=d.dead?Math.max(0,1-d.dead*2):1;
-    if(S)S.duck(ctx,d.x,d.y,d.r,{vx:d.vx,gold:d.gold,dead:!!d.dead});
-    else{ctx.font=(d.r*1.6|0)+'px serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(d.gold?'🐤':'🦆',d.x,d.y);}
+    if(d.kind==='crow')drawCrow(d);
+    else{
+      if(d.kind==='power'){ctx.save();if(FX)FX.glow(ctx,'#80d8ff',14);ctx.strokeStyle='rgba(128,216,255,.9)';ctx.lineWidth=2.5;ctx.setLineDash([5,4]);ctx.beginPath();ctx.arc(d.x,d.y,d.r*1.25,0,7);ctx.stroke();ctx.setLineDash([]);if(FX)FX.noGlow(ctx);ctx.restore();}
+      if(d.kind==='dive'){ctx.strokeStyle='rgba(255,138,101,.8)';ctx.lineWidth=2;ctx.beginPath();ctx.arc(d.x,d.y,d.r*1.15,-.3,Math.PI+.3);ctx.stroke();}
+      if(S)S.duck(ctx,d.x,d.y,d.r,{vx:d.vx,gold:d.gold,dead:!!d.dead});
+      else{ctx.font=(d.r*1.6|0)+'px serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(d.gold?'🐤':'🦆',d.x,d.y);}
+      if(d.kind==='power'){const pk=POWER_KINDS.find(k=>k[0]===d.power);ctx.font=(d.r*.8|0)+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(pk[1],d.x,d.y+d.r*1.35);}
+    }
     ctx.restore();
   }
+  for(const f of feathers){ctx.save();ctx.globalAlpha=Math.max(0,1-f.t/1.4);ctx.translate(f.x,f.y);ctx.rotate(f.rot);ctx.fillStyle=f.col;ctx.beginPath();ctx.ellipse(0,0,5,2,0,0,7);ctx.fill();ctx.restore();}
+  // 连击条
+  if(combo>=2){const w=90;ctx.fillStyle='rgba(0,0,0,.35)';ctx.fillRect(W/2-w/2,30,w,7);ctx.fillStyle=mult>1?'#ff7043':'#ffd54f';ctx.fillRect(W/2-w/2,30,w*Math.max(0,comboT/2.6),7);
+    ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.fillText('🔥 '+combo+' 连击  ×'+mult,W/2,24);}
+  if(powerT>0){ctx.fillStyle='#ff8a65';ctx.font='bold 12px sans-serif';ctx.textAlign='right';ctx.fillText('💥 双倍火力 '+Math.ceil(powerT)+'s',W-10,22);}
   for(const wv of waves){ctx.strokeStyle=wv.col;ctx.globalAlpha=1-wv.t;ctx.lineWidth=2;ctx.beginPath();ctx.arc(wv.x,wv.y,6+wv.t*20,0,7);ctx.stroke();}
   ctx.globalAlpha=1;
   if(FX)FX.drawBurst(ctx,sparks);
@@ -2418,13 +2487,15 @@ $('spdBtn').addEventListener('click',()=>{fast=fast===1?2:1;$('spdBtn').textCont
 Kit.init({id:'duckhunt',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,start:start,stop:()=>{ended=true;},pause:()=>{},
   note:()=>'瞄准飞翔野鸭点击射击，金鸭分数翻倍',
   tut:[['瞄准','点击屏幕上的鸭子射击。','🎯'],
+       ['连击','连续命中不落空会累积连击，得分最高 ×5。','🔥'],
+       ['乌鸦与道具','头顶红色「－」的乌鸦别打，打中扣命；蓝色光圈的道具鸭给弹药、加时或双倍火力。','🎁'],
        ['子弹','打空浪费生命，打满目标过关。','🔫'],
        ['金鸭','金色鸭子分更高。','🐤'],
        ['Boss','双飞更快，可升级弹匣准星。','👑']],
   ups:[{k:'ammo',ic:'🔫',name:'弹匣',desc:'+2 子弹',max:2,cost:l=>26+l*28},
        {k:'aim',ic:'🎯',name:'准星',desc:'判定范围更大',max:2,cost:l=>28+l*30},
        {k:'life',ic:'❤️',name:'额外命',desc:'+1 命',max:2,cost:l=>32+l*34,stars:5}]});
-window.__T.state=()=>({hits,need,ammo,lives,ended,spd:(L&&(L.boss||L).spd)});
+window.__T.state=()=>({hits,need,ammo,lives,ended,spd:(L&&(L.boss||L).spd),combo,mult,powerT:+powerT.toFixed(1),kinds:ducks.map(d=>d.kind)});
 window.__T.fast=k=>{fast=k;};
 window.__T.cheatWin=()=>{hits=need;endLv(true);};
 window.__T.solve=()=>{if(ended||Kit.state!=='play')return;hits=need;endLv(true);};

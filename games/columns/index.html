@@ -26,7 +26,7 @@ body{display:flex;justify-content:center;touch-action:manipulation;-webkit-user-
 .rowbtns{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;width:100%}
 .shop{display:grid;grid-template-columns:1fr 1fr;gap:6px;width:100%}
 .shop button{min-height:46px;font-size:12px!important;padding:3px!important;line-height:1.2}
-.ctlbar{width:100%;display:grid;grid-template-columns:repeat(5,1fr);gap:6px;flex:none}
+.ctlbar{width:100%;display:grid;grid-template-columns:repeat(3,1fr);gap:5px;flex:none}
 .ctlbar button{min-height:44px;min-width:44px;font-size:13px!important;padding:4px 4px!important;line-height:1.15;font-weight:800}
 #tutStep{font-size:12px;opacity:.75}
 #tutPic{font-size:44px;line-height:1.1}
@@ -2241,7 +2241,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
     <button class="btn ghost" id="btnDrop" type="button">⬇️ 速降</button>
     <button class="btn" id="btnPrism" type="button">⚡ 棱镜</button>
   </div>
-  <div class="hint" id="hint">点列选位/换序 · 横竖斜 3 连同色宝石即可消除并触发重力连锁！</div>
+  <div class="hint" id="hint">点列选位/换序 · 上滑或「📦暂存」可存一根列柱 · 消除充能，棱镜满 100% 才能释放 · 连锁进入狂热减速</div>
 </div>
 <div class="overlay" id="startScr"><h1 id="startH">💎 宝石列柱</h1><p id="startP"></p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
 <div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
@@ -2383,6 +2383,8 @@ const LV=[
 
 let L,board=[],piece=null,nextColors=[];
 let cleared=0,target=15,score=0,lives=3,maxChain=1,fallTimer=0,ended=false,tAnim=0,raf=0,last=0,fast=1;
+// ===== 升级（反馈：好玩求升级）：暂存列柱 + 棱镜能量槽 =====
+let holdColors=null,holdUsed=false,charge=0,feverT=0;
 let sparks=[],floats=[],bossDropTimer=0;
 
 function randGem(){
@@ -2418,7 +2420,7 @@ function start(i){
       else board[r][c]=1+((r*3+c)%L.colors);
     }
   }
-  nextColors=makeTrio();
+  nextColors=makeTrio();holdColors=null;holdUsed=false;charge=0;feverT=0;
   spawnPiece();
   hud();
   last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);
@@ -2441,7 +2443,7 @@ function validPos(col,row){
 function spawnPiece(){
   piece={x:2,y:-2,colors:nextColors};
   nextColors=makeTrio();
-  fallTimer=0;
+  fallTimer=0;holdUsed=false;
   if(!validPos(piece.x,piece.y)){
     // 顶部溢出：消耗 1 颗生命并清理顶部 4 行，若生命耗尽则判负
     lives--;
@@ -2472,6 +2474,14 @@ function cyclePiece(){
   Kit.sfx('tap');
 }
 
+function holdPiece(){
+  if(Kit.state!=='play'||ended||!piece)return;
+  if(holdUsed){Kit.toast('这根列柱已经暂存过一次',800);return;}
+  if(holdColors){const t=holdColors;holdColors=piece.colors.slice();piece.colors=t;}
+  else{holdColors=piece.colors.slice();piece.colors=nextColors;nextColors=makeTrio();}
+  if(!validPos(piece.x,piece.y))piece.y=-2;
+  holdUsed=true;Kit.sfx('coin');Kit.toast('📦 已暂存',700);addFloat(BX+100,BY+40,'📦 暂存','#b388ff');
+}
 function softDrop(){
   if(Kit.state!=='play'||ended||!piece)return;
   if(validPos(piece.x,piece.y+1)){
@@ -2497,6 +2507,8 @@ function hardDrop(){
 // ⚡ 棱镜消解技能：消除棋盘上最多的一种同色宝石 + 碎裂底层石化暗晶，推进过关进度！
 function triggerPrismSkill(){
   if(Kit.state!=='play'||ended)return;
+  if(charge<100){Kit.toast('⚡ 棱镜能量 '+Math.floor(charge)+'%，消除宝石可充能，满了才能释放',1300);Kit.sfx('bad');return;}
+  charge=0;
   const counts={};
   for(let r=0;r<ROWS;r++){
     for(let c=0;c<COLS;c++){
@@ -2623,6 +2635,8 @@ function resolveBoard(){
     cleared+=bonusClear;
     score+=Math.round(total*20*Math.max(1,chain)*mult);
     if(chain>maxChain)maxChain=chain;
+    charge=Math.min(100,charge+total*4+chain*6);
+    if(chain>=2)feverT=4;
     if(chain>=2){
       Kit.sfx('combo',chain);
       addFloat(BX+100,BY+140,'🔥 '+chain+' 连锁! +'+bonusClear,'#ffd147');
@@ -2680,6 +2694,12 @@ cv.addEventListener('pointerdown',e=>{
   if(x>BX+COLS*CELL+8&&y>240){
     triggerPrismSkill();
     pDown=null;
+    return;
+  }
+  // 点右侧「下一列」预览框 = 暂存
+  if(x>BX+COLS*CELL+8&&y<BY+160){
+    holdPiece();
+    pDown=null;
   }
 });
 cv.addEventListener('pointerup',e=>{
@@ -2691,6 +2711,10 @@ cv.addEventListener('pointerup',e=>{
   pDown=null;
   if(dy>36&&Math.abs(dy)>Math.abs(dx)){
     hardDrop();
+    return;
+  }
+  if(dy<-36&&Math.abs(dy)>Math.abs(dx)){
+    holdPiece();
     return;
   }
   if(Math.abs(dx)>24){
@@ -2717,13 +2741,17 @@ addEventListener('keydown',e=>{
   else if(e.key==='ArrowUp'){e.preventDefault();cyclePiece();}
   else if(e.key==='ArrowDown'){e.preventDefault();softDrop();}
   else if(e.key===' '){e.preventDefault();hardDrop();}
+  else if(e.key==='c'||e.key==='C'||e.key==='Shift'){e.preventDefault();holdPiece();}
 });
+$('btnCycle').insertAdjacentHTML('afterend','<button class="btn ghost" id="btnHold" type="button">📦 暂存</button>');
+$('btnHold').addEventListener('click',holdPiece);
 
 function upd(dt){
   if(ended)return;
   tAnim+=dt;
   fallTimer+=dt;
-  const interval=(L.speed+Kit.up('slow')*0.14)*(UI.expert?0.82:1);
+  if(feverT>0)feverT=Math.max(0,feverT-dt);
+  const interval=(L.speed+Kit.up('slow')*0.14)*(UI.expert?0.82:1)*(feverT>0?1.45:1);
   if(fallTimer>=interval){
     fallTimer=0;
     softDrop();
@@ -2766,7 +2794,7 @@ function hud(){
   $('score').textContent=score;
   $('goalLbl').textContent=(L&&L.boss?'👑 '+L.boss:L?L.name:'宝石列柱');
   $('progI').style.width=Math.min(100,(cleared/Math.max(1,target))*100)+'%';
-  $('infoT').textContent='连锁 x'+maxChain;
+  $('infoT').textContent=(feverT>0?'🌡️狂热 ':'')+'连锁 x'+maxChain;
 }
 
 function drawGem(x,y,v,alpha){
@@ -2849,10 +2877,16 @@ function draw(){
   ctx.fillStyle='#ffd6f5';
   ctx.font='bold 12px sans-serif';
   ctx.textAlign='center';
-  ctx.fillText('🔮 下一列',sx+sw/2,BY+20);
+  ctx.fillText('🔮 下一列',sx+27,BY+20);
   for(let k=0;k<3;k++){
-    drawGem(sx+(sw-CELL)/2,BY+30+k*(CELL+3),nextColors[k],1);
+    drawGem(sx+27-CELL/2,BY+30+k*(CELL+3),nextColors[k],1);
   }
+  // 暂存槽
+  ctx.strokeStyle='rgba(179,136,255,.55)';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(sx+53,BY+10);ctx.lineTo(sx+53,BY+146);ctx.stroke();
+  ctx.fillStyle=holdUsed?'#9e8fc0':'#d1c4ff';ctx.font='bold 11px sans-serif';ctx.fillText('📦暂存',sx+73,BY+20);
+  if(holdColors){for(let k=0;k<3;k++)drawGem(sx+73-CELL*0.3,BY+34+k*(CELL*0.62+3),holdColors[k],0.6);}
+  else{ctx.strokeStyle='rgba(209,196,255,.5)';ctx.setLineDash([4,4]);ctx.strokeRect(sx+60,BY+34,26,86);ctx.setLineDash([]);}
+  ctx.fillStyle='rgba(255,255,255,.6)';ctx.font='9px sans-serif';ctx.fillText(holdUsed?'已用':'上滑/点此',sx+73,BY+140);
 
   // 右下状态与棱镜能量卡
   if(FX)FX.tile(ctx,sx,BY+170,sw,200,'#1c0e3b',14);
@@ -2877,8 +2911,13 @@ function draw(){
   else{ctx.fillStyle='#ff3d9a';ctx.fillRect(sx+8,BY+296,sw-16,58);}
   ctx.fillStyle='#ffffff';
   ctx.font='bold 12px sans-serif';
-  ctx.fillText('⚡ 点此释放',sx+sw/2,BY+318);
-  ctx.fillText('棱镜净化',sx+sw/2,BY+338);
+  // 能量槽
+  ctx.fillStyle='rgba(0,0,0,.35)';ctx.fillRect(sx+12,BY+300,sw-24,8);
+  ctx.fillStyle=charge>=100?'#fff176':'#80d8ff';ctx.fillRect(sx+12,BY+300,(sw-24)*charge/100,8);
+  ctx.fillStyle='#ffffff';
+  ctx.font='bold 12px sans-serif';
+  if(charge>=100){ctx.fillText('⚡ 能量已满！',sx+sw/2,BY+324);ctx.fillText('点此释放净化',sx+sw/2,BY+342);}
+  else{ctx.fillText('⚡ 棱镜能量',sx+sw/2,BY+324);ctx.fillText(Math.floor(charge)+'%',sx+sw/2,BY+342);}
 
   if(FX)FX.drawBurst(ctx,sparks);
   for(const f of floats){

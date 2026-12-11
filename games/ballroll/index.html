@@ -2241,7 +2241,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
     <button class="btn ghost" id="btnRight" type="button">➡️ 右倾</button>
     <button class="btn" id="btnPulse" type="button">🧲 磁吸</button>
   </div>
-  <div class="hint" id="hint">按住画布拖动或点方向键倾斜平板 · 绕开紫黑洞滚入绿洞！</div>
+  <div class="hint" id="hint">按住画布拖动或点方向键倾斜平板 · 绕开紫黑洞滚入绿洞！第 3 关起出现冰面❄、加速带➡和成对传送门🌀</div>
 </div>
 <div class="overlay" id="startScr"><h1 id="startH">🎱 滚珠入洞</h1><p id="startP"></p><p id="bestLine"></p><button class="btn" id="startBtn">开始挑战</button></div>
 <div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
@@ -2380,6 +2380,22 @@ const LV=[
 ];
 
 const BR=11; // 滚珠半径
+// ===== 进阶玩法（反馈：可以更高级一点玩法）=====
+// portals: 成对传送门 [[x1,y1,x2,y2],...]；ice: 冰面区域 [[x,y,w,h],...] 摩擦力极低；boosts: 加速带 [[x,y,w,h,dx,dy],...]
+const ADV={
+  2:{ice:[[150,150,70,80]]},
+  3:{portals:[[70,300,290,70]]},
+  5:{boosts:[[150,180,60,22,1,0]]},
+  6:{ice:[[130,150,100,80]],portals:[[300,180,60,180]]},
+  7:{boosts:[[170,160,22,60,0,1]]},
+  8:{portals:[[60,60,300,320]],ice:[[150,160,60,60]]},
+  10:{portals:[[180,50,180,330]],boosts:[[120,180,20,40,1,0]]},
+  11:{ice:[[140,60,80,60],[140,260,80,60]],portals:[[60,190,300,190]]},
+  12:{boosts:[[160,60,40,20,0,1],[160,300,40,20,0,-1]],ice:[[150,170,60,40]]},
+  13:{portals:[[60,190,300,190]],ice:[[150,100,60,50],[150,230,60,50]]},
+  14:{portals:[[180,30,180,350]],ice:[[60,160,50,60],[250,160,50,60]],boosts:[[160,180,40,20,1,0]]}
+};
+let adv={};
 let L,balls=[],goals=[],gems=[],sparks=[],floats=[];
 let tilt={x:0,y:0},keyTilt={x:0,y:0};
 let score=0,lives=3,shields=0,pocketed=0,totalBalls=1,timeLeft=60,ended=false,tAnim=0,raf=0,last=0,fast=1;
@@ -2396,6 +2412,7 @@ function start(i){
   }));
   goals=L.goals.map(g=>({x:g[0],y:g[1],r:18,used:false}));
   // 生成 3 颗棋盘奖励星币
+  adv=ADV[i]||{};
   gems=[
     {x:180,y:62,taken:false},
     {x:180,y:318,taken:false},
@@ -2576,7 +2593,19 @@ function upd(dt){
       }
     }
 
-    const damp=Math.exp(-fric*dt);
+    let onIce=false;
+    for(const ic of (adv.ice||[])){if(b.x>ic[0]&&b.x<ic[0]+ic[2]&&b.y>ic[1]&&b.y<ic[1]+ic[3]){onIce=true;break;}}
+    for(const bo of (adv.boosts||[])){if(b.x>bo[0]&&b.x<bo[0]+bo[2]&&b.y>bo[1]&&b.y<bo[1]+bo[3]){b.vx+=bo[4]*520*dt;b.vy+=bo[5]*520*dt;}}
+    if(b.tpCd>0)b.tpCd-=dt;
+    for(const po of (adv.portals||[])){
+      if(b.tpCd>0)break;
+      let dst=null;
+      if(Math.hypot(b.x-po[0],b.y-po[1])<15)dst=[po[2],po[3]];
+      else if(Math.hypot(b.x-po[2],b.y-po[3])<15)dst=[po[0],po[1]];
+      if(dst){if(FX)FX.burst(sparks,b.x,b.y,'#b388ff',12);b.x=dst[0];b.y=dst[1];b.tpCd=0.9;b.inv=Math.max(b.inv,.5);
+        if(FX)FX.burst(sparks,b.x,b.y,'#80d8ff',12);addFloat(b.x,b.y-14,'🌀 传送','#b388ff');Kit.sfx('coin');break;}
+    }
+    const damp=Math.exp(-(onIce?fric*0.22:fric)*dt);
     b.vx*=damp;b.vy*=damp;
     const sp=Math.hypot(b.vx,b.vy),maxSp=290;
     if(sp>maxSp){b.vx*=maxSp/sp;b.vy*=maxSp/sp;}
@@ -2703,6 +2732,27 @@ function draw(){
   for(let y=60;y<H-20;y+=60){ctx.beginPath();ctx.moveTo(18,y);ctx.lineTo(W-18,y);ctx.stroke();}
 
   if(!L)return;
+
+  // 冰面
+  for(const ic of (adv.ice||[])){const ig=ctx.createLinearGradient(ic[0],ic[1],ic[0]+ic[2],ic[1]+ic[3]);ig.addColorStop(0,'rgba(190,240,255,.42)');ig.addColorStop(1,'rgba(120,200,255,.22)');
+    ctx.fillStyle=ig;ctx.beginPath();if(ctx.roundRect)ctx.roundRect(ic[0],ic[1],ic[2],ic[3],8);else ctx.rect(ic[0],ic[1],ic[2],ic[3]);ctx.fill();
+    ctx.strokeStyle='rgba(220,250,255,.7)';ctx.lineWidth=1.5;ctx.stroke();
+    ctx.strokeStyle='rgba(255,255,255,.55)';ctx.lineWidth=1.2;for(let k=0;k<3;k++){const yy=ic[1]+ic[3]*(k+1)/4;ctx.beginPath();ctx.moveTo(ic[0]+8,yy);ctx.lineTo(ic[0]+ic[2]-8,yy-6);ctx.stroke();}
+    ctx.fillStyle='rgba(230,250,255,.9)';ctx.font='bold 10px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('❄ 冰面',ic[0]+ic[2]/2,ic[1]+ic[3]/2);}
+  // 加速带
+  for(const bo of (adv.boosts||[])){ctx.fillStyle='rgba(255,193,7,.28)';ctx.fillRect(bo[0],bo[1],bo[2],bo[3]);ctx.strokeStyle='rgba(255,213,79,.8)';ctx.lineWidth=1.5;ctx.strokeRect(bo[0],bo[1],bo[2],bo[3]);
+    ctx.fillStyle='#ffe082';const cx=bo[0]+bo[2]/2,cy=bo[1]+bo[3]/2;const ph=(tAnim*2)%1;
+    for(let k=0;k<2;k++){const off=(k*.5+ph-.5)*Math.min(bo[2],bo[3])*.8;ctx.beginPath();
+      if(bo[4]){const x=cx+off*bo[4];ctx.moveTo(x-5*bo[4],cy-6);ctx.lineTo(x+4*bo[4],cy);ctx.lineTo(x-5*bo[4],cy+6);}
+      else{const y=cy+off*bo[5];ctx.moveTo(cx-6,y-5*bo[5]);ctx.lineTo(cx,y+4*bo[5]);ctx.lineTo(cx+6,y-5*bo[5]);}
+      ctx.closePath();ctx.fill();}}
+  // 传送门
+  for(const po of (adv.portals||[])){[[po[0],po[1],'#b388ff'],[po[2],po[3],'#80d8ff']].forEach(([px,py,col],k)=>{
+    ctx.save();ctx.translate(px,py);ctx.rotate(tAnim*(k?1.6:-1.6));
+    if(FX)FX.glow(ctx,col,12);
+    for(let r=0;r<3;r++){ctx.strokeStyle=col;ctx.globalAlpha=.9-r*.25;ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(0,0,17-r*4.5,r*1.2,r*1.2+Math.PI*1.3);ctx.stroke();}
+    ctx.globalAlpha=1;if(FX)FX.noGlow(ctx);ctx.restore();
+    ctx.fillStyle='rgba(10,5,30,.75)';ctx.beginPath();ctx.arc(px,py,6,0,7);ctx.fill();});}
 
   // 绘制墙壁
   for(const w of L.walls){
@@ -2849,6 +2899,7 @@ Kit.init({
     ['倾斜平衡台','在画布上按住拖动（或点底部方向键）即可倾斜 3D 平衡台，金属滚珠会顺着倾斜方向加速滚动。','🎱'],
     ['荧光目标球袋','将台面上的所有金属滚珠滚入绿色的「荧光球袋」即可过关；途经金色弹力撞柱和星币可获额外加分！','🎯'],
     ['小心黑洞与闸门','紫色漩涡黑洞会吞噬滚珠并扣除 1 颗 ❤️；首领关还有往返移动的红色激光闸门需要抓准时机通过。','🕳️'],
+    ['进阶机关：冰面、加速带、传送门','从第 3 关起会出现新机关：❄冰面摩擦力很低，滚珠会滑得更远；➡加速带会把滚珠往箭头方向推；🌀成对传送门会把滚珠瞬间送到另一端，可用来绕过黑洞和障碍。','🌀'],
     ['磁吸牵引与升级','点击右下角「🧲磁吸」可激发球袋强引力牵引滚珠！通关赚取金币还能升级陀螺仪、磁吸圈与护盾。','🧲']
   ],
   ups:[

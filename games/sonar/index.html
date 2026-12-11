@@ -2235,7 +2235,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   </div>
   <div class="subbar"><span id="goalLbl">寻宝</span><div class="prog"><i id="progI"></i></div><span id="infoT"></span></div>
   <div class="stagebox" id="box"><canvas id="cv"></canvas></div>
-  <div class="hint">点两处发声呐 · 根据距离环交点挖宝</div>
+  <div class="hint">点海床发声呐 · 距离环会一直保留 · Ping 用完后点交点挖宝，挖错扣命</div>
 </div>
 <div class="overlay" id="startScr"><h1>📡 声呐寻宝</h1><p>15 关声呐三角定位：网格更大、ping 更少。<br>第 5/10/15 关干扰回波 Boss！可升级 ping、雷达、额外命。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始寻宝</button></div>
 <div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
@@ -2362,25 +2362,34 @@ const LV=[
  {boss:{name:'深渊假回波',pings:3,tol:12,noise:28,ghost:1}}
 ];
 let L,treasure,pings,rings,lives,score,ended,raf=0,last=0,fast=1,left,boss,sparks,found,radar,tol;
-function start(i){L=LV[i];score=0;ended=false;pings=[];rings=[];sparks=[];found=false;lives=3+Kit.up('life');radar=Kit.up('radar');
+function start(i){L=LV[i];score=0;ended=false;pings=[];rings=[];sparks=[];found=false;misses=[];digMode=false;digT=0;lives=3+Kit.up('life');radar=Kit.up('radar');
   const b=L.boss||L;left=b.pings+Kit.up('ping');tol=b.tol;treasure={x:40+Math.random()*(W-80),y:50+Math.random()*(H-100)};
   if(b.ghost){/* noise rings later */}boss=L.boss?{name:L.boss.name}:null;
   hud();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);}
 function pos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
+let misses=[],digMode=false,digT=0;
 cv.addEventListener('pointerdown',e=>{e.preventDefault();if(Kit.state!=='play'||ended||found)return;const p=pos(e);
   // dig attempt if close enough after some pings
   if(pings.length>=1&&Math.hypot(p.x-treasure.x,p.y-treasure.y)<tol+(radar*8)){found=true;score+=100+left*10;Kit.sfx('coin');if(FX)FX.burst(sparks,treasure.x,treasure.y,'#ffd54f',14);return endLv(true);}
-  if(left<=0){Kit.toast('Ping 用尽，点估计位置挖');return;}
+  if(left<=0||digMode){
+    // 挖掘模式：挖错扣 1 命并留下标记；命用完判负，避免“Ping 用尽后永远挖不到”的卡死
+    lives--;misses.push({x:p.x,y:p.y});Kit.sfx('bad');Kit.vibrate(60);
+    if(FX)FX.burst(sparks,p.x,p.y,'#ff8a80',8);
+    if(lives<=0){hud();return endLv(false,'挖掘落空，生命用完了');}
+    const near=pings.length?Math.min(...pings.map(q=>Math.abs(Math.hypot(p.x-q.x,p.y-q.y)-q.d))):99;
+    Kit.toast(near<tol*1.6?'差一点！就在附近，剩'+lives+'命':'这里没有宝藏，按距离环交点挖，剩'+lives+'命');
+    hud();return;}
   left--;const dist=Math.hypot(p.x-treasure.x,p.y-treasure.y);const b=L.boss||L;
   let show=dist+(Math.random()-.5)*b.noise;if(show<5)show=5;
   rings.push({x:p.x,y:p.y,r:show,life:1,ghost:false});
   if(b.ghost&&Math.random()<.45){const gx=40+Math.random()*(W-80),gy=50+Math.random()*(H-100);rings.push({x:gx,y:gy,r:40+Math.random()*80,life:1,ghost:true});}
-  pings.push({x:p.x,y:p.y,d:show|0});Kit.sfx('hit');score+=5;hud();
-  if(left<=0&&!found){/* allow dig attempts */}});
-function upd(dt){if(ended)return;for(const r of rings)r.life-=dt*.15;rings=rings.filter(r=>r.life>0);hud();}
+  pings.push({x:p.x,y:p.y,d:show|0});Kit.sfx('hit');score+=5;
+  if(left<=0){digMode=true;Kit.toast('Ping 用完了：进入挖掘模式，点距离环的交点挖宝',1800);}
+  hud();});
+function upd(dt){if(ended)return;digT+=dt;for(const r of rings)r.life=Math.max(.55,r.life-dt*.12);hud();}
 function hud(){$('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('hitT').textContent=left;$('score').textContent=score;
   $('goalLbl').textContent=boss?'👑 '+boss.name:'寻宝';$('progI').style.width=(pings.length?Math.min(100,40+pings.length*15):5)+'%';
-  $('infoT').textContent='容'+(tol|0)+(radar?' 雷达'+radar:'');}
+  $('infoT').textContent=(left<=0||digMode?'⛏挖掘 ':'')+'容'+(tol|0)+(radar?' 雷达'+radar:'');}
 function endLv(won,why){if(ended)return;ended=true;
   if(won){const st=left>=2?3:left>=1?2:1;setTimeout(()=>Kit.win(st,score,boss?'击败 '+boss.name:'找到宝藏'),300);}
   else setTimeout(()=>Kit.lose(why||'没找到',score),250);}
@@ -2390,9 +2399,16 @@ function draw(){
   // grid
   ctx.strokeStyle='rgba(255,255,255,.08)';ctx.lineWidth=1;for(let x=0;x<W;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
   for(let y=0;y<H;y+=40){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
-  for(const r of rings){ctx.strokeStyle=r.ghost?'rgba(255,100,100,'+r.life*.5+')':'rgba(100,220,255,'+r.life*.7+')';ctx.lineWidth=2;ctx.beginPath();ctx.arc(r.x,r.y,r.r,0,7);ctx.stroke();}
-  for(const p of pings){ctx.fillStyle='#81d4fa';ctx.beginPath();ctx.arc(p.x,p.y,4,0,7);ctx.fill();
-    ctx.fillStyle='#fff';ctx.font='10px sans-serif';ctx.textAlign='left';ctx.fillText(p.d,p.x+6,p.y-4);}
+  for(const r of rings){ctx.strokeStyle=r.ghost?'rgba(255,120,120,'+(r.life*.55)+')':'rgba(140,235,255,'+(r.life*.85)+')';ctx.lineWidth=2.5;
+    if(!r.ghost){ctx.setLineDash([7,5]);}ctx.beginPath();ctx.arc(r.x,r.y,r.r,0,7);ctx.stroke();ctx.setLineDash([]);
+    if(!r.ghost){ctx.fillStyle=r.ghost?'':'rgba(140,235,255,.05)';ctx.beginPath();ctx.arc(r.x,r.y,r.r,0,7);ctx.fill();}}
+  // 挖掘模式：可挖区域提示
+  if((left<=0||digMode)&&!found&&!ended){ctx.fillStyle='rgba(255,236,140,'+(0.55+0.25*Math.sin(digT*4))+')';ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.fillText('⛏ 挖掘模式：点距离环相交的地方',W/2,18);}
+  for(const m of misses){ctx.strokeStyle='#ff8a80';ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(m.x-6,m.y-6);ctx.lineTo(m.x+6,m.y+6);ctx.moveTo(m.x+6,m.y-6);ctx.lineTo(m.x-6,m.y+6);ctx.stroke();}
+  for(const p of pings){ctx.fillStyle='#e1f5fe';ctx.beginPath();ctx.arc(p.x,p.y,5,0,7);ctx.fill();ctx.strokeStyle='#0288d1';ctx.lineWidth=1.5;ctx.stroke();
+    const lab=String(p.d);ctx.font='bold 12px sans-serif';ctx.textAlign='left';const tw=ctx.measureText(lab).width;
+    ctx.fillStyle='rgba(2,20,40,.72)';ctx.fillRect(p.x+7,p.y-19,tw+8,16);ctx.strokeStyle='rgba(140,235,255,.6)';ctx.lineWidth=1;ctx.strokeRect(p.x+7.5,p.y-18.5,tw+7,15);
+    ctx.fillStyle='#fff';ctx.fillText(lab,p.x+11,p.y-7);}
   if(found){ctx.font='28px serif';ctx.textAlign='center';ctx.fillText('💎',treasure.x,treasure.y+8);}
   else if(radar>=2){ctx.strokeStyle='rgba(255,213,79,.35)';ctx.beginPath();ctx.arc(treasure.x,treasure.y,30,0,7);ctx.stroke();}
   if(FX)FX.drawBurst(ctx,sparks);
@@ -2408,7 +2424,8 @@ Kit.init({id:'sonar',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,start:
   ups:[{k:'ping',ic:'📶',name:'多 Ping',desc:'+1 次探测',max:2,cost:l=>26+l*28},
        {k:'radar',ic:'🛰️',name:'雷达',desc:'挖宝容差更大',max:2,cost:l=>28+l*30},
        {k:'life',ic:'❤️',name:'额外命',desc:'+1 命',max:2,cost:l=>32+l*34,stars:5}]});
-window.__T.state=()=>({left,pings:pings.length,tol,ended,noise:(L&&(L.boss||L).noise)});
+window.__T.state=()=>({left,pings:pings.length,tol,ended,noise:(L&&(L.boss||L).noise),lives,digMode,misses:misses.length,rings:rings.length,ringLife:rings.map(r=>+r.life.toFixed(2))});
+window.__T.treasure=()=>({x:treasure.x,y:treasure.y});
 window.__T.fast=k=>{fast=k;};
 window.__T.cheatWin=()=>{found=true;endLv(true);};
 window.__T.solve=()=>{if(ended||Kit.state!=='play')return;found=true;endLv(true);};

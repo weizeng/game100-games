@@ -2250,7 +2250,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="hint" id="hint">按住「🟢油门」翻越环形山，点「🚀跃迁」跨深坑，用「🔫激光」击落失控无人机！</div>
 </div>
 <div class="overlay" id="startScr"><h1 id="startH"></h1><p id="startP"></p><p id="bestLine"></p><button class="btn" id="startBtn">开始</button></div>
-<div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
+<div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择关卡</h2><p id="lvlInfo"></p><div class="diffrow" id="diffRow" role="group" aria-label="难度选择" style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:4px 0 6px"></div><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH">教程</h2><div id="tutPic"></div><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
 <div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><p id="pauseInfo"></p><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="restartBtn">重新开始</button><button class="btn ghost" id="menuBtn">选择关卡</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
 <div class="overlay hidden" id="overScr"><h2 id="overH">过关</h2><div id="overStars"></div><div class="score" id="finalScore">0</div><p id="overText"></p><div class="rowbtns"><button class="btn" id="nextBtn">下一关</button><button class="btn ghost" id="againBtn">再来一次</button><button class="btn ghost" id="menu2Btn">选择关卡</button></div></div>
@@ -2387,6 +2387,23 @@ for(let i=0;i<65;i++)STARS.push({x:(i*59)%W,y:(i*31)%(H*0.62),r:0.6+(i%3)*0.5,tw
 let L,cfgL,car,ores,drones,craters,bullets,ebullets,sparks,floats,bossUnit;
 let lives,score,oresGot,timeLeft,ended,raf=0,last=0,fast=1,shakeT=0;
 let ctl={gas:false,brake:false,jump:false,fire:false};
+// ===== 难度选择（反馈：最好难度多一些）=====
+const DIFFS=[
+  {k:'easy',name:'🌱 轻松',time:15,drone:0,crater:0,espd:0.8,slope:0.85,meteor:0,grav:1,desc:'时间更宽裕、敌机更少'},
+  {k:'normal',name:'🚗 标准',time:0,drone:0,crater:0,espd:1,slope:1,meteor:0,grav:1,desc:'原版难度'},
+  {k:'hard',name:'🔥 困难',time:-15,drone:1,crater:1,espd:1.3,slope:1.18,meteor:0,grav:1,desc:'坡更陡、敌机更多、敌弹更快、限时更紧'},
+  {k:'hell',name:'☄️ 极限',time:-28,drone:2,crater:2,espd:1.6,slope:1.32,meteor:1,grav:1.12,desc:'困难之上：陨石雨随机坠落，重力更大'}
+];
+let diffIdx=Math.max(0,Math.min(3,+UI.storageGet('g100_mooncrawl_diff')||1));
+let diff=DIFFS[diffIdx],meteors=[],meteorT=3;
+function renderDiff(){const row=$('diffRow');if(!row)return;row.innerHTML='';
+  DIFFS.forEach((d,i)=>{const b=document.createElement('button');b.type='button';b.className='ghost diffbtn';b.textContent=d.name;
+    b.style.cssText='min-height:40px;padding:6px 10px;border-radius:12px;font-weight:800;font-size:13px;'+(i===diffIdx?'outline:3px solid #ffb300;background:linear-gradient(180deg,#fff8e1,#ffe082);color:#5d3a00;':'');
+    b.addEventListener('click',()=>{diffIdx=i;diff=DIFFS[i];try{UI.storageSet('g100_mooncrawl_diff',String(i));}catch(e){}Kit.sfx('tap');renderDiff();Kit.toast(d.name+'：'+d.desc,1600);});
+    row.appendChild(b);});
+  const note=$('lvlNote');if(note)note.textContent='难度 '+diff.name+'：'+diff.desc+(diffIdx>1?' · 高难度通关得分 ×'+(diffIdx===2?'1.5':'2'):'');}
+setTimeout(renderDiff,0);
+document.addEventListener('click',e=>{if(e.target&&e.target.closest&&e.target.closest('#lvlScr'))setTimeout(renderDiff,0);},true);
 
 function clamp(v,a,b){return v<a?a:(v>b?b:v);}
 function normAng(a){a=a%360;if(a>180)a-=360;if(a<-180)a+=360;return a;}
@@ -2398,7 +2415,7 @@ function h(x){
   const fadeStart=clamp((x-120)/180,0,1);
   const fadeEnd=clamp((cfgL.len-120-x)/180,0,1);
   const env=fadeStart*fadeEnd;
-  return 315+env*(cfgL.a1*Math.sin(x*0.0048)+cfgL.a2*Math.sin(x*0.0125+1.7));
+  return 315+env*((diff?diff.slope:1))*(cfgL.a1*Math.sin(x*0.0048)+cfgL.a2*Math.sin(x*0.0125+1.7));
 }
 function slope(x){return (h(x+3)-h(x-3))/6;}
 
@@ -2411,13 +2428,15 @@ function buildTrack(idx){
     const oy=h(ox)-32-(i%2)*18;
     ores.push({x:ox,y:oy,got:false,ph:i*1.1});
   }
-  for(let i=0;i<cfgL.drones;i++){
-    const dx=340+Math.round((i+0.6)*(span/Math.max(1,cfgL.drones)));
+  const nDr=Math.max(0,cfgL.drones+diff.drone);
+  for(let i=0;i<nDr;i++){
+    const dx=340+Math.round((i+0.6)*(span/Math.max(1,nDr)));
     const dy=h(dx)-95-(i%2)*25;
     drones.push({x:dx,baseX:dx,y:dy,hp:2,alive:true,shootT:1.8+i*0.5,ph:i*1.3});
   }
-  for(let i=0;i<cfgL.craters;i++){
-    const cx=420+Math.round((i+0.4)*(span/Math.max(1,cfgL.craters)));
+  const nCr=cfgL.craters+diff.crater;
+  for(let i=0;i<nCr;i++){
+    const cx=420+Math.round((i+0.4)*(span/Math.max(1,nCr)));
     craters.push({x:cx,w:44});
   }
   if(L.boss){
@@ -2432,7 +2451,7 @@ function buildTrack(idx){
 function start(i){
   L=LV[i];cfgL=L.boss||L;score=0;ended=false;shakeT=0;
   lives=UI.pick(3,2)+Kit.up('laser');
-  timeLeft=UI.pick(95,75);
+  timeLeft=Math.max(45,UI.pick(95,75)+diff.time);meteors=[];meteorT=3.5;
   buildTrack(i);
   car={
     x:60,y:h(60),vx:0,vy:0,
@@ -2452,7 +2471,7 @@ function hud(){
   const finishX=cfgL.len-80;
   const pct=car?clamp(car.x/finishX*100,0,100):0;
   $('progI').style.width=pct+'%';
-  $('infoT').textContent=Math.round(pct)+'% 🏁';
+  $('infoT').textContent=Math.round(pct)+'% 🏁'+(diffIdx!==1?' · '+diff.name.replace(/^\S+\s/,''):'');
 }
 
 function hitCar(reason){
@@ -2544,7 +2563,7 @@ function upd(dt){
     car.tilt+=(0-car.tilt)*Math.min(1,stabRate*dt);
   }
 
-  car.vy+=460*dt;
+  car.vy+=460*diff.grav*dt;
   car.x+=car.vx*dt;
   car.y+=car.vy*dt;
   if(car.x<24){car.x=24;car.vx=Math.max(0,car.vx);}
@@ -2606,9 +2625,9 @@ function upd(dt){
     d.x=d.baseX+Math.sin(now*1.8+d.ph)*45;
     d.shootT-=dt;
     if(d.shootT<=0&&Math.abs(d.x-car.x)<250){
-      d.shootT=2.5;
+      d.shootT=Math.max(1.1,2.5/diff.espd);
       const ang=Math.atan2((car.y-16)-d.y,car.x-d.x);
-      ebullets.push({x:d.x,y:d.y,vx:Math.cos(ang)*165,vy:Math.sin(ang)*165,t:2.2});
+      ebullets.push({x:d.x,y:d.y,vx:Math.cos(ang)*165*diff.espd,vy:Math.sin(ang)*165*diff.espd,t:2.2});
     }
     if(Math.hypot(d.x-car.x,d.y-(car.y-18))<26){
       d.alive=false;
@@ -2624,9 +2643,9 @@ function upd(dt){
     bossUnit.y=h(bossUnit.x)-135+Math.cos(now*2.1)*18;
     bossUnit.atkT-=dt;
     if(bossUnit.atkT<=0){
-      bossUnit.atkT=2.2;
+      bossUnit.atkT=Math.max(1.0,2.2/diff.espd);
       const ang=Math.atan2((car.y-16)-bossUnit.y,car.x-bossUnit.x);
-      ebullets.push({x:bossUnit.x,y:bossUnit.y+12,vx:Math.cos(ang)*185,vy:Math.sin(ang)*185,t:2.2});
+      ebullets.push({x:bossUnit.x,y:bossUnit.y+12,vx:Math.cos(ang)*185*diff.espd,vy:Math.sin(ang)*185*diff.espd,t:2.2});
       if(bossUnit.type!=='ufo'){
         ebullets.push({x:bossUnit.x,y:bossUnit.y+12,vx:Math.cos(ang-0.25)*175,vy:Math.sin(ang-0.25)*175,t:2.2});
       }
@@ -2681,6 +2700,17 @@ function upd(dt){
     if(eb.t<=0||eb.y>=h(eb.x))ebullets.splice(i,1);
   }
 
+  // 极限难度：陨石雨
+  if(diff.meteor&&car){
+    meteorT-=dt;
+    if(meteorT<=0){meteorT=1.6+Math.random()*1.4;const mx=car.x+120+Math.random()*200;meteors.push({x:mx,y:-20,vx:-40-Math.random()*40,vy:150+Math.random()*60,r:9+Math.random()*5,warn:0.9});}
+    for(let i=meteors.length-1;i>=0;i--){const m=meteors[i];
+      if(m.warn>0){m.warn-=dt;m.x=Math.max(m.x,car.x+100);}
+      else{m.x+=m.vx*dt;m.y+=m.vy*dt;}
+      if(m.warn<=0&&Math.hypot(m.x-car.x,m.y-(car.y-16))<m.r+16){meteors.splice(i,1);if(FX)FX.burst(sparks,m.x,m.y,'#ffab40',14);hitCar('被陨石砸中');if(ended)return;continue;}
+      if(m.warn<=0&&(m.y>=h(m.x)||m.x<car.x-200)){if(FX&&m.y>=h(m.x))FX.burst(sparks,m.x,m.y,'#bcaaa4',8);meteors.splice(i,1);}}
+  }
+
   timeLeft-=dt;
   if(timeLeft<=0){
     timeLeft=0;
@@ -2697,7 +2727,7 @@ function upd(dt){
       Kit.toast('👑 请先用激光击破空中首领！',900);
     }else{
       const timeBonus=Math.round(timeLeft*5);
-      score+=timeBonus+lives*80;
+      score+=timeBonus+lives*80;if(diffIdx>1)score=Math.round(score*(diffIdx===2?1.5:2));
       hud();endLv(true);
       return;
     }
@@ -2727,6 +2757,14 @@ function draw(){
 
   const camX=car?clamp(car.x-105,0,cfgL.len-W):0;
   ctx.save();ctx.translate(-camX,0);
+  if(diff.meteor&&meteors){for(const m of meteors){
+    if(m.warn>0){ctx.save();ctx.globalAlpha=.5+.4*Math.sin(performance.now()*.02);ctx.fillStyle='#ff5252';ctx.beginPath();ctx.moveTo(m.x-9,8);ctx.lineTo(m.x+9,8);ctx.lineTo(m.x,22);ctx.closePath();ctx.fill();ctx.fillStyle='#fff';ctx.fillRect(m.x-1.5,11,3,6);ctx.fillRect(m.x-1.5,18,3,2);ctx.restore();continue;}
+    ctx.save();ctx.translate(m.x,m.y);
+    ctx.strokeStyle='rgba(255,171,64,.55)';ctx.lineWidth=m.r*.8;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(-m.vx*.12,-m.vy*.12);ctx.lineTo(0,0);ctx.stroke();
+    const mg=ctx.createRadialGradient(-m.r*.3,-m.r*.3,1,0,0,m.r);mg.addColorStop(0,'#d7ccc8');mg.addColorStop(.6,'#8d6e63');mg.addColorStop(1,'#3e2723');
+    ctx.fillStyle=mg;ctx.beginPath();ctx.arc(0,0,m.r,0,7);ctx.fill();
+    ctx.fillStyle='rgba(255,112,67,.8)';ctx.beginPath();ctx.arc(m.r*.2,m.r*.1,m.r*.3,0,7);ctx.fill();
+    ctx.restore();}}
 
   // 月表地形绘制
   const MARE=[
