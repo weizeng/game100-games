@@ -2237,8 +2237,8 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="subbar"><span id="goalLbl">目标</span><div class="prog"><i id="progI"></i></div><span id="infoT"></span></div>
   <div class="stagebox" id="box"><canvas id="cv"></canvas></div>
   
-  <div class="aids"><button class="btn ghost" id="aidUndo">↩撤销</button><button class="btn ghost" id="aidHint">💡提示</button><button class="btn ghost" id="aidStep">➕加步</button></div>
-  <div class="hint">拖动棋子，把红色大方块「曹操」移到下方金色出口 · 可点提示看具体方向</div>
+  <div class="aids"><button class="btn ghost" id="aidUndo">↩撤销</button><button class="btn ghost" id="aidHint">💡提示</button><button class="btn ghost" id="aidStep">➕加步</button><button class="btn ghost" id="aidReset">🔄重来</button></div>
+  <div class="hint">拖动或点击棋子滑动 · 将红色「曹操」移至下方金色出口</div>
 </div>
 <div class="overlay" id="startScr"><h1>🏯 华容道</h1><p>15 关推块救曹操：布局更难、步数更紧。<br>第 5/10/15 关搅局首领！可升级撤销、提示、加步。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始</button></div>
 <div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
@@ -2354,143 +2354,383 @@ const Kit=(function(){
 })();
 /* ===== 套件结束 ===== */
 
-const W=320,H=400;
+const W=320,H=404;
 const cv=$('cv'),ctx=cv.getContext('2d');if(FX)FX.hidpi(cv,ctx,W,H);else{cv.width=W;cv.height=H;}
 
 const ROWS=5,COLS=4,CS=70,PAD=20;
-// layouts: pieces {n,w,h,r,c,col} index0 = cao cao 2x2
-function layout(i){
-  const base=[
-    [{n:'曹',w:2,h:2,r:0,c:1,col:'#ef5350'},{n:'关',w:1,h:2,r:0,c:0,col:'#42a5f5'},{n:'张',w:1,h:2,r:0,c:3,col:'#42a5f5'},{n:'赵',w:1,h:2,r:2,c:0,col:'#66bb6a'},{n:'马',w:1,h:2,r:2,c:3,col:'#66bb6a'},{n:'黄',w:2,h:1,r:2,c:1,col:'#ffee58'},{n:'兵',w:1,h:1,r:3,c:1,col:'#bdbdbd'},{n:'兵',w:1,h:1,r:3,c:2,col:'#bdbdbd'},{n:'兵',w:1,h:1,r:4,c:0,col:'#bdbdbd'},{n:'兵',w:1,h:1,r:4,c:3,col:'#bdbdbd'}],
-    [{n:'曹',w:2,h:2,r:0,c:1,col:'#ef5350'},{n:'关',w:1,h:2,r:0,c:0,col:'#42a5f5'},{n:'张',w:1,h:2,r:0,c:3,col:'#42a5f5'},{n:'赵',w:1,h:2,r:2,c:0,col:'#66bb6a'},{n:'马',w:1,h:2,r:2,c:3,col:'#66bb6a'},{n:'黄',w:2,h:1,r:2,c:1,col:'#ffee58'},{n:'兵',w:1,h:1,r:3,c:1,col:'#bdbdbd'},{n:'兵',w:1,h:1,r:3,c:2,col:'#bdbdbd'},{n:'兵',w:1,h:1,r:4,c:1,col:'#bdbdbd'},{n:'兵',w:1,h:1,r:4,c:2,col:'#bdbdbd'}],
-    [{n:'曹',w:2,h:2,r:1,c:1,col:'#ef5350'},{n:'关',w:1,h:2,r:0,c:0,col:'#42a5f5'},{n:'张',w:1,h:2,r:0,c:3,col:'#42a5f5'},{n:'赵',w:2,h:1,r:0,c:1,col:'#66bb6a'},{n:'马',w:1,h:2,r:3,c:0,col:'#ab47bc'},{n:'黄',w:1,h:2,r:3,c:3,col:'#ab47bc'},{n:'兵',w:1,h:1,r:3,c:1,col:'#bdbdbd'},{n:'兵',w:1,h:1,r:3,c:2,col:'#bdbdbd'},{n:'兵',w:1,h:1,r:4,c:1,col:'#bdbdbd'},{n:'兵',w:1,h:1,r:4,c:2,col:'#bdbdbd'}]
-  ];
-  const L0=JSON.parse(JSON.stringify(base[i%3]));
-  // scramble difficulty: shift some soldiers for higher levels
-  if(i>=3){const p=L0[L0.length-1];if(p.c===3)p.c=2;else p.c=Math.min(3,p.c+1);}
-  if(i>=6){const p=L0[6];p.r=4;p.c=0;}
-  if(i>=9){const p=L0[7];p.r=4;p.c=3;}
-  return L0;
-}
-const LV=[
- {moves:80},{moves:70},{moves:60},{moves:55},
- {boss:{name:'搅局先锋',moves:50,jam:1}},
- {moves:50},{moves:45},{moves:42},{moves:40},
- {boss:{name:'乱阵搅局',moves:38,jam:1}},
- {moves:38},{moves:35},{moves:32},{moves:30},
- {boss:{name:'终末华容',moves:28,jam:1}}
+const META=[
+  {n:'曹操',sub:'丞相',c1:'#d84339',c2:'#8e1515',rim:'#ffd54f',ink:'#fff8e1',ic:'👑'},
+  {n:'关羽',sub:'武圣',c1:'#2e8b57',c2:'#185334',rim:'#a5d6a7',ink:'#f1f8e9',ic:'⚔'},
+  {n:'张飞',sub:'猛将',c1:'#3949ab',c2:'#1a237e',rim:'#9fa8da',ink:'#e8eaf6',ic:'🔱'},
+  {n:'赵云',sub:'常胜',c1:'#0288d1',c2:'#014f86',rim:'#81d4fa',ink:'#e1f5fe',ic:'🐉'},
+  {n:'马超',sub:'锦马',c1:'#7b1fa2',c2:'#4a148c',rim:'#ce93d8',ink:'#f3e5f5',ic:'🛡'},
+  {n:'黄忠',sub:'神射',c1:'#ef6c00',c2:'#a83c00',rim:'#ffcc80',ink:'#fff3e0',ic:'🏹'},
+  {n:'兵',sub:'',c1:'#a17c5b',c2:'#6d4c35',rim:'#d7b899',ink:'#fff8ee',ic:''},
+  {n:'兵',sub:'',c1:'#a17c5b',c2:'#6d4c35',rim:'#d7b899',ink:'#fff8ee',ic:''},
+  {n:'兵',sub:'',c1:'#a17c5b',c2:'#6d4c35',rim:'#d7b899',ink:'#fff8ee',ic:''},
+  {n:'兵',sub:'',c1:'#a17c5b',c2:'#6d4c35',rim:'#d7b899',ink:'#fff8ee',ic:''}
 ];
-let L,pieces,sel,moves,left,score,ended,lives,hist,sparks,boss,drag,dragP,bossJamT=0,raf=0,last=0,fast=1,hintLeft=2,hintMark=null;
+// 15 BFS-verified, strictly non-overlapping 2-empty-cell Klotski levels (7 steps -> 116 steps classic 横刀立马)
+const LV=[
+  {name:'初出茅庐',opt:7,moves:22,p:[[3,0,2,2],[0,3,1,2],[0,2,1,2],[0,1,1,2],[0,0,1,2],[3,2,2,1],[2,1,1,1],[4,2,1,1],[4,3,1,1],[2,3,1,1]]},
+  {name:'小试牛刀',opt:13,moves:30,p:[[2,0,2,2],[0,1,1,2],[1,2,1,2],[0,0,1,2],[1,3,1,2],[3,2,2,1],[0,3,1,1],[0,2,1,1],[4,2,1,1],[4,3,1,1]]},
+  {name:'声东击西',opt:19,moves:40,p:[[2,0,2,2],[0,1,1,2],[1,3,1,2],[0,0,1,2],[2,2,1,2],[4,2,2,1],[4,1,1,1],[4,0,1,1],[0,3,1,1],[0,2,1,1]]},
+  {name:'左右逢源',opt:25,moves:50,p:[[2,1,2,2],[0,1,1,2],[1,0,1,2],[2,3,1,2],[0,3,1,2],[4,2,2,1],[4,1,1,1],[0,2,1,1],[4,0,1,1],[1,2,1,1]]},
+  {name:'搅局先锋',opt:32,boss:{name:'搅局先锋',moves:62,jam:1},p:[[2,2,2,2],[0,1,1,2],[2,1,1,2],[0,0,1,2],[2,0,1,2],[4,2,2,1],[0,2,1,1],[4,0,1,1],[4,1,1,1],[0,3,1,1]]},
+  {name:'巧过独木',opt:40,moves:74,p:[[2,2,2,2],[1,0,1,2],[0,3,1,2],[3,0,1,2],[0,2,1,2],[4,2,2,1],[0,0,1,1],[0,1,1,1],[4,1,1,1],[2,1,1,1]]},
+  {name:'暗度陈仓',opt:48,moves:88,p:[[1,1,2,2],[1,0,1,2],[0,3,1,2],[3,0,1,2],[2,3,1,2],[4,2,2,1],[0,1,1,1],[4,1,1,1],[0,0,1,1],[0,2,1,1]]},
+  {name:'四面楚歌',opt:56,moves:100,p:[[1,0,2,2],[3,0,1,2],[3,1,1,2],[2,3,1,2],[0,3,1,2],[4,2,2,1],[1,2,1,1],[0,0,1,1],[3,2,1,1],[0,2,1,1]]},
+  {name:'重重包围',opt:64,moves:114,p:[[0,2,2,2],[3,1,1,2],[2,3,1,2],[0,0,1,2],[3,0,1,2],[2,0,2,1],[0,1,1,1],[3,2,1,1],[4,2,1,1],[1,1,1,1]]},
+  {name:'乱阵搅局',opt:78,boss:{name:'乱阵搅局',moves:135,jam:1},p:[[0,1,2,2],[2,0,1,2],[2,1,1,2],[2,2,1,2],[2,3,1,2],[4,1,2,1],[0,0,1,1],[0,3,1,1],[1,0,1,1],[1,3,1,1]]},
+  {name:'齐头并进',opt:85,moves:146,p:[[0,1,2,2],[0,0,1,2],[0,3,1,2],[3,0,1,2],[3,3,1,2],[3,1,2,1],[2,0,1,1],[2,1,1,1],[2,2,1,1],[2,3,1,1]]},
+  {name:'兵分三路',opt:92,moves:156,p:[[0,1,2,2],[1,0,1,2],[1,3,1,2],[3,0,1,2],[3,3,1,2],[2,1,2,1],[0,0,1,1],[0,3,1,1],[3,1,1,1],[3,2,1,1]]},
+  {name:'指挥若定',opt:98,moves:166,p:[[0,1,2,2],[0,0,1,2],[0,3,1,2],[2,0,1,2],[3,2,1,2],[2,2,2,1],[2,1,1,1],[4,3,1,1],[4,1,1,1],[3,1,1,1]]},
+  {name:'兵临城下',opt:108,moves:180,p:[[0,1,2,2],[0,0,1,2],[0,3,1,2],[3,0,1,2],[3,3,1,2],[2,1,2,1],[3,1,1,1],[2,3,1,1],[4,1,1,1],[4,2,1,1]]},
+  {name:'横刀立马',opt:116,boss:{name:'终末华容·横刀立马',moves:196,jam:1},p:[[0,1,2,2],[0,0,1,2],[0,3,1,2],[2,0,1,2],[2,3,1,2],[2,1,2,1],[3,1,1,1],[3,2,1,1],[4,0,1,1],[4,3,1,1]]}
+];
+function buildPieces(i){
+  return LV[i].p.map((d,idx)=>{const m=META[idx]||META[9];return{r:d[0],c:d[1],w:d[2],h:d[3],n:m.n,sub:m.sub,c1:m.c1,c2:m.c2,rim:m.rim,ink:m.ink,ic:m.ic,vx:d[1],vy:d[0]};});
+}
+let L,pieces=[],sel=null,moves=0,left=0,score=0,ended=false,lives=3,hist=[],sparks=[],boss=null;
+let drag=false,dragP=null,dragMoved=false,dragOffX=0,dragOffY=0,raf=0,last=0,fast=1,pulseT=0;
+let hintLeft=2,undoLeft=5,stepLeft=1,hintMark=null;
 function cloneP(ps){return ps.map(p=>({...p}));}
-function occ(){const g=Array.from({length:ROWS},()=>Array(COLS).fill(null));pieces.forEach((p,i)=>{for(let dr=0;dr<p.h;dr++)for(let dc=0;dc<p.w;dc++)g[p.r+dr][p.c+dc]=i;});return g;}
-function canMove(pi,dr,dc){const p=pieces[pi],g=occ();
-  for(let r=0;r<p.h;r++)for(let c=0;c<p.w;c++){const nr=p.r+r+dr,nc=p.c+c+dc;
-    if(nr<0||nr>=ROWS||nc<0||nc>=COLS)return false;const o=g[nr][nc];if(o!==null&&o!==pi)return false;}
-  return true;}
-function start(i){L=LV[i];const b=L.boss||L;ended=false;score=0;sel=null;moves=0;hist=[];sparks=[];lives=3+Kit.up('life');
-  pieces=layout(i);left=b.moves+Kit.up('steps')*5;boss=L.boss?{name:L.boss.name}:null;bossJamT=0;drag=false;hintLeft=2+Kit.up('hint');hintMark=null;
-  hud();cancelAnimationFrame(raf);last=performance.now();raf=requestAnimationFrame(frame);}
-function hud(){$('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('hitT').textContent=left;$('score').textContent=score;
-  $('hitLbl').innerHTML='步 <b id="hitT">'+left+'</b>';
-  $('goalLbl').textContent=boss?'👑 '+boss.name:'曹操→出口';
-  const cc=pieces[0];$('progI').style.width=Math.min(100,(cc.r/3)*100)+'%';
-  $('infoT').textContent='已走'+moves+' · 提示'+hintLeft;$('aidHint').textContent='💡提示×'+hintLeft;}
-function endLv(won,why){if(ended)return;ended=true;
-  if(won){const st=left>=20?3:left>=8?2:1;setTimeout(()=>Kit.win(st,score,boss?'击败 '+boss.name:'步余 '+left),280);}
-  else setTimeout(()=>Kit.lose(why||'步数用尽',score),250);}
-function tryWin(){const cc=pieces[0];if(cc.r===3&&cc.c===1){score+=100+left*2;endLv(true);}}
-function movePiece(pi,dr,dc){if(!canMove(pi,dr,dc))return false;hist.push(cloneP(pieces));pieces[pi].r+=dr;pieces[pi].c+=dc;moves++;left--;score+=1;Kit.sfx('tap');
-  if(L.boss&&L.boss.jam&&moves%8===0){bossJam();Kit.toast('搅局！棋子微移');}
-  hud();draw();tryWin();if(left<=0&&!ended)endLv(false,'步数用尽');return true;}
-function bossJam(){// nudge a non-cao piece randomly if possible
-  for(let k=0;k<6;k++){const pi=1+(Math.random()*(pieces.length-1)|0);const dirs=[[0,1],[0,-1],[1,0],[-1,0]];const [dr,dc]=dirs[Math.random()*4|0];
-    if(canMove(pi,dr,dc)){pieces[pi].r+=dr;pieces[pi].c+=dc;break;}}}
-function cellAt(x,y){const c=Math.floor((x-PAD)/CS),r=Math.floor((y-PAD)/CS);if(r<0||c<0||r>=ROWS||c>=COLS)return null;return occ()[r][c];}
+function occ(ps){
+  const list=ps||pieces;
+  const g=Array.from({length:ROWS},()=>Array(COLS).fill(null));
+  for(let i=0;i<list.length;i++){const p=list[i];for(let dr=0;dr<p.h;dr++)for(let dc=0;dc<p.w;dc++)g[p.r+dr][p.c+dc]=i;}
+  return g;
+}
+function canMove(pi,dr,dc,ps){
+  const list=ps||pieces,p=list[pi],g=occ(list);
+  for(let r=0;r<p.h;r++)for(let c=0;c<p.w;c++){
+    const nr=p.r+r+dr,nc=p.c+c+dc;
+    if(nr<0||nr>=ROWS||nc<0||nc>=COLS)return false;
+    const o=g[nr][nc];if(o!==null&&o!==pi)return false;
+  }
+  return true;
+}
+function validDirs(pi){
+  const out=[];
+  for(const [dr,dc] of [[1,0],[-1,0],[0,-1],[0,1]])if(canMove(pi,dr,dc))out.push([dr,dc]);
+  return out;
+}
+function start(i){
+  L=LV[i];const b=L.boss||L;ended=false;score=0;sel=null;moves=0;hist=[];sparks=[];lives=3+Kit.up('life');
+  pieces=buildPieces(i);left=b.moves+Kit.up('steps')*8;boss=L.boss?{name:L.boss.name}:null;
+  drag=false;dragMoved=false;dragOffX=0;dragOffY=0;
+  hintLeft=3+Kit.up('hint')*2;undoLeft=5+Kit.up('undo')*5;stepLeft=1+Kit.up('steps');hintMark=null;
+  hud();requestAnimationFrame(layoutFit);cancelAnimationFrame(raf);last=performance.now();raf=requestAnimationFrame(frame);
+}
+function hud(){
+  $('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('score').textContent=score;
+  $('hitLbl').innerHTML='余步 <b id="hitT">'+left+'</b>';
+  $('goalLbl').textContent=boss?'👑 '+boss.name:L.name+' · 曹操→出口';
+  const cc=pieces[0];$('progI').style.width=cc?Math.min(100,((cc.r+(cc.c===1?0.5:0))/3.5)*100)+'%':'0%';
+  $('infoT').textContent='已走'+moves+(L.opt?' (最优'+L.opt+')':'');
+  $('aidUndo').textContent='↩撤销×'+undoLeft;
+  $('aidHint').textContent='💡提示×'+hintLeft;
+  $('aidStep').textContent='➕加步×'+stepLeft;
+}
+function endLv(won,why){
+  if(ended)return;ended=true;drag=false;dragOffX=0;dragOffY=0;
+  if(won){
+    if(FX)FX.burst(sparks,PAD+CS*2,PAD+CS*4.2,'#ffd54f',24);
+    const st=moves<=L.opt+6?3:moves<=Math.ceil(L.opt*1.45)?2:1;
+    setTimeout(()=>Kit.win(st,score,(boss?'击败 '+boss.name:L.name)+' · 用步 '+moves+'（最优'+L.opt+'）'),320);
+  }else setTimeout(()=>Kit.lose(why||'步数用尽',score),260);
+}
+function tryWin(){const cc=pieces[0];if(cc.r===3&&cc.c===1){score+=150+left*3;endLv(true);}}
+function movePiece(pi,dr,dc){
+  if(!canMove(pi,dr,dc))return false;
+  hist.push(cloneP(pieces));
+  pieces[pi].r+=dr;pieces[pi].c+=dc;
+  moves++;left--;score+=2;hintMark=null;
+  Kit.tone(320+pi*18,.045,'triangle',.09,220);
+  if(L.boss&&L.boss.jam&&moves%12===0&&left>4&&!(pieces[0].r===3&&pieces[0].c===1)){
+    if(bossJam())Kit.toast('👑 首领搅局！外围棋子微移',1300);
+  }
+  hud();tryWin();
+  if(left<=0&&!ended){
+    if(lives>1){lives--;left+=12;Kit.sfx('coin');Kit.toast('❤️ 续命成功！+12 步',1400);hud();}
+    else endLv(false,'步数用尽');
+  }
+  return true;
+}
+function bossJam(){
+  const dirs=[[0,1],[0,-1],[1,0],[-1,0]];
+  for(let k=0;k<10;k++){
+    const pi=1+(Math.random()*(pieces.length-1)|0);
+    const [dr,dc]=dirs[Math.random()*4|0];
+    if(canMove(pi,dr,dc)){pieces[pi].r+=dr;pieces[pi].c+=dc;return true;}
+  }
+  return false;
+}
+function cellCoord(x,y){const c=Math.floor((x-PAD)/CS),r=Math.floor((y-PAD)/CS);if(r<0||c<0||r>=ROWS||c>=COLS)return null;return{r,c};}
 function pos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
-cv.addEventListener('pointerdown',e=>{if(Kit.state!=='play'||ended)return;cv.setPointerCapture&&cv.setPointerCapture(e.pointerId);const p=pos(e);const i=cellAt(p.x,p.y);if(i===null)return;sel=i;drag=true;dragP=p;Kit.sfx('tap');draw();});
-cv.addEventListener('pointermove',e=>{if(!drag||sel===null)return;const p=pos(e);const dx=p.x-dragP.x,dy=p.y-dragP.y;
-  if(Math.abs(dx)>CS*.35||Math.abs(dy)>CS*.35){const dr=Math.abs(dy)>Math.abs(dx)?(dy>0?1:-1):0;const dc=dr?0:(dx>0?1:-1);
-    if(movePiece(sel,dr,dc))dragP=p;}});
-['pointerup','pointercancel'].forEach(t=>cv.addEventListener(t,()=>{drag=false;}));
-$('aidUndo').onclick=()=>{if(Kit.state!=='play'||ended||!hist.length)return;if(!Kit.up('undo')){Kit.toast('先升级撤销');return;}pieces=hist.pop();left++;moves=Math.max(0,moves-1);Kit.sfx('tap');hud();draw();};
+cv.addEventListener('pointerdown',e=>{
+  e.preventDefault();if(Kit.state!=='play'||ended)return;
+  if(cv.setPointerCapture)try{cv.setPointerCapture(e.pointerId);}catch(_){}
+  const p=pos(e),cc=cellCoord(p.x,p.y);
+  if(!cc){sel=null;drag=false;return;}
+  const i=occ()[cc.r][cc.c];
+  if(i===null){
+    // Tap an adjacent empty cell to slide the currently selected piece!
+    if(sel!==null){
+      const sp=pieces[sel];
+      let dr=0,dc=0;
+      if(cc.r<sp.r&&cc.c>=sp.c&&cc.c<sp.c+sp.w)dr=-1;
+      else if(cc.r>=sp.r+sp.h&&cc.c>=sp.c&&cc.c<sp.c+sp.w)dr=1;
+      else if(cc.c<sp.c&&cc.r>=sp.r&&cc.r<sp.r+sp.h)dc=-1;
+      else if(cc.c>=sp.c+sp.w&&cc.r>=sp.r&&cc.r<sp.r+sp.h)dc=1;
+      if((dr||dc)&&canMove(sel,dr,dc)){movePiece(sel,dr,dc);return;}
+    }
+    sel=null;drag=false;return;
+  }
+  sel=i;drag=true;dragP=p;dragMoved=false;dragOffX=0;dragOffY=0;
+  Kit.sfx('tap');
+});
+cv.addEventListener('pointermove',e=>{
+  if(!drag||sel===null||ended)return;
+  e.preventDefault();
+  const p=pos(e);
+  const dx=p.x-dragP.x,dy=p.y-dragP.y;
+  if(Math.abs(dx)>=Math.abs(dy)){
+    const dc=dx>0?1:-1;
+    if(canMove(sel,0,dc)){
+      dragOffX=Math.max(-CS*.55,Math.min(CS*.55,dx));dragOffY=0;
+      if(Math.abs(dx)>CS*.30){
+        if(movePiece(sel,0,dc)){dragP=p;dragMoved=true;dragOffX=0;dragOffY=0;}
+      }
+    }else{dragOffX=Math.sign(dx)*Math.min(4,Math.abs(dx)*.15);dragOffY=0;}
+  }else{
+    const dr=dy>0?1:-1;
+    if(canMove(sel,dr,0)){
+      dragOffY=Math.max(-CS*.55,Math.min(CS*.55,dy));dragOffX=0;
+      if(Math.abs(dy)>CS*.30){
+        if(movePiece(sel,dr,0)){dragP=p;dragMoved=true;dragOffX=0;dragOffY=0;}
+      }
+    }else{dragOffY=Math.sign(dy)*Math.min(4,Math.abs(dy)*.15);dragOffX=0;}
+  }
+});
+function endDrag(){
+  if(drag&&!dragMoved&&sel!==null&&!ended){
+    // Tap-to-slide: if piece has exactly 1 valid move, slide automatically!
+    const vd=validDirs(sel);
+    if(vd.length===1)movePiece(sel,vd[0][0],vd[0][1]);
+  }
+  drag=false;dragOffX=0;dragOffY=0;
+}
+cv.addEventListener('pointerup',endDrag);
+cv.addEventListener('pointercancel',()=>{drag=false;dragOffX=0;dragOffY=0;});
+addEventListener('keydown',e=>{
+  if(Kit.state!=='play'||ended||sel===null)return;
+  const map={ArrowUp:[-1,0],KeyW:[-1,0],ArrowDown:[1,0],KeyS:[1,0],ArrowLeft:[0,-1],KeyA:[0,-1],ArrowRight:[0,1],KeyD:[0,1]};
+  const d=map[e.code];if(d){e.preventDefault();movePiece(sel,d[0],d[1]);}
+});
+$('aidUndo').onclick=()=>{
+  if(Kit.state!=='play'||ended)return;
+  if(!hist.length){Kit.toast('已在开局位置');return;}
+  if(undoLeft<=0){Kit.toast('本关撤销已用完，商店可升级增加次数');Kit.sfx('bad');return;}
+  pieces=hist.pop();undoLeft--;left++;moves=Math.max(0,moves-1);hintMark=null;
+  Kit.sfx('tap');hud();
+};
+$('aidReset').onclick=()=>{if(Kit.state!=='play'||ended)return;Kit.sfx('tap');start(Kit.lv);Kit.toast('🔄 已重置本关',1000);};
 function dirName(dr,dc){return dr===1?'下':dr===-1?'上':dc===1?'右':'左';}
+// True shortest-path BFS solver for 100% accurate hints!
 function findHintMove(){
-  const dirs=[[1,0],[ -1,0],[0,-1],[0,1]];
-  const cao=pieces[0];
-  const prefer=[];
-  if(cao.r<3)prefer.push([0,1,0]);
-  if(cao.c>1)prefer.push([0,0,-1]);
-  if(cao.c<1)prefer.push([0,0,1]);
-  if(cao.r>0)prefer.push([0,-1,0]);
-  for(const [pi,dr,dc] of prefer)if(canMove(pi,dr,dc))return{pi,dr,dc,txt:dirName(dr,dc)+'移曹操'};
-  const g=occ();
-  const want=new Set();
-  for(let r=cao.r;r<ROWS;r++)for(let c=cao.c;c<cao.c+2;c++)want.add(r+','+c);
-  want.add('3,1');want.add('3,2');want.add('4,1');want.add('4,2');
-  const blockers=new Set();
-  for(const key of want){
-    const [r,c]=key.split(',').map(Number);
-    if(r>=0&&r<ROWS&&c>=0&&c<COLS&&g[r][c]!==null&&g[r][c]!==0)blockers.add(g[r][c]);
+  function enc(ps){
+    const b=new Uint8Array(20);
+    for(let i=0;i<ps.length;i++){
+      const p=ps[i],t=(p.w===2&&p.h===2)?4:(p.w===2&&p.h===1)?3:(p.w===1&&p.h===2)?2:1;
+      for(let dr=0;dr<p.h;dr++)for(let dc=0;dc<p.w;dc++)b[(p.r+dr)*4+(p.c+dc)]=t;
+    }
+    return String.fromCharCode.apply(null,b);
   }
-  for(const pi of blockers){
-    for(const [dr,dc] of dirs)if(canMove(pi,dr,dc))return{pi,dr,dc,txt:dirName(dr,dc)+'移'+pieces[pi].n};
+  const init=pieces.map(p=>({r:p.r,c:p.c,w:p.w,h:p.h}));
+  const q=[{ps:init,first:null}];
+  const vis=new Set([enc(init)]);
+  let head=0;
+  const dirs=[[1,0],[-1,0],[0,-1],[0,1]];
+  while(head<q.length&&vis.size<26000){
+    const cur=q[head++];
+    if(cur.ps[0].r===3&&cur.ps[0].c===1)return cur.first;
+    const g=new Int8Array(20).fill(-1);
+    for(let i=0;i<cur.ps.length;i++){
+      const p=cur.ps[i];
+      for(let dr=0;dr<p.h;dr++)for(let dc=0;dc<p.w;dc++)g[(p.r+dr)*4+(p.c+dc)]=i;
+    }
+    for(let i=0;i<cur.ps.length;i++){
+      const p=cur.ps[i];
+      for(const [dr,dc] of dirs){
+        let ok=true;
+        for(let r=0;r<p.h&&ok;r++)for(let c=0;c<p.w&&ok;c++){
+          const nr=p.r+r+dr,nc=p.c+c+dc;
+          if(nr<0||nr>=ROWS||nc<0||nc>=COLS){ok=false;break;}
+          const o=g[nr*4+nc];if(o!==-1&&o!==i){ok=false;break;}
+        }
+        if(ok){
+          const np=cur.ps.map((x,idx)=>idx===i?{r:x.r+dr,c:x.c+dc,w:x.w,h:x.h}:x);
+          const k=enc(np);
+          if(!vis.has(k)){
+            vis.add(k);
+            q.push({ps:np,first:cur.first||{pi:i,dr,dc,txt:dirName(dr,dc)+'移「'+pieces[i].n+'」'}});
+          }
+        }
+      }
+    }
   }
-  for(let pi=1;pi<pieces.length;pi++){
-    for(const [dr,dc] of dirs)if(canMove(pi,dr,dc))return{pi,dr,dc,txt:dirName(dr,dc)+'移'+pieces[pi].n};
-  }
+  for(let pi=0;pi<pieces.length;pi++)for(const [dr,dc] of dirs)if(canMove(pi,dr,dc))return{pi,dr,dc,txt:dirName(dr,dc)+'移「'+pieces[pi].n+'」'};
   return null;
 }
-$('aidHint').onclick=()=>{if(Kit.state!=='play'||ended)return;
+$('aidHint').onclick=()=>{
+  if(Kit.state!=='play'||ended)return;
   if(hintLeft<=0){Kit.toast('本关提示已用完，商店可升级增加次数');Kit.sfx('bad');return;}
   const h=findHintMove();
-  if(!h){Kit.toast('暂无合适走法，试试撤销或加步');return;}
-  hintLeft--;sel=h.pi;hintMark={pi:h.pi,dr:h.dr,dc:h.dc,t:3.2};
-  Kit.toast('💡 '+h.txt+'（剩'+hintLeft+'次）',1600);Kit.sfx('good');hud();draw();
+  if(!h){Kit.toast('暂无可用走法，可点重来');return;}
+  hintLeft--;sel=h.pi;hintMark={pi:h.pi,dr:h.dr,dc:h.dc,t:4.0};
+  Kit.toast('💡 最优解：'+h.txt+'（剩'+hintLeft+'次）',1800);Kit.sfx('good');hud();
 };
-$('aidStep').onclick=()=>{if(Kit.state!=='play'||ended)return;if(!Kit.up('steps')){Kit.toast('先升级加步');return;}left+=8;Kit.toast('+8 步');Kit.sfx('coin');hud();};
+$('aidStep').onclick=()=>{
+  if(Kit.state!=='play'||ended)return;
+  if(stepLeft<=0){Kit.toast('本关加步已用完，商店可升级增加次数');Kit.sfx('bad');return;}
+  stepLeft--;left+=10;Kit.toast('➕ +10 步！',1200);Kit.sfx('coin');hud();
+};
+function rrect(x,y,w,h,r){
+  ctx.beginPath();
+  if(ctx.roundRect)ctx.roundRect(x,y,w,h,r);
+  else{ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);}
+  ctx.closePath();
+}
 function draw(){
-  if(FX)FX.stage(ctx,W,H,'#4e342e','#3e2723');else{ctx.fillStyle='#3e2723';ctx.fillRect(0,0,W,H);}
-  // exit
-  ctx.fillStyle='rgba(255,213,79,.35)';ctx.fillRect(PAD+CS,PAD+4*CS,CS*2,CS);
-  ctx.strokeStyle='#ffd54f';ctx.strokeRect(PAD+CS,PAD+4*CS,CS*2,CS);
-  pieces.forEach((p,i)=>{const x=PAD+p.c*CS+3,y=PAD+p.r*CS+3,w=p.w*CS-6,h=p.h*CS-6;
-    const marked=hintMark&&hintMark.pi===i;
-    ctx.fillStyle=p.col;if(FX){FX.glow(ctx,marked?'#ffd54f':p.col,marked?16:6);ctx.fillRect(x,y,w,h);FX.noGlow(ctx);}else ctx.fillRect(x,y,w,h);
-    if(sel===i||marked){ctx.strokeStyle=marked?'#ffd54f':'#fff';ctx.lineWidth=marked?4:3;ctx.strokeRect(x,y,w,h);}
-    ctx.fillStyle='#fff';ctx.font='bold 18px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(p.n,x+w/2,y+h/2);
-    if(marked){
-      const cx=x+w/2,cy=y+h/2,len=26;
-      const ax=cx+hintMark.dc*(w/2+18),ay=cy+hintMark.dr*(h/2+18);
+  // Outer carved rosewood board frame
+  const bg=ctx.createLinearGradient(0,0,0,H);
+  bg.addColorStop(0,'#5a3420');bg.addColorStop(.5,'#432415');bg.addColorStop(1,'#32190e');
+  ctx.fillStyle=bg;rrect(0,0,W,H,16);ctx.fill();
+  ctx.strokeStyle='#8d5a36';ctx.lineWidth=3;rrect(3,3,W-6,H-6,14);ctx.stroke();
+  // Corner brass rivets
+  for(const [rx,ry] of [[11,11],[W-11,11],[11,H-11],[W-11,H-11]]){
+    ctx.fillStyle='#d4a656';ctx.beginPath();ctx.arc(rx,ry,3.2,0,Math.PI*2);ctx.fill();
+  }
+  // Recessed inner board well
+  const bx=PAD-4,by=PAD-4,bw=COLS*CS+8,bh=ROWS*CS+8;
+  ctx.fillStyle='#2b170d';rrect(bx,by,bw,bh,10);ctx.fill();
+  ctx.strokeStyle='rgba(212,166,86,.35)';ctx.lineWidth=1.5;rrect(bx,by,bw,bh,10);ctx.stroke();
+  // Subtle recessed grid cells
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    ctx.fillStyle=(r+c)%2?'rgba(255,224,178,.045)':'rgba(0,0,0,.14)';
+    rrect(PAD+c*CS+2,PAD+r*CS+2,CS-4,CS-4,6);ctx.fill();
+  }
+  // Glowing golden Exit Gate at bottom center
+  const exX=PAD+CS,exY=PAD+ROWS*CS,exW=CS*2;
+  const glow=.45+.28*Math.sin(pulseT*4);
+  const eg=ctx.createLinearGradient(exX,exY-12,exX,H);
+  eg.addColorStop(0,'rgba(255,213,79,0)');eg.addColorStop(.45,'rgba(255,213,79,'+glow.toFixed(2)+')');eg.addColorStop(1,'rgba(255,179,0,.78)');
+  ctx.fillStyle=eg;ctx.fillRect(exX+4,exY-8,exW-8,H-exY+8);
+  ctx.fillStyle='#2b170d';ctx.fillRect(exX+4,exY+2,exW-8,26);
+  ctx.strokeStyle='#ffd54f';ctx.lineWidth=2.5;
+  ctx.beginPath();ctx.moveTo(exX+4,exY+2);ctx.lineTo(exX+4,H-4);ctx.moveTo(exX+exW-4,exY+2);ctx.lineTo(exX+exW-4,H-4);ctx.stroke();
+  ctx.fillStyle='#ffe082';ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText('▼ 曹操出口 ▼',exX+exW/2,exY+15);
+  // Highlight valid target cells for selected piece
+  if(sel!==null&&!ended){
+    const sp=pieces[sel];
+    for(const [dr,dc] of validDirs(sel)){
+      const tx=PAD+(sp.c+dc)*CS+4,ty=PAD+(sp.r+dr)*CS+4,tw=sp.w*CS-8,th=sp.h*CS-8;
       ctx.save();
-      if(FX)FX.glow(ctx,'#ffd54f',12);
-      ctx.strokeStyle='#ffd54f';ctx.fillStyle='#ffd54f';ctx.lineWidth=5;ctx.lineCap='round';
-      ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(ax,ay);ctx.stroke();
-      const ang=Math.atan2(hintMark.dr,hintMark.dc);
-      ctx.beginPath();ctx.moveTo(ax,ay);
-      ctx.lineTo(ax-Math.cos(ang-0.5)*14,ay-Math.sin(ang-0.5)*14);
-      ctx.lineTo(ax-Math.cos(ang+0.5)*14,ay-Math.sin(ang+0.5)*14);
-      ctx.closePath();ctx.fill();
-      if(FX)FX.noGlow(ctx);
-      ctx.font='bold 13px sans-serif';ctx.fillStyle='#fff8e1';
-      ctx.fillText(dirName(hintMark.dr,hintMark.dc),ax+hintMark.dc*12,ay+hintMark.dr*12);
+      ctx.fillStyle='rgba(255,224,130,.14)';ctx.strokeStyle='rgba(255,213,79,.6)';ctx.lineWidth=2;ctx.setLineDash([5,4]);
+      rrect(tx,ty,tw,th,8);ctx.fill();ctx.stroke();ctx.setLineDash([]);
       ctx.restore();
     }
-  });
+  }
+  // Draw hero / soldier tiles
+  for(let i=0;i<pieces.length;i++){
+    const p=pieces[i];
+    const ox=(drag&&sel===i)?dragOffX:0,oy=(drag&&sel===i)?dragOffY:0;
+    const x=PAD+p.vx*CS+3+ox,y=PAD+p.vy*CS+3+oy,w=p.w*CS-6,h=p.h*CS-6;
+    const marked=hintMark&&hintMark.pi===i;
+    const isSel=sel===i;
+    ctx.save();
+    // Drop shadow
+    ctx.fillStyle='rgba(0,0,0,.38)';rrect(x+2,y+4,w,h,9);ctx.fill();
+    // Tile gradient body
+    const tg=ctx.createLinearGradient(x,y,x,y+h);
+    tg.addColorStop(0,p.c1);tg.addColorStop(1,p.c2);
+    if(FX&&(marked||isSel))FX.glow(ctx,marked?'#ffd54f':'#fff59d',marked?16:8);
+    ctx.fillStyle=tg;rrect(x,y,w,h,9);ctx.fill();
+    if(FX)FX.noGlow(ctx);
+    // Top specular bevel & ornate inner border
+    ctx.fillStyle='rgba(255,255,255,.14)';rrect(x+3,y+2,w-6,Math.min(18,h*.3),6);ctx.fill();
+    ctx.strokeStyle=marked?'#ffd54f':isSel?'#fff':p.rim;
+    ctx.lineWidth=marked?3.5:isSel?2.8:1.6;
+    rrect(x+1,y+1,w-2,h-2,8);ctx.stroke();
+    // Inner filigree line for generals & Cao Cao
+    if(p.w>1||p.h>1){
+      ctx.strokeStyle='rgba(255,248,225,.28)';ctx.lineWidth=1;
+      rrect(x+5,y+5,w-10,h-10,5);ctx.stroke();
+    }
+    // Emblem & Name calligraphy
+    ctx.fillStyle=p.ink;ctx.textAlign='center';ctx.textBaseline='middle';
+    if(i===0){
+      ctx.font='22px sans-serif';ctx.fillText(p.ic,x+w/2,y+h*.28);
+      ctx.font='bold 26px sans-serif';ctx.fillText(p.n,x+w/2,y+h*.58);
+      ctx.fillStyle='rgba(255,235,175,.85)';ctx.font='bold 11px sans-serif';ctx.fillText(p.sub,x+w/2,y+h*.82);
+    }else if(p.h===2){
+      ctx.font='16px sans-serif';ctx.fillText(p.ic,x+w/2,y+h*.24);
+      ctx.font='bold 20px sans-serif';ctx.fillText(p.n[0],x+w/2,y+h*.52);
+      ctx.fillText(p.n[1]||'',x+w/2,y+h*.76);
+    }else if(p.w===2){
+      ctx.font='17px sans-serif';ctx.fillText(p.ic,x+w*.25,y+h/2);
+      ctx.font='bold 20px sans-serif';ctx.fillText(p.n,x+w*.60,y+h/2);
+    }else{
+      ctx.font='bold 20px sans-serif';ctx.fillText(p.n,x+w/2,y+h/2);
+    }
+    ctx.restore();
+  }
+  // Draw optimal BFS hint arrow ON TOP of all tiles
+  if(hintMark&&pieces[hintMark.pi]){
+    const p=pieces[hintMark.pi];
+    const x=PAD+p.vx*CS+3,y=PAD+p.vy*CS+3,w=p.w*CS-6,h=p.h*CS-6;
+    const cx=x+w/2,cy=y+h/2;
+    const ax=cx+hintMark.dc*(w/2+18),ay=cy+hintMark.dr*(h/2+18);
+    ctx.save();
+    if(FX)FX.glow(ctx,'#ffd54f',12);
+    ctx.strokeStyle='#ffd54f';ctx.fillStyle='#ffd54f';ctx.lineWidth=5;ctx.lineCap='round';
+    ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(ax,ay);ctx.stroke();
+    const ang=Math.atan2(hintMark.dr,hintMark.dc);
+    ctx.beginPath();ctx.moveTo(ax,ay);
+    ctx.lineTo(ax-Math.cos(ang-0.5)*14,ay-Math.sin(ang-0.5)*14);
+    ctx.lineTo(ax-Math.cos(ang+0.5)*14,ay-Math.sin(ang+0.5)*14);
+    ctx.closePath();ctx.fill();
+    if(FX)FX.noGlow(ctx);
+    ctx.restore();
+  }
   if(FX)FX.drawBurst(ctx,sparks);
 }
-function frame(t){const dt=Math.min(.033,(t-last)/1000);last=t;if(hintMark){hintMark.t-=dt;if(hintMark.t<=0)hintMark=null;}draw();raf=requestAnimationFrame(frame);}
-function layoutFit(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}
+function frame(t){
+  const dt=Math.min(.033,(t-last)/1000);last=t;pulseT+=dt;
+  if(hintMark){hintMark.t-=dt;if(hintMark.t<=0)hintMark=null;}
+  const k=Math.min(1,dt*20);
+  for(let i=0;i<pieces.length;i++){
+    const p=pieces[i];
+    p.vx+=(p.c-p.vx)*k;p.vy+=(p.r-p.vy)*k;
+    if(Math.abs(p.c-p.vx)<.01)p.vx=p.c;
+    if(Math.abs(p.r-p.vy)<.01)p.vy=p.r;
+  }
+  draw();raf=requestAnimationFrame(frame);
+}
+function layoutFit(){const b=$('box').getBoundingClientRect();if(!b.width||!b.height)return;const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}
 addEventListener('resize',layoutFit);layoutFit();
 Kit.init({id:'klotski',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,start,stop:()=>{ended=true;drag=false;},pause:()=>{drag=false;},
-  note:()=>'横刀立马：把曹操推到下方出口',
-  tut:[['拖动棋子','用手指按住棋子，上下左右拖动平移，不能重叠或推出棋盘。','👆'],
-       ['救出曹操','红色 2×2 大方块是曹操。把他一路推到棋盘最下方正中的金色出口。','🔴'],
-       ['免费提示','点「💡提示」会高亮建议移动的棋子并画出方向箭头。每关有 2 次免费提示，商店升级可增加次数。','💡'],
-       ['步数与搅局','步数有限请规划路线。首领关会微移挡路，可升级撤销和加步。','👑']],
-  ups:[{k:'undo',ic:'↩',name:'撤销',desc:'撤回一步',max:2,cost:l=>24+l*26},
-       {k:'hint',ic:'💡',name:'提示',desc:'每关额外 +1 次提示（默认已有 2 次免费）',max:2,cost:l=>28+l*28},
-       {k:'steps',ic:'➕',name:'加步',desc:'开局+5步',max:2,cost:l=>30+l*32,stars:5},
-       {k:'life',ic:'❤️',name:'额外命',desc:'+1 命',max:1,cost:l=>36,stars:8}]});
+  note:()=>'横刀立马：15 关由浅入深，把曹操推到下方出口',
+  tut:[['拖动或点击','按住棋子滑动，或轻点棋子（唯一方向自动滑 / 多方向点目标空位）。','👆'],
+       ['救出曹操','红色 2×2 大方块是「曹操」，把他一路移到下方正中金色出口即可过关。','👑'],
+       ['真·最优提示','点「💡提示」会通过最短路算法标出真正最优的下一步！每关免费 3 次提示和 5 次撤销。','💡'],
+       ['首领与加步','第 5/10/15 关为首领关（第15关为经典横刀立马），步数紧张可点「➕加步」。','🏯']],
+  ups:[{k:'undo',ic:'↩',name:'撤销',desc:'每关+5次撤销',max:2,cost:l=>24+l*26},
+       {k:'hint',ic:'💡',name:'提示',desc:'每关+2次提示',max:2,cost:l=>28+l*28},
+       {k:'steps',ic:'➕',name:'加步',desc:'开局+8步且+1次加步',max:2,cost:l=>30+l*32,stars:5},
+       {k:'life',ic:'❤️',name:'额外命',desc:'+1 命(续命+12步)',max:1,cost:l=>36,stars:8}]});
 window.__T.state=()=>({left,moves,caoR:pieces&&pieces[0].r,caoC:pieces&&pieces[0].c,ended});
 window.__T.cheatWin=()=>{pieces[0].r=3;pieces[0].c=1;score+=200;endLv(true);};
 window.__T.solve=()=>{if(ended||Kit.state!=='play')return;window.__T._sc=(window.__T._sc||0)+1;

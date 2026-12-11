@@ -2227,14 +2227,14 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
     </span>
   </div>
   <div class="stagebox"><canvas id="cv"></canvas></div>
-  <p class="hint" id="hint">点邻格移动 · 避开视野</p>
+  <p class="hint" id="hint">点邻格或滑动移动 · 拿钥匙卡避红光撤离</p>
 </div>
-<div class="overlay" id="startScr"><h1>🥷 影袭潜入</h1><p>回合潜行避开守卫视野摸出口。可待机等守卫转身，每关有诱饵。<br>15 任务布局升级，Boss 守卫会转向。商店可强化步数、诱饵与夜视。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
-<div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
-<div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
+<div class="overlay" id="startScr"><h1>🥷 影袭潜入</h1><p>点相邻格或滑动潜行，避开守卫红色激光视野，夺取金色钥匙卡前往撤离门！<br>虚线箭头预告守卫下一步动向，从侧后方贴近可触发⚡影袭背刺。<br>善用待机与烟雾诱饵，15关含装甲Boss与成长商店。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始潜入</button></div>
+<div class="overlay hidden" id="lvlScr"><h2>选择任务</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">战术商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
+<div class="overlay hidden" id="shopScr"><h2>战术商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
-<div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="menuBtn">选关</button></div></div>
-<div class="overlay hidden" id="overScr"><h2 id="overH">过关！</h2><div class="score" id="finalScore">★★★</div><p id="overText"></p><div class="rowbtns"><button class="btn" id="nextBtn">下一关</button><button class="btn ghost" id="againBtn">再玩一次</button><button class="btn ghost" id="menu2Btn">选关</button></div></div>
+<div class="overlay hidden" id="pauseOv"><h2>⏸ 任务暂停</h2><div class="rowbtns"><button class="btn" id="resumeBtn">继续潜入</button><button class="btn ghost" id="menuBtn">选择任务</button></div></div>
+<div class="overlay hidden" id="overScr"><h2 id="overH">任务完成！</h2><div class="score" id="finalScore">★★★</div><p id="overText"></p><div class="rowbtns"><button class="btn" id="nextBtn">下一任务</button><button class="btn ghost" id="againBtn">重玩本关</button><button class="btn ghost" id="menu2Btn">选关</button></div></div>
 <div id="toast"></div>
 <script>
 'use strict';
@@ -2245,198 +2245,651 @@ const UI=window.GameUI||{pick:a=>a,storageGet:k=>localStorage.getItem(k),storage
 const FX=UI.fx&&UI.fx.on?UI.fx:null;
 if(FX)FX.hidpi(cv,ctx,W,H);else{cv.width=W;cv.height=H;}
 function show(id,on){$(id).classList.toggle('hidden',!on);}
-function toast(t){const el=$('toast');el.textContent=t;el.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('on'),1200);}
+function toast(t){const el=$('toast');el.textContent=t;el.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('on'),1400);}
 function posOf(e){const r=cv.getBoundingClientRect();const t=(e.touches&&e.touches[0])||(e.changedTouches&&e.changedTouches[0])||e;return{x:(t.clientX-r.left)*W/r.width,y:(t.clientY-r.top)*H/r.height};}
 function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};}
 
 const PK='g100_stealthgrid_prog',HK='g100_stealthgrid_hs',MK='g100_stealthgrid_mute';
 let muted=UI.storageGet(MK)==='1',ac=null;$('muteBtn').textContent=muted?'🔇':'🔊';
-function beep(f,d,type){if(muted)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.value=f;g.gain.setValueAtTime(.12,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){}}
+function beep(f,d,type,vol){if(muted)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume();const o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.value=f;const v=vol||.11;g.gain.setValueAtTime(v,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){}}
+function sfxStep(){beep(320,.035,'triangle',.07);setTimeout(()=>beep(460,.03,'sine',.05),22);}
+function sfxKey(){beep(660,.08,'sine',.12);setTimeout(()=>beep(880,.1,'sine',.12),70);setTimeout(()=>beep(1175,.16,'triangle',.11),140);}
+function sfxKill(){beep(220,.06,'sawtooth',.12);setTimeout(()=>beep(520,.09,'triangle',.12),45);setTimeout(()=>beep(140,.14,'sawtooth',.08),95);}
+function sfxBait(){beep(540,.06,'sine',.1);setTimeout(()=>beep(390,.12,'triangle',.09),60);}
+function sfxWin(){[523,659,784,1047].forEach((f,i)=>setTimeout(()=>beep(f,.16,'triangle',.11),i*75));}
+function sfxAlert(){beep(440,.1,'sawtooth',.13);setTimeout(()=>beep(220,.25,'sawtooth',.13),110);}
 $('muteBtn').onclick=()=>{muted=!muted;UI.storageSet(MK,muted?'1':'0');$('muteBtn').textContent=muted?'🔇':'🔊';};
 function loadProg(){try{return JSON.parse(UI.storageGet(PK)||'{}');}catch(e){return{};}}
 function saveProg(p){UI.storageSet(PK,JSON.stringify(p));}
 let prog=loadProg();
 if(!prog.stars)prog.stars={};if(prog.coins==null)prog.coins=0;if(prog.unlock==null)prog.unlock=1;
 if(!prog.seenTut)prog.seenTut=0;
-let best=+UI.storageGet(HK)||0;$('best').textContent=best;$('bestLine').textContent='解锁 '+prog.unlock+'/15 · 币 '+prog.coins;
+let best=+UI.storageGet(HK)||0;$('best').textContent=best;$('bestLine').textContent='已解锁 '+prog.unlock+'/15 · 金币 '+prog.coins;
 
 const TOTAL=15;
-let state='menu',lvl=1,score=0,sparks=[],last=0,boss=false;
+let state='menu',lvl=1,score=0,sparks=[],floats=[],smokes=[],last=0,boss=false,nowT=0,shake=0;
 
-// stealthgrid — turn-based stealth avoid vision
 const TUT=[
-  ['潜行','点高亮邻格移动，也可点待机等守卫先走。'],
-  ['视野','红色是守卫视野，走进去或被走到就会失败。每关有诱饵可让守卫转身。'],
-  ['Boss','Boss 关守卫会巡逻转向；走不通的墙已挖开通路。']
+  ['潜行与目标','点相邻高亮格或直接滑动移动。先拿到金色钥匙卡，再进入绿色撤离门！'],
+  ['视野与预告','红色光束是守卫激光视野，虚线箭头预告守卫下一步去向。从侧后方走入守卫格可⚡影袭解决！'],
+  ['战术道具','点「待机」原地观察守卫走位，点「烟雾诱饵」让全体守卫向后转！']
 ];
 if(prog.stepLv==null)prog.stepLv=0;if(prog.baitLv==null)prog.baitLv=0;if(prog.sightLv==null)prog.sightLv=0;
 const SHOP=[
-  {k:'stepLv',name:'轻身',max:3,cost:()=>28+prog.stepLv*18,desc:()=>'额外步数 ('+prog.stepLv+'/3)'},
-  {k:'baitLv',name:'诱饵',max:2,cost:()=>40+prog.baitLv*30,desc:()=>'诱饵次数 ('+prog.baitLv+'/2)'},
-  {k:'sightLv',name:'夜视',max:2,cost:()=>35+prog.sightLv*25,desc:()=>'显示视野 ('+prog.sightLv+'/2)'}
+  {k:'stepLv',name:'轻身潜行',max:3,cost:()=>28+prog.stepLv*18,desc:()=>'每关额外步数 +4 ('+prog.stepLv+'/3)'},
+  {k:'baitLv',name:'烟雾诱饵',max:2,cost:()=>40+prog.baitLv*30,desc:()=>'每关诱饵次数 +1 ('+prog.baitLv+'/2)'},
+  {k:'sightLv',name:'战术夜视',max:2,cost:()=>35+prog.sightLv*25,desc:()=>'预告下回合危险区 ('+prog.sightLv+'/2)'}
 ];
-let GW=7,GH=9,player={x:0,y:0},exit={x:0,y:0},guards=[],walls=new Set(),steps=0,stepMax=0,baits=0,turn=0;
+
+const DIRS=[[1,0],[0,1],[-1,0],[0,-1]];
+let GW=6,GH=8,player={x:0,y:0,rx:0,ry:0,hop:0,dir:3},exit={x:0,y:0},keycard={x:0,y:0},hasKey=false;
+let guards=[],walls=new Set(),steps=0,stepMax=0,baits=0,turn=0,combo=0,takedowns=0,usedBait=false;
+let dragStart=null,alertFlash=0;
 
 function key(x,y){return x+','+y;}
-function startLevel(n){
-  lvl=n;boss=n%5===0;score=0;turn=0;
-  GW=Math.min(8,6+Math.floor(n/5));GH=Math.min(10,7+Math.floor(n/4));
-  const rnd=mulberry32(n*88+6);
-  player={x:0,y:GH-1};exit={x:GW-1,y:0};
-  const gCount=Math.min(4,1+Math.floor((n-1)/4)+(boss?1:0));
-  const visRange=n<=3?2:3;
-  for(let attempt=0;attempt<24;attempt++){
-    walls=new Set();
-    const wallN=Math.floor(GW*GH*(n<=3?0.08:0.11));
-    for(let i=0;i<wallN;i++){const x=(rnd()*GW)|0,y=(rnd()*GH)|0;if(y>0&&y<GH-1)walls.add(key(x,y));}
-    walls.delete(key(player.x,player.y));walls.delete(key(exit.x,exit.y));
-    carvePath(player.x,player.y,exit.x,exit.y,rnd);
-    guards=[];
-    const path=new Set(bfsKeys(player.x,player.y));
-    for(let i=0;i<gCount;i++){
-      let x,y,g=0;
-      do{x=1+((rnd()*(GW-2))|0);y=1+((rnd()*(GH-3))|0);g++;}while((walls.has(key(x,y))||path.has(key(x,y))||(x===player.x&&y===player.y)||(x===exit.x&&y===exit.y)||guards.some(z=>z.x===x&&z.y===y))&&g<80);
-      if(g>=80){x=GW-2;y=1+i;}
-      let dir=(rnd()*4)|0;
-      for(let k=0;k<4;k++){const cand=(dir+k)%4;const tmp={x,y,dir:cand,range:visRange};if(!seenBy(tmp,player.x,player.y)){dir=cand;break;}}
-      guards.push({x,y,dir,patrol:boss?1:0,range:visRange});
-    }
-    if(!path.has(key(exit.x,exit.y))) continue;
-    if(!spotted()) break;
+function inb(x,y){return x>=0&&y>=0&&x<GW&&y<GH;}
+function addFloat(x,y,t,c){floats.push({x,y,t,c,life:1.1,vy:-28});}
+function addBurst(x,y,c,n){
+  for(let i=0;i<(n||12);i++){
+    const a=Math.random()*Math.PI*2,sp=35+Math.random()*95;
+    sparks.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,r:2+Math.random()*2.5,c,life:.45+Math.random()*.35,max:.8});
   }
-  stepMax=(n<=2?36:Math.max(18,32-Math.floor(n/3)))+prog.stepLv*4;steps=stepMax;
-  baits=Math.max(1, prog.baitLv|0)+(boss?1:0);
-  state='play';last=performance.now();
-  show('startScr',false);show('lvlScr',false);show('shopScr',false);show('tutScr',false);show('pauseOv',false);show('overScr',false);
-  $('hint').textContent=boss?'👑 守卫会转向 · 可待机或用诱饵':'点高亮邻格移动，可待机等守卫转身';
-  $('score').textContent=score;beep(660,.08);
 }
+function gridMetrics(){
+  const pad=14,topY=56,botH=64;
+  const cw=(W-pad*2)/GW,ch=(H-topY-botH)/GH;
+  const s=Math.min(cw,ch);
+  const ox=(W-s*GW)/2,oy=topY+(H-topY-botH-s*GH)/2;
+  return {ox,oy,s};
+}
+function cellCenter(x,y){const m=gridMetrics();return{x:m.ox+(x+.5)*m.s,y:m.oy+(y+.5)*m.s};}
+
 function neighbors(x,y){
-  return [[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dy])=>({x:x+dx,y:y+dy})).filter(p=>inb(p.x,p.y)&&!walls.has(key(p.x,p.y)));
+  return DIRS.map(([dx,dy])=>({x:x+dx,y:y+dy})).filter(p=>inb(p.x,p.y)&&!walls.has(key(p.x,p.y)));
 }
-function bfsKeys(sx,sy){
-  const seen=new Set([key(sx,sy)]), q=[{x:sx,y:sy}];
-  while(q.length){const p=q.shift();for(const n of neighbors(p.x,p.y)){const k=key(n.x,n.y);if(!seen.has(k)){seen.add(k);q.push(n);}}}
-  return seen;
+function bfsDist(sx,sy){
+  const dist=new Map([[key(sx,sy),0]]),q=[{x:sx,y:sy}];
+  while(q.length){
+    const p=q.shift(),d=dist.get(key(p.x,p.y));
+    for(const n of neighbors(p.x,p.y)){
+      const k=key(n.x,n.y);
+      if(!dist.has(k)){dist.set(k,d+1);q.push(n);}
+    }
+  }
+  return dist;
 }
 function carvePath(sx,sy,tx,ty,rnd){
-  if(bfsKeys(sx,sy).has(key(tx,ty))) return;
+  if(bfsDist(sx,sy).has(key(tx,ty)))return;
   let x=sx,y=sy;
   while(x!==tx||y!==ty){
     walls.delete(key(x,y));
-    if(x!==tx && (y===ty || rnd()<0.5)) x+=Math.sign(tx-x);
+    if(x!==tx&&(y===ty||rnd()<.5))x+=Math.sign(tx-x);
     else y+=Math.sign(ty-y);
   }
   walls.delete(key(tx,ty));
 }
 function seenBy(g,x,y){
-  const D=[[1,0],[0,1],[-1,0],[0,-1]];
-  const [dx,dy]=D[g.dir];
+  const [dx,dy]=DIRS[g.dir];
   const range=g.range||3;
   for(let i=1;i<=range;i++){
     const sx=g.x+dx*i,sy=g.y+dy*i;
     if(!inb(sx,sy)||walls.has(key(sx,sy)))break;
-    // cone: also side cells at depth>=2
     if(sx===x&&sy===y)return true;
     if(i>=2){
       const lx=sx-dy,ly=sy+dx,rx=sx+dy,ry=sy-dx;
-      if(lx===x&&ly===y)return true;if(rx===x&&ry===y)return true;
+      if(lx===x&&ly===y&&!walls.has(key(lx,ly)))return true;
+      if(rx===x&&ry===y&&!walls.has(key(rx,ry)))return true;
     }
   }
   return false;
 }
-function inb(x,y){return x>=0&&y>=0&&x<GW&&y<GH;}
-function spotted(){return guards.some(g=>seenBy(g,player.x,player.y));}
+function spottedAt(px,py,gs){return (gs||guards).some(g=>seenBy(g,px,py));}
+function spotted(){return spottedAt(player.x,player.y,guards);}
+
+function predictGuard(g,tNum,allGuards){
+  let dir=g.dir;
+  if(g.patrol||boss){if(((tNum*13+g.x*7+g.y*3)&3)===0)dir=(dir+1)%4;}
+  const nx=g.x+DIRS[dir][0],ny=g.y+DIRS[dir][1];
+  const blocked=!inb(nx,ny)||walls.has(key(nx,ny))||(nx===exit.x&&ny===exit.y)||(nx===keycard.x&&ny===keycard.y&&!hasKey)||allGuards.some(z=>z!==g&&z.x===nx&&z.y===ny);
+  if(!blocked)return{x:nx,y:ny,dir,turned:false};
+  return{x:g.x,y:g.y,dir:(dir+1)%4,turned:true};
+}
+
+function startLevel(n){
+  lvl=n;boss=n%5===0;score=0;turn=0;combo=0;takedowns=0;usedBait=false;hasKey=false;
+  sparks=[];floats=[];smokes=[];shake=0;alertFlash=0;
+  GW=Math.min(7,5+Math.floor((n+1)/4));GH=Math.min(9,7+Math.floor(n/5));
+  const rnd=mulberry32(n*97+13);
+  player={x:0,y:GH-1,rx:0,ry:GH-1,hop:0,dir:3};
+  exit={x:GW-1,y:0};
+  const gCount=Math.min(4,1+Math.floor((n)/3)+(boss?1:0));
+  const visRange=n<=2?2:3;
+  for(let attempt=0;attempt<36;attempt++){
+    walls=new Set();
+    const wallN=Math.floor(GW*GH*(n<=2?.10:.14));
+    for(let i=0;i<wallN;i++){
+      const x=(rnd()*GW)|0,y=(rnd()*GH)|0;
+      if((x===0&&y>=GH-2)||(x===GW-1&&y<=1))continue;
+      walls.add(key(x,y));
+    }
+    walls.delete(key(player.x,player.y));walls.delete(key(exit.x,exit.y));
+    carvePath(player.x,player.y,exit.x,exit.y,rnd);
+    const dist=bfsDist(player.x,player.y);
+    if(!dist.has(key(exit.x,exit.y)))continue;
+    // place keycard at an interesting reachable spot
+    const cands=[];
+    for(let y=0;y<GH;y++)for(let x=0;x<GW;x++){
+      if(walls.has(key(x,y))||(x===player.x&&y===player.y)||(x===exit.x&&y===exit.y))continue;
+      const d=dist.get(key(x,y));
+      if(d!=null&&d>=2&&d<=Math.max(4,GW+GH-4))cands.push({x,y,d});
+    }
+    if(!cands.length)continue;
+    keycard=cands[(rnd()*cands.length)|0];
+    // place guards
+    guards=[];
+    let okG=true;
+    for(let i=0;i<gCount;i++){
+      let gx=1,gy=1,tries=0,placed=false;
+      while(tries++<90){
+        gx=(rnd()*GW)|0;gy=(rnd()*GH)|0;
+        const dPlayer=Math.abs(gx-player.x)+Math.abs(gy-player.y);
+        if(dPlayer<2||walls.has(key(gx,gy))||(gx===exit.x&&gy===exit.y)||(gx===keycard.x&&gy===keycard.y)||guards.some(z=>z.x===gx&&z.y===gy))continue;
+        let dir=(rnd()*4)|0,foundDir=-1;
+        for(let k=0;k<4;k++){
+          const cand=(dir+k)%4;
+          const tmp={x:gx,y:gy,dir:cand,range:visRange};
+          if(!seenBy(tmp,player.x,player.y)){foundDir=cand;break;}
+        }
+        if(foundDir>=0){
+          guards.push({x:gx,y:gy,rx:gx,ry:gy,dir:foundDir,rdir:foundDir*Math.PI/2,patrol:(boss||n>=4)?1:0,range:visRange,isBoss:boss&&i===0,stun:0});
+          placed=true;break;
+        }
+      }
+      if(!placed){okG=false;break;}
+    }
+    if(!okG)continue;
+    if(!spotted())break;
+  }
+  stepMax=(n<=2?32:Math.max(20,30-Math.floor(n/3)))+prog.stepLv*4;
+  steps=stepMax;
+  baits=1+(prog.baitLv|0)+(boss?1:0);
+  state='play';last=performance.now();
+  show('startScr',false);show('lvlScr',false);show('shopScr',false);show('tutScr',false);show('pauseOv',false);show('overScr',false);
+  $('hint').textContent=boss?'👑 Boss任务：虚线预告动向 · 侧后方贴近可⚡影袭':'点高亮格或滑动潜行 · 先夺钥匙卡再撤离';
+  $('score').textContent=score;beep(580,.08,'triangle',.1);
+}
+
 function guardAct(){
   for(const g of guards){
-    if(g.patrol||boss){if(((turn*13+g.x*7+g.y*3)&3)===0)g.dir=(g.dir+1)%4;}
-    const D=[[1,0],[0,1],[-1,0],[0,-1]];
-    const nx=g.x+D[g.dir][0],ny=g.y+D[g.dir][1];
-    if(inb(nx,ny)&&!walls.has(key(nx,ny))&&!(nx===exit.x&&ny===exit.y)&&!guards.some(z=>z!==g&&z.x===nx&&z.y===ny)){g.x=nx;g.y=ny;}
-    else g.dir=(g.dir+1)%4;
+    if(g.stun>0){g.stun--;continue;}
+    const nxt=predictGuard(g,turn,guards);
+    g.x=nxt.x;g.y=nxt.y;g.dir=nxt.dir;
   }
 }
+
 function moveTo(x,y){
   if(state!=='play')return;
   if(Math.abs(x-player.x)+Math.abs(y-player.y)!==1)return;
   if(!inb(x,y)||walls.has(key(x,y)))return;
-  player.x=x;player.y=y;steps--;score+=2;$('score').textContent=score;beep(600,.04);
-  if(player.x===exit.x&&player.y===exit.y)return win();
-  if(spotted())return lose('被发现了');
+  const dx=x-player.x,dy=y-player.y;
+  player.dir=dx>0?0:dy>0?1:dx<0?2:3;
+  // Check stealth takedown on guard at target tile!
+  const gIdx=guards.findIndex(g=>g.x===x&&g.y===y);
+  player.x=x;player.y=y;player.hop=1;
+  steps--;combo++;
+  const c=cellCenter(x,y);
+  if(gIdx>=0){
+    const target=guards[gIdx];
+    const pts=60+combo*5+(target.isBoss?40:0);
+    guards.splice(gIdx,1);
+    takedowns++;
+    score+=pts;shake=7;
+    addBurst(c.x,c.y,'#5ce1e6',18);addBurst(c.x,c.y,'#f54988',10);
+    addFloat(c.x,c.y-12,'⚡ 影袭 +'+pts,'#5ce1e6');
+    toast(target.isBoss?'⚡ 影袭放倒 Boss！':'⚡ 影袭解决守卫 +'+pts);
+    sfxKill();
+  }else{
+    score+=4+Math.min(combo,6);
+    sfxStep();
+  }
+  $('score').textContent=score;
+  // Check keycard pickup
+  if(!hasKey&&player.x===keycard.x&&player.y===keycard.y){
+    hasKey=true;score+=40;$('score').textContent=score;
+    addBurst(c.x,c.y,'#ffd34d',22);
+    addFloat(c.x,c.y-12,'🔑 钥匙卡 +40','#ffd34d');
+    toast('🔑 撤离门已解锁！');
+    $('hint').textContent='🚪 撤离门已解锁！避开红光前往右上出口';
+    sfxKey();
+  }
+  // Check extraction
+  if(player.x===exit.x&&player.y===exit.y){
+    if(hasKey)return win();
+    else{toast('🔒 请先获取金色钥匙卡！');addFloat(c.x,c.y-10,'需要钥匙卡','#ffcf33');}
+  }
+  if(spotted()){alertFlash=1;shake=9;sfxAlert();return lose('踏入激光视野被发现');}
   guardAct();
-  if(spotted())return lose('被发现了');
-  if(steps<=0)return lose('步数耗尽');
+  if(spotted()){alertFlash=1;shake=9;sfxAlert();return lose('被巡逻守卫撞见');}
+  if(steps<=0)return lose('行动步数耗尽');
   turn++;
 }
+
 function useBait(){
-  if(baits<=0){toast('无诱饵');return;}
-  baits--;for(const g of guards)g.dir=(g.dir+2)%4;toast('诱饵！守卫转身');beep(700,.1);
+  if(state!=='play')return;
+  if(baits<=0){toast('烟雾诱饵已用完');beep(190,.08,'sawtooth',.08);return;}
+  baits--;usedBait=true;
+  const pc=cellCenter(player.x,player.y);
+  smokes.push({x:pc.x,y:pc.y,r:10,maxR:62,life:1});
+  for(const g of guards){
+    g.dir=(g.dir+2)%4;g.stun=1;
+    const gc=cellCenter(g.x,g.y);
+    addFloat(gc.x,gc.y-14,'? 诱饵','#ffcf33');
+    addBurst(gc.x,gc.y,'#a78bfa',8);
+  }
+  toast('💨 烟雾诱饵！守卫转身且停顿1回合');
+  sfxBait();
 }
+
 function waitTurn(){
   if(state!=='play')return;
-  steps--;score+=1;$('score').textContent=score;beep(480,.04);
+  steps--;score+=2;$('score').textContent=score;
+  const pc=cellCenter(player.x,player.y);
+  addFloat(pc.x,pc.y-12,'待机','#94a3b8');
+  beep(420,.04,'sine',.07);
   guardAct();
-  if(spotted())return lose('被发现了');
-  if(steps<=0)return lose('步数耗尽');
+  if(spotted()){alertFlash=1;shake=9;sfxAlert();return lose('原地待机被守卫发现');}
+  if(steps<=0)return lose('行动步数耗尽');
   turn++;
 }
-cv.addEventListener('pointerdown',e=>{
-  if(state!=='play')return;e.preventDefault();const p=posOf(e);
-  if(p.y>H-50){
-    if(p.x<W/2-4) waitTurn();
+
+function handleTap(p){
+  if(p.y>H-58){
+    if(p.x<W/2-4)waitTurn();
     else useBait();
     return;
   }
-  const pad=16,cw=(W-pad*2)/GW,ch=(H-100)/GH,ox=pad,oy=40;
-  const cx=((p.x-ox)/cw)|0,cy=((p.y-oy)/ch)|0;
-  if(cx>=0&&cy>=0&&cx<GW&&cy<GH)moveTo(cx,cy);
+  const m=gridMetrics();
+  const cx=Math.floor((p.x-m.ox)/m.s),cy=Math.floor((p.y-m.oy)/m.s);
+  if(!inb(cx,cy))return;
+  if(cx===player.x&&cy===player.y){waitTurn();return;}
+  const md=Math.abs(cx-player.x)+Math.abs(cy-player.y);
+  if(md===1){moveTo(cx,cy);return;}
+  // Smart step toward tapped tile along axis
+  const dx=cx-player.x,dy=cy-player.y;
+  const try1=Math.abs(dx)>=Math.abs(dy)?{x:player.x+Math.sign(dx),y:player.y}:{x:player.x,y:player.y+Math.sign(dy)};
+  const try2=Math.abs(dx)>=Math.abs(dy)?{x:player.x,y:player.y+Math.sign(dy)}:{x:player.x+Math.sign(dx),y:player.y};
+  if(inb(try1.x,try1.y)&&!walls.has(key(try1.x,try1.y)))moveTo(try1.x,try1.y);
+  else if(inb(try2.x,try2.y)&&!walls.has(key(try2.x,try2.y)))moveTo(try2.x,try2.y);
+}
+
+cv.addEventListener('pointerdown',e=>{
+  if(state!=='play')return;
+  e.preventDefault();
+  dragStart=posOf(e);
 });
+cv.addEventListener('pointerup',e=>{
+  if(state!=='play'||!dragStart)return;
+  e.preventDefault();
+  const p=posOf(e),dx=p.x-dragStart.x,dy=p.y-dragStart.y;
+  const st=dragStart;dragStart=null;
+  if(Math.hypot(dx,dy)>=24&&st.y<=H-58){
+    if(Math.abs(dx)>Math.abs(dy))moveTo(player.x+Math.sign(dx),player.y);
+    else moveTo(player.x,player.y+Math.sign(dy));
+  }else{
+    handleTap(p);
+  }
+});
+cv.addEventListener('pointercancel',()=>{dragStart=null;});
+window.addEventListener('keydown',e=>{
+  if(state!=='play')return;
+  if(e.key==='ArrowUp'||e.key==='w'||e.key==='W'){e.preventDefault();moveTo(player.x,player.y-1);}
+  else if(e.key==='ArrowDown'||e.key==='s'||e.key==='S'){e.preventDefault();moveTo(player.x,player.y+1);}
+  else if(e.key==='ArrowLeft'||e.key==='a'||e.key==='A'){e.preventDefault();moveTo(player.x-1,player.y);}
+  else if(e.key==='ArrowRight'||e.key==='d'||e.key==='D'){e.preventDefault();moveTo(player.x+1,player.y);}
+  else if(e.key===' '){e.preventDefault();waitTurn();}
+  else if(e.key==='e'||e.key==='E'){e.preventDefault();useBait();}
+});
+
 function win(){
   if(state!=='play')return;state='over';
-  const stars=steps>=stepMax*0.5?3:(steps>=stepMax*0.2?2:1);
+  const ghostBonus=(!usedBait&&takedowns===0)?60:0;
+  const speedBonus=steps*4;
+  score+=ghostBonus+speedBonus;
+  $('score').textContent=score;
+  const stars=steps>=stepMax*.45?3:(steps>=stepMax*.2?2:1);
   const prev=prog.stars[lvl]|0;if(stars>prev)prog.stars[lvl]=stars;
-  const gain=Math.floor(32+stars*12+(boss?55:0)+steps);
+  const gain=Math.floor(35+stars*14+(boss?60:0)+Math.floor(steps/2)+takedowns*8);
   prog.coins+=gain;if(lvl>=prog.unlock&&lvl<TOTAL)prog.unlock=lvl+1;saveProg(prog);
   if(score>best){best=score;UI.storageSet(HK,best);$('best').textContent=best;}
-  $('overH').textContent='潜入成功！';$('finalScore').textContent='★'.repeat(stars);$('overText').textContent='任务 '+lvl+' · +'+gain+'币 · 余步 '+steps;
-  show('overScr',true);beep(880,.2);
+  $('overH').textContent=ghostBonus?'👻 幽灵潜入！':'⚡ 撤离成功！';
+  $('finalScore').textContent='★'.repeat(stars)+'☆'.repeat(3-stars);
+  const extra=(ghostBonus?' · 幽灵奖+60':'')+(takedowns?' · 影袭×'+takedowns:'');
+  $('overText').textContent='任务 '+lvl+' · 得分 '+score+' · +'+gain+'币'+extra;
+  show('overScr',true);sfxWin();
 }
-function lose(msg){if(state!=='play')return;state='over';prog.coins=(prog.coins||0)+8;saveProg(prog);$('overH').textContent='失败';$('finalScore').textContent='💀';$('overText').textContent=(msg||'')+' · 得分 '+score+' · 侦察+8币';show('overScr',true);beep(160,.35,'triangle');}
-function update(){}
-function draw(){
-  if(FX)FX.stage(ctx,W,H,'#1a2040','#080c18');else{ctx.fillStyle='#080c18';ctx.fillRect(0,0,W,H);}
-  if(state!=='play'&&state!=='pause')return;
-  const pad=16,cw=(W-pad*2)/GW,ch=(H-100)/GH,ox=pad,oy=40;
-  for(let y=0;y<GH;y++)for(let x=0;x<GW;x++){
-    const px=ox+x*cw,py=oy+y*ch;
-    ctx.fillStyle=walls.has(key(x,y))?'#333':'rgba(255,255,255,.06)';ctx.fillRect(px+1,py+1,cw-2,ch-2);
+function lose(msg){
+  if(state!=='play')return;state='over';
+  prog.coins=(prog.coins||0)+10;saveProg(prog);
+  $('overH').textContent='🚨 暴露行踪';
+  $('finalScore').textContent='⚠️';
+  $('overText').textContent=(msg||'')+' · 得分 '+score+' · 情报补贴+10币';
+  show('overScr',true);
+}
+
+function angleLerp(a,b,t){
+  let d=((b-a+Math.PI*3)%(Math.PI*2))-Math.PI;
+  return a+d*t;
+}
+function update(dt){
+  nowT+=dt;
+  const k=Math.min(1,dt*14);
+  player.rx+=(player.x-player.rx)*k;
+  player.ry+=(player.y-player.ry)*k;
+  if(player.hop>0)player.hop=Math.max(0,player.hop-dt*4.8);
+  for(const g of guards){
+    g.rx+=(g.x-g.rx)*k;
+    g.ry+=(g.y-g.ry)*k;
+    g.rdir=angleLerp(g.rdir,g.dir*Math.PI/2,Math.min(1,dt*12));
   }
-  // vision
-  if(prog.sightLv>0||true){
-    for(const g of guards){
-      for(let y=0;y<GH;y++)for(let x=0;x<GW;x++)if(seenBy(g,x,y)){ctx.fillStyle='rgba(255,80,80,.22)';ctx.fillRect(ox+x*cw+1,oy+y*ch+1,cw-2,ch-2);}
+  if(shake>0)shake=Math.max(0,shake-dt*28);
+  if(alertFlash>0)alertFlash=Math.max(0,alertFlash-dt*2.4);
+  for(let i=sparks.length-1;i>=0;i--){
+    const s=sparks[i];s.x+=s.vx*dt;s.y+=s.vy*dt;s.vx*=.92;s.vy*=.92;s.life-=dt;
+    if(s.life<=0)sparks.splice(i,1);
+  }
+  for(let i=floats.length-1;i>=0;i--){
+    const f=floats[i];f.y+=f.vy*dt;f.life-=dt;
+    if(f.life<=0)floats.splice(i,1);
+  }
+  for(let i=smokes.length-1;i>=0;i--){
+    const sm=smokes[i];sm.r+=(sm.maxR-sm.r)*dt*5;sm.life-=dt*1.1;
+    if(sm.life<=0)smokes.splice(i,1);
+  }
+}
+
+function drawRoundedRect(x,y,w,h,r){
+  ctx.beginPath();ctx.roundRect?ctx.roundRect(x,y,w,h,r):ctx.rect(x,y,w,h);
+}
+function drawWall(px,py,s){
+  // 3D metallic tactical block
+  ctx.fillStyle='#0d1324';
+  drawRoundedRect(px+2,py+4,s-4,s-4,6);ctx.fill();
+  const g=ctx.createLinearGradient(px,py,px,py+s);
+  g.addColorStop(0,'#3b4668');g.addColorStop(.5,'#252d47');g.addColorStop(1,'#181e33');
+  ctx.fillStyle=g;
+  drawRoundedRect(px+2,py+1,s-4,s-6,6);ctx.fill();
+  ctx.strokeStyle='rgba(148,163,184,.28)';ctx.lineWidth=1;ctx.stroke();
+  // Cyber vent stripes
+  ctx.fillStyle='rgba(92,225,230,.18)';
+  ctx.fillRect(px+s*.24,py+s*.32,s*.52,2);
+  ctx.fillRect(px+s*.24,py+s*.52,s*.52,2);
+}
+function drawKeycard(cx,cy,s){
+  const bob=Math.sin(nowT*4.5)*3;
+  const r=s*.32;
+  ctx.save();ctx.translate(cx,cy+bob);
+  const grd=ctx.createRadialGradient(0,0,2,0,0,r*1.7);
+  grd.addColorStop(0,'rgba(255,211,77,.55)');grd.addColorStop(1,'rgba(255,211,77,0)');
+  ctx.fillStyle=grd;ctx.beginPath();ctx.arc(0,0,r*1.7,0,Math.PI*2);ctx.fill();
+  // Holographic keycard
+  ctx.rotate(Math.sin(nowT*2.5)*.12);
+  ctx.fillStyle='#ffd34d';
+  drawRoundedRect(-r*.95,-r*.62,r*1.9,r*1.24,4);ctx.fill();
+  ctx.strokeStyle='#fff7cc';ctx.lineWidth=1.5;ctx.stroke();
+  ctx.fillStyle='#1e1b4b';ctx.fillRect(-r*.95,-r*.18,r*1.9,r*.28);
+  ctx.fillStyle='#5ce1e6';ctx.fillRect(-r*.65,-r*.45,r*.45,r*.2);
+  ctx.restore();
+}
+function drawPortal(cx,cy,s,unlocked){
+  const r=s*.38;
+  ctx.save();ctx.translate(cx,cy);
+  const col=unlocked?'#34d399':'#f59e0b';
+  const glow=unlocked?'rgba(52,211,153,.45)':'rgba(245,158,11,.25)';
+  const grd=ctx.createRadialGradient(0,0,2,0,0,r*1.6);
+  grd.addColorStop(0,glow);grd.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=grd;ctx.beginPath();ctx.arc(0,0,r*1.6,0,Math.PI*2);ctx.fill();
+  // Spinning rings
+  ctx.strokeStyle=col;ctx.lineWidth=2.5;
+  ctx.beginPath();ctx.arc(0,0,r,nowT*2.2,nowT*2.2+Math.PI*1.4);ctx.stroke();
+  ctx.strokeStyle=unlocked?'#a7f3d0':'#fde68a';ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.arc(0,0,r*.65,-nowT*3,-nowT*3+Math.PI*1.3);ctx.stroke();
+  ctx.fillStyle=unlocked?'rgba(52,211,153,.3)':'rgba(245,158,11,.15)';
+  ctx.beginPath();ctx.arc(0,0,r*.5,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#fff';ctx.font='bold '+(s*.26|0)+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(unlocked?'出口':'🔒',0,1);
+  ctx.restore();
+}
+function drawGuard(g,m){
+  const cx=m.ox+(g.rx+.5)*m.s,cy=m.oy+(g.ry+.5)*m.s,r=m.s*.33;
+  ctx.save();ctx.translate(cx,cy);
+  // Shadow
+  ctx.fillStyle='rgba(0,0,0,.45)';ctx.beginPath();ctx.ellipse(0,r*.75,r*.9,r*.35,0,0,Math.PI*2);ctx.fill();
+  // Armored shoulders
+  ctx.rotate(g.rdir);
+  ctx.fillStyle=g.isBoss?'#991b1b':'#334155';
+  drawRoundedRect(-r*.85,-r*.95,r*1.45,r*1.9,r*.5);ctx.fill();
+  ctx.strokeStyle=g.isBoss?'#fca5a5':'#94a3b8';ctx.lineWidth=1.5;ctx.stroke();
+  // Helmet
+  ctx.fillStyle=g.isBoss?'#dc2626':'#475569';
+  ctx.beginPath();ctx.arc(0,0,r*.68,0,Math.PI*2);ctx.fill();
+  // Glowing crimson visor facing +X
+  ctx.fillStyle='#ff4d6d';
+  drawRoundedRect(r*.18,-r*.46,r*.55,r*.92,3);ctx.fill();
+  // Flashlight emitter
+  ctx.fillStyle='#fff';
+  ctx.beginPath();ctx.arc(r*.68,0,r*.18,0,Math.PI*2);ctx.fill();
+  ctx.restore();
+  if(g.isBoss){
+    ctx.fillStyle='#ffd34d';ctx.font='bold 11px sans-serif';ctx.textAlign='center';
+    ctx.fillText('👑',cx,cy-r-4);
+  }else if(g.stun>0){
+    ctx.fillStyle='#ffcf33';ctx.font='bold 12px sans-serif';ctx.textAlign='center';
+    ctx.fillText('?',cx,cy-r-4);
+  }
+}
+function drawAgent(m){
+  const hopY=Math.sin(player.hop*Math.PI)*10;
+  const cx=m.ox+(player.rx+.5)*m.s,cy=m.oy+(player.ry+.5)*m.s-hopY,r=m.s*.34;
+  ctx.save();ctx.translate(cx,cy);
+  // Ground shadow
+  ctx.fillStyle='rgba(0,0,0,.5)';ctx.beginPath();ctx.ellipse(0,r*.8+hopY,r*.85,r*.32,0,0,Math.PI*2);ctx.fill();
+  // Cyan stealth aura
+  const grd=ctx.createRadialGradient(0,0,2,0,0,r*1.65);
+  grd.addColorStop(0,'rgba(92,225,230,.38)');grd.addColorStop(1,'rgba(92,225,230,0)');
+  ctx.fillStyle=grd;ctx.beginPath();ctx.arc(0,0,r*1.65,0,Math.PI*2);ctx.fill();
+  // Flowing scarf tail
+  const [dx,dy]=DIRS[player.dir];
+  ctx.strokeStyle='#f54988';ctx.lineWidth=3.5;ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(-dx*r*.2,-dy*r*.2);ctx.quadraticCurveTo(-dx*r*1.1+Math.sin(nowT*7)*3,-dy*r*1.1+Math.cos(nowT*7)*3,-dx*r*1.25,-dy*r*1.25);ctx.stroke();
+  // Hooded cloak
+  ctx.fillStyle='#1e1b4b';
+  ctx.beginPath();ctx.arc(0,0,r*.88,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle='#5ce1e6';ctx.lineWidth=2;ctx.stroke();
+  // Inner hood & glowing eyes
+  ctx.fillStyle='#0b0817';
+  ctx.beginPath();ctx.arc(dx*r*.16,dy*r*.16,r*.55,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#5ce1e6';
+  const ex=dx*r*.28,ey=dy*r*.28;
+  const px=-dy*r*.2,py=dx*r*.2;
+  ctx.beginPath();ctx.arc(ex+px,ey+py,2.2,0,Math.PI*2);ctx.arc(ex-px,ey-py,2.2,0,Math.PI*2);ctx.fill();
+  ctx.restore();
+}
+
+function draw(){
+  if(FX)FX.stage(ctx,W,H,'#171333','#080a16');else{ctx.fillStyle='#080a16';ctx.fillRect(0,0,W,H);}
+  if(state!=='play'&&state!=='pause')return;
+  ctx.save();
+  if(shake>0)ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);
+  const m=gridMetrics(),s=m.s;
+  // Subtle cyber blueprint background grid
+  ctx.strokeStyle='rgba(92,225,230,.05)';ctx.lineWidth=1;
+  for(let x=0;x<W;x+=24){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
+  for(let y=0;y<H;y+=24){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+
+  // Board frame
+  ctx.fillStyle='rgba(12,16,34,.85)';
+  drawRoundedRect(m.ox-6,m.oy-6,GW*s+12,GH*s+12,12);ctx.fill();
+  ctx.strokeStyle='rgba(114,82,204,.55)';ctx.lineWidth=1.5;ctx.stroke();
+
+  // Floor tiles & walls
+  for(let y=0;y<GH;y++)for(let x=0;x<GW;x++){
+    const px=m.ox+x*s,py=m.oy+y*s;
+    if(walls.has(key(x,y))){drawWall(px,py,s);continue;}
+    const even=(x+y)%2===0;
+    ctx.fillStyle=even?'rgba(30,38,68,.78)':'rgba(22,28,54,.78)';
+    drawRoundedRect(px+1.5,py+1.5,s-3,s-3,5);ctx.fill();
+    ctx.strokeStyle='rgba(92,225,230,.08)';ctx.lineWidth=1;ctx.stroke();
+    // Subtle floor rivet
+    ctx.fillStyle='rgba(148,163,184,.12)';
+    ctx.fillRect(px+s/2-1,py+s/2-1,2,2);
+  }
+
+  // Night vision: next-turn predicted danger zone (if sightLv >= 1)
+  if(prog.sightLv>=1){
+    const nextGuards=guards.map(g=>{
+      if(g.stun>0)return{x:g.x,y:g.y,dir:g.dir,range:g.range};
+      const n=predictGuard(g,turn,guards);
+      return{x:n.x,y:n.y,dir:n.dir,range:g.range};
+    });
+    for(let y=0;y<GH;y++)for(let x=0;x<GW;x++){
+      if(walls.has(key(x,y)))continue;
+      if(spottedAt(x,y,nextGuards)&&!spottedAt(x,y,guards)){
+        ctx.strokeStyle='rgba(255,176,32,.42)';ctx.lineWidth=1.2;ctx.setLineDash([3,3]);
+        ctx.strokeRect(m.ox+x*s+4,m.oy+y*s+4,s-8,s-8);
+        ctx.setLineDash([]);
+      }
     }
   }
-  // exit
-  if(FX)FX.tile(ctx,ox+exit.x*cw+4,oy+exit.y*ch+4,cw-8,ch-8,'#3fc163',4);else{ctx.fillStyle='#3fc163';ctx.fillRect(ox+exit.x*cw+4,oy+exit.y*ch+4,cw-8,ch-8);}
-  for(const g of guards){if(FX)FX.orb(ctx,ox+g.x*cw+cw/2,oy+g.y*ch+ch/2,Math.min(cw,ch)/3,'#ff6b8a');else{ctx.fillStyle='#ff6b8a';ctx.beginPath();ctx.arc(ox+g.x*cw+cw/2,oy+g.y*ch+ch/2,Math.min(cw,ch)/3,0,7);ctx.fill();}}
-  if(FX){FX.glow(ctx,'#ffd34d',10);FX.orb(ctx,ox+player.x*cw+cw/2,oy+player.y*ch+ch/2,Math.min(cw,ch)/3,'#ffd34d');FX.noGlow(ctx);}
-  else{ctx.fillStyle='#ffd34d';ctx.beginPath();ctx.arc(ox+player.x*cw+cw/2,oy+player.y*ch+ch/2,Math.min(cw,ch)/3,0,7);ctx.fill();}
-  // highlight legal steps
-  for(const n of neighbors(player.x,player.y)){
-    ctx.fillStyle='rgba(250,204,21,.22)';
-    ctx.fillRect(ox+n.x*cw+3,oy+n.y*ch+3,cw-6,ch-6);
-  }
-  if(FX){FX.tile(ctx,16,H-44,150,36,'#e0f2fe',8);FX.tile(ctx,W-166,H-44,150,36,'#ffcf33',8);}
-  else{ctx.fillStyle='#e0f2fe';ctx.fillRect(16,H-44,150,36);ctx.fillStyle='#ffcf33';ctx.fillRect(W-166,H-44,150,36);}
-  ctx.fillStyle='#0f172a';ctx.font='bold 13px sans-serif';ctx.textAlign='center';
-  ctx.fillText('待机',91,H-22);
-  ctx.fillStyle='#7b4a00';ctx.fillText('诱饵×'+baits,W-91,H-22);
-  ctx.fillStyle='#fff';ctx.font='13px sans-serif';ctx.textAlign='left';
-  ctx.fillText('步数 '+steps+'/'+stepMax+(boss?' 👑':''),10,22);
-}
-window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,steps,stepMax,boss,score,px:player.x,py:player.y};}};
 
+  // Current vision cones with animated scanlines
+  const pulse=.22+.07*Math.sin(nowT*5);
+  for(const g of guards){
+    for(let y=0;y<GH;y++)for(let x=0;x<GW;x++){
+      if(!seenBy(g,x,y))continue;
+      const px=m.ox+x*s+2,py=m.oy+y*s+2,sz=s-4;
+      ctx.fillStyle='rgba(255,64,96,'+pulse+')';
+      drawRoundedRect(px,py,sz,sz,5);ctx.fill();
+      // Scanlines
+      ctx.save();ctx.beginPath();ctx.rect(px,py,sz,sz);ctx.clip();
+      ctx.strokeStyle='rgba(255,120,145,.25)';ctx.lineWidth=1;
+      const off=(nowT*22)%8;
+      for(let ly=py-8+off;ly<py+sz+8;ly+=8){ctx.beginPath();ctx.moveTo(px,ly);ctx.lineTo(px+sz,ly);ctx.stroke();}
+      ctx.restore();
+      ctx.strokeStyle='rgba(255,77,109,.55)';ctx.lineWidth=1.2;
+      drawRoundedRect(px,py,sz,sz,5);ctx.stroke();
+    }
+  }
+
+  // Guard patrol path preview arrows (dotted!)
+  for(const g of guards){
+    if(g.stun>0)continue;
+    const nxt=predictGuard(g,turn,guards);
+    const c1=cellCenter(g.x,g.y);
+    if(!nxt.turned){
+      const c2=cellCenter(nxt.x,nxt.y);
+      ctx.save();
+      ctx.strokeStyle='rgba(255,207,51,.75)';ctx.lineWidth=2;ctx.setLineDash([4,4]);
+      ctx.beginPath();ctx.moveTo(c1.x,c1.y);ctx.lineTo(c2.x,c2.y);ctx.stroke();
+      ctx.setLineDash([]);
+      const ang=Math.atan2(c2.y-c1.y,c2.x-c1.x);
+      ctx.translate(c2.x,c2.y);ctx.rotate(ang);
+      ctx.fillStyle='#ffcf33';
+      ctx.beginPath();ctx.moveTo(2,0);ctx.lineTo(-7,-5);ctx.lineTo(-7,5);ctx.closePath();ctx.fill();
+      ctx.restore();
+    }else{
+      // Turning in place indicator
+      const [dx,dy]=DIRS[nxt.dir];
+      ctx.save();
+      ctx.strokeStyle='rgba(255,207,51,.75)';ctx.lineWidth=2;ctx.setLineDash([3,3]);
+      ctx.beginPath();ctx.moveTo(c1.x,c1.y);ctx.lineTo(c1.x+dx*s*.42,c1.y+dy*s*.42);ctx.stroke();
+      ctx.setLineDash([]);ctx.restore();
+    }
+  }
+
+  // Legal moves highlight (green/cyan for safe, orange for takedown, red for danger)
+  for(const n of neighbors(player.x,player.y)){
+    const px=m.ox+n.x*s+3,py=m.oy+n.y*s+3,sz=s-6;
+    const hasG=guards.some(g=>g.x===n.x&&g.y===n.y);
+    const danger=spottedAt(n.x,n.y,guards);
+    ctx.fillStyle=hasG?'rgba(92,225,230,.28)':danger?'rgba(255,77,109,.12)':'rgba(92,225,230,.15)';
+    drawRoundedRect(px,py,sz,sz,6);ctx.fill();
+    ctx.strokeStyle=hasG?'#5ce1e6':danger?'rgba(255,77,109,.45)':'rgba(92,225,230,.55)';
+    ctx.lineWidth=hasG?2:1.2;ctx.stroke();
+    if(hasG){
+      ctx.fillStyle='#5ce1e6';ctx.font='bold 10px sans-serif';ctx.textAlign='center';
+      ctx.fillText('⚡影袭',px+sz/2,py+12);
+    }
+  }
+
+  // Keycard & Extraction Portal
+  if(!hasKey){const kc=cellCenter(keycard.x,keycard.y);drawKeycard(kc.x,kc.y,s);}
+  const ec=cellCenter(exit.x,exit.y);drawPortal(ec.x,ec.y,s,hasKey);
+
+  // Guards & Agent
+  for(const g of guards)drawGuard(g,m);
+  drawAgent(m);
+
+  // First-turn visual guide arrow on lvl 1-2
+  if(turn===0&&lvl<=2){
+    const safeN=neighbors(player.x,player.y).filter(n=>!spottedAt(n.x,n.y,guards));
+    if(safeN.length){
+      safeN.sort((a,b)=>(Math.abs(a.x-keycard.x)+Math.abs(a.y-keycard.y))-(Math.abs(b.x-keycard.x)+Math.abs(b.y-keycard.y)));
+      const bestN=safeN[0],tc=cellCenter(bestN.x,bestN.y);
+      const bob=Math.sin(nowT*6)*4;
+      ctx.save();ctx.translate(tc.x,tc.y-s*.48+bob);
+      ctx.fillStyle='#ffd34d';
+      ctx.beginPath();ctx.moveTo(0,8);ctx.lineTo(-7,-3);ctx.lineTo(7,-3);ctx.closePath();ctx.fill();
+      ctx.fillStyle='#0b0817';ctx.font='bold 10px sans-serif';ctx.textAlign='center';
+      ctx.fillStyle='#ffd34d';ctx.fillText('点这里',0,-8);
+      ctx.restore();
+    }
+  }
+
+  // Smoke & Sparks & Floats
+  for(const sm of smokes){
+    ctx.fillStyle='rgba(167,139,250,'+(sm.life*.32)+')';
+    ctx.beginPath();ctx.arc(sm.x,sm.y,sm.r,0,Math.PI*2);ctx.fill();
+  }
+  for(const sp of sparks){
+    ctx.globalAlpha=Math.max(0,sp.life/sp.max);
+    ctx.fillStyle=sp.c;ctx.beginPath();ctx.arc(sp.x,sp.y,sp.r,0,Math.PI*2);ctx.fill();
+  }
+  ctx.globalAlpha=1;
+  for(const f of floats){
+    ctx.globalAlpha=Math.max(0,f.life);
+    ctx.font='bold 13px sans-serif';ctx.textAlign='center';
+    ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillText(f.t,f.x+1,f.y+1);
+    ctx.fillStyle=f.c;ctx.fillText(f.t,f.x,f.y);
+  }
+  ctx.globalAlpha=1;
+
+  // Alert red flash
+  if(alertFlash>0){
+    ctx.fillStyle='rgba(255,40,70,'+(alertFlash*.35)+')';
+    ctx.fillRect(0,0,W,H);
+  }
+
+  // Top HUD bar inside canvas
+  ctx.fillStyle='rgba(20,16,42,.85)';
+  drawRoundedRect(12,8,W-24,38,10);ctx.fill();
+  ctx.strokeStyle='rgba(114,82,204,.5)';ctx.lineWidth=1;ctx.stroke();
+  ctx.fillStyle='#f5f2ff';ctx.font='bold 12px sans-serif';ctx.textAlign='left';ctx.textBaseline='middle';
+  ctx.fillText('任务 '+lvl+(boss?' 👑':'')+' · 步数 '+steps+'/'+stepMax,22,27);
+  ctx.textAlign='right';
+  ctx.fillStyle=hasKey?'#34d399':'#ffd34d';
+  ctx.fillText(hasKey?'🚪 门已解锁':'🔑 待取钥匙卡',W-22,27);
+
+  // Bottom tactical buttons (Wait & Smoke Decoy)
+  const by=H-52,bh=44,bw=(W-36)/2;
+  if(FX){FX.tile(ctx,14,by,bw,bh,'#2a355c',10);FX.tile(ctx,W-14-bw,by,bw,bh,baits>0?'#f59e0b':'#334155',10);}
+  else{ctx.fillStyle='#2a355c';drawRoundedRect(14,by,bw,bh,10);ctx.fill();ctx.fillStyle=baits>0?'#f59e0b':'#334155';drawRoundedRect(W-14-bw,by,bw,bh,10);ctx.fill();}
+  ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillStyle='#e2e8f0';ctx.fillText('⏱ 待机观察',14+bw/2,by+bh/2);
+  ctx.fillStyle=baits>0?'#2b1600':'#94a3b8';ctx.fillText('💨 烟雾诱饵 ×'+baits,W-14-bw/2,by+bh/2);
+
+  ctx.restore();
+}
+window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);hasKey=true;win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,steps,stepMax,boss,score,px:player.x,py:player.y,hasKey};}};
 
 function tutorial(steps,done){
   let i=0;show('tutScr',true);show('startScr',false);show('lvlScr',false);
@@ -2447,7 +2900,7 @@ function tutorial(steps,done){
 }
 function openLevels(){
   state='menu';show('startScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('lvlScr',true);
-  $('lvlInfo').textContent='解锁 '+prog.unlock+'/'+TOTAL+' · 币 '+prog.coins;
+  $('lvlInfo').textContent='解锁 '+prog.unlock+'/'+TOTAL+' · 金币 '+prog.coins;
   const g=$('lvgrid');g.innerHTML='';
   for(let i=1;i<=TOTAL;i++){
     const b=document.createElement('button');b.className='btn lvl';
@@ -2466,7 +2919,7 @@ function openShop(){
     row.innerHTML='<div><b>'+it.name+'</b><br><small>'+it.desc()+'</small></div>';
     const btn=document.createElement('button');btn.className='btn';
     const maxed=prog[it.k]>=it.max;const cost=it.cost();
-    btn.textContent=maxed?'满':cost+'币';btn.disabled=maxed||prog.coins<cost;
+    btn.textContent=maxed?'已满':cost+'币';btn.disabled=maxed||prog.coins<cost;
     btn.onclick=()=>{prog.coins-=cost;prog[it.k]++;saveProg(prog);beep(900,.1);openShop();};
     row.appendChild(btn);box.appendChild(row);
   }

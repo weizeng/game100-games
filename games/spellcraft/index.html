@@ -2283,7 +2283,15 @@ const SPELLS={
 };
 function spellKey(arr){return [...arr].sort().join('');}
 
-let state='menu',lvl=1,score=0,mana=0,manaMax=10,wave=0,waveGoal=0,enemies=[],hand=[],picked=[],cd=0,boss=false,sparks=[],last=0,hp=3;
+let state='menu',lvl=1,score=0,mana=0,manaMax=10,wave=0,waveGoal=0,enemies=[],hand=[],picked=[],cd=0,cdMax=1,boss=false,sparks=[],bolts=[],rings=[],pops=[],motes=[],last=0,hp=3,castAnim=0,wardFlash=0,shakeT=0;
+
+function initMotes(){
+  motes=[];
+  for(let i=0;i<22;i++){
+    motes.push({x:Math.random()*W,y:70+Math.random()*300,r:1+Math.random()*2.2,vy:8+Math.random()*14,ph:Math.random()*6.28,col:['#e0aaff','#ffd34d','#7ad7ff','#ff8ad4'][i%4]});
+  }
+}
+initMotes();
 
 function maxMana(){return 10+prog.manaLv*3;}
 function cdMul(){return Math.max(0.55,1-prog.cdLv*0.12);}
@@ -2291,10 +2299,18 @@ function buildWave(n,w){
   const rnd=mulberry32(n*500+w*17);
   const count=Math.min(6,2+Math.floor(n/4)+Math.floor(w/2)+(boss?2:0));
   const list=[];
+  const span=W-116;
   for(let i=0;i<count;i++){
     const weak=RUNES[(rnd()*3)|0].id;
     const resist=boss&&w>=waveGoal-1?'ALL':(n>=8?RUNES[(rnd()*3)|0].id:null);
-    list.push({x:50+i*50+(rnd()*20),y:120+rnd()*40,hp:4+Math.floor(n/2)+w+(boss?6:0),hpMax:0,weak,resist,slow:0,icon:resist==='ALL'?'👑':(weak==='F'?'😈':weak==='I'?'👹':'👺'),col:'#c66'});
+    const colX=count===1?W/2:58+(i/(count-1))*span+(rnd()-0.5)*16;
+    list.push({
+      x:Math.max(54,Math.min(W-54,colX)),
+      y:106+rnd()*36+(i%2)*14,
+      hp:4+Math.floor(n/2)+w+(boss?6:0),
+      hpMax:0,weak,resist,slow:0,hit:0,ph:rnd()*6.28,
+      isBoss:resist==='ALL'
+    });
   }
   list.forEach(e=>e.hpMax=e.hp);
   return list;
@@ -2306,7 +2322,7 @@ function refillHand(){
 }
 function startLevel(n){
   lvl=n;boss=n%5===0;score=Math.max(0,score);mana=maxMana();manaMax=maxMana();
-  wave=0;waveGoal=boss?4:3+Math.min(3,Math.floor(n/6));hp=3;cd=0;enemies=[];sparks=[];
+  wave=0;waveGoal=boss?4:3+Math.min(3,Math.floor(n/6));hp=3;cd=0;cdMax=1;enemies=[];sparks=[];bolts=[];rings=[];pops=[];castAnim=0;wardFlash=0;shakeT=0;
   refillHand();enemies=buildWave(n,0);state='play';last=performance.now();
   show('startScr',false);show('lvlScr',false);show('shopScr',false);show('tutScr',false);show('pauseOv',false);show('overScr',false);
   $('hint').textContent=boss?'👑 Boss有全抗：需组合高阶咒文破防':'点选最多3符文合成咒语，再点释放';
@@ -2316,17 +2332,16 @@ function cast(){
   if(state!=='play'||cd>0||!picked.length)return;
   const key=spellKey(picked.map(i=>hand[i].id));
   let sp=SPELLS[key];
-  if(!sp){ // fallback single
+  if(!sp){
     const k=hand[picked[0]].id;sp=SPELLS[k]||{name:'散能',dmg:2,cost:1,cd:0.6};
   }
   if(mana<sp.cost){toast('蓝量不足');beep(200,.06,'square');return;}
-  mana-=sp.cost;cd=sp.cd*cdMul();
+  mana-=sp.cost;cd=sp.cd*cdMul();cdMax=cd;castAnim=0.45;
   prog.book[key]=1;saveProg(prog);
   toast(sp.name+'!');beep(700,.1);
-  // damage
+  const castCol=hand[picked[0]].col;
   let targets=enemies.filter(e=>e.hp>0);
   if(!sp.aoe){
-    // prefer weak match
     const rune=picked.map(i=>hand[i].id)[0];
     targets.sort((a,b)=>{
       const aw=a.weak===rune?-1:0,bw=b.weak===rune?-1:0;return aw-bw||a.hp-b.hp;
@@ -2334,14 +2349,18 @@ function cast(){
     targets=targets.slice(0,1);
   }
   for(const e of targets){
-    let dmg=sp.dmg;
-    if(e.resist==='ALL')dmg=Math.max(1,Math.floor(dmg*0.45));
-    else if(e.resist&&picked.some(i=>hand[i].id===e.resist))dmg=Math.max(1,Math.floor(dmg*0.5));
-    if(e.weak&&picked.some(i=>hand[i].id===e.weak))dmg=Math.floor(dmg*1.5);
-    e.hp-=dmg;if(sp.slow)e.slow=1.5;
-    if(FX)FX.burst(sparks,e.x,e.y,hand[picked[0]].col,8);
-    if(e.hp<=0){score+=10;$('score').textContent=score;}
+    let dmg=sp.dmg,isCrit=false,isRes=false;
+    if(e.resist==='ALL'){dmg=Math.max(1,Math.floor(dmg*0.45));isRes=true;}
+    else if(e.resist&&picked.some(i=>hand[i].id===e.resist)){dmg=Math.max(1,Math.floor(dmg*0.5));isRes=true;}
+    if(e.weak&&picked.some(i=>hand[i].id===e.weak)){dmg=Math.floor(dmg*1.5);isCrit=true;}
+    e.hp-=dmg;e.hit=0.22;if(sp.slow)e.slow=1.8;
+    bolts.push({x1:64,y1:322,x2:e.x,y2:e.y,col:castCol,a:1});
+    rings.push({x:e.x,y:e.y,r:6,maxR:sp.aoe?36:26,col:castCol,a:1});
+    pops.push({x:e.x,y:e.y-20,t:(isCrit?'克制 ':'')+'-'+dmg,col:isCrit?'#ffd34d':(isRes?'#9fb4d6':'#ffffff'),a:1});
+    if(FX)FX.burst(sparks,e.x,e.y,castCol,isCrit?14:9);
+    if(e.hp<=0){score+=10;$('score').textContent=score;rings.push({x:e.x,y:e.y,r:10,maxR:42,col:'#ffe08a',a:1});}
   }
+  if(sp.aoe)shakeT=0.14;
   enemies=enemies.filter(e=>e.hp>0);
   refillHand();
   if(!enemies.length){
@@ -2374,86 +2393,439 @@ function tutorial(pages,done){let i=0;function render(){$('tutH').textContent=pa
 cv.addEventListener('pointerdown',e=>{
   e.preventDefault();if(state!=='play')return;
   const p=posOf(e);
-  // cast button
-  if(p.x>120&&p.x<240&&p.y>470&&p.y<520){cast();return;}
-  // clear pick
-  if(p.x>250&&p.x<340&&p.y>470&&p.y<520){picked=[];beep(300,.04);return;}
-  // hand runes
+  // cast button (x: 24..238, y: 470..526)
+  if(p.x>=24&&p.x<=238&&p.y>=470&&p.y<=526){cast();return;}
+  // clear pick (x: 248..336, y: 470..526)
+  if(p.x>=248&&p.x<=336&&p.y>=470&&p.y<=526){picked=[];beep(300,.04);return;}
+  // hand runes (x: 74, 180, 286; y: 416)
   hand.forEach((r,i)=>{
-    const x=50+i*100,y=400;
-    if(Math.hypot(p.x-x,p.y-y)<36){
+    const x=74+i*106,y=416;
+    if(Math.hypot(p.x-x,p.y-y)<42){
       const idx=picked.indexOf(i);
       if(idx>=0)picked.splice(idx,1);
       else if(picked.length<3)picked.push(i);
-      beep(450,.04);return;
+      beep(450+i*60,.04);return;
     }
   });
 });
 
 function update(dt){
   if(state!=='play')return;
-  if(cd>0)cd-=dt;
-  // enemies advance slowly
+  if(cd>0)cd=Math.max(0,cd-dt);
+  if(castAnim>0)castAnim=Math.max(0,castAnim-dt);
+  if(wardFlash>0)wardFlash=Math.max(0,wardFlash-dt);
+  if(shakeT>0)shakeT=Math.max(0,shakeT-dt);
+  for(const m of motes){m.y-=m.vy*dt;if(m.y<68){m.y=345;m.x=20+Math.random()*(W-40);}}
+  for(let i=bolts.length-1;i>=0;i--){bolts[i].a-=dt*4.5;if(bolts[i].a<=0)bolts.splice(i,1);}
+  for(let i=rings.length-1;i>=0;i--){const rg=rings[i];rg.r+=(rg.maxR-rg.r)*Math.min(1,dt*10)+30*dt;rg.a-=dt*3;if(rg.a<=0)rings.splice(i,1);}
+  for(let i=pops.length-1;i>=0;i--){const po=pops[i];po.y-=26*dt;po.a-=dt*1.3;if(po.a<=0)pops.splice(i,1);}
   for(const e of enemies){
-    const spd=(18+lvl*1.5)*(e.slow?0.45:1);
-    e.y+=spd*dt;e.slow=Math.max(0,e.slow-dt);
-    if(e.y>360){e.y=120;hp--;beep(150,.2,'sawtooth');toast('被突防！❤️'+hp);if(hp<=0)lose('防线失守');}
+    const spd=(16+lvl*1.4)*(e.slow?0.42:1);
+    e.y+=spd*dt;e.slow=Math.max(0,e.slow-dt);e.hit=Math.max(0,e.hit-dt);
+    if(e.y>308){e.y=106;hp--;wardFlash=0.5;shakeT=0.22;beep(150,.2,'sawtooth');toast('被突防！❤️'+hp);if(hp<=0)lose('防线失守');}
   }
-  // mana regen
-  mana=Math.min(manaMax,mana+dt*(0.4+prog.manaLv*0.15));
+  mana=Math.min(manaMax,mana+dt*(0.45+prog.manaLv*0.15));
+}
+
+function rrect(c,x,y,w,h,r){c.beginPath();if(c.roundRect)c.roundRect(x,y,w,h,r);else c.rect(x,y,w,h);}
+
+function drawRuneSymbol(c,id,x,y,s,col){
+  c.save();c.translate(x,y);c.strokeStyle=col;c.fillStyle=col;c.lineCap='round';c.lineJoin='round';
+  if(id==='F'){
+    // layered arcane flame
+    c.beginPath();c.moveTo(0,-s*0.95);
+    c.bezierCurveTo(s*0.75,-s*0.2,s*0.8,s*0.65,0,s*0.9);
+    c.bezierCurveTo(-s*0.8,s*0.65,-s*0.75,-s*0.2,0,-s*0.95);c.fill();
+    c.fillStyle='#fff3c4';
+    c.beginPath();c.moveTo(0,-s*0.35);
+    c.bezierCurveTo(s*0.36,s*0.05,s*0.38,s*0.55,0,s*0.72);
+    c.bezierCurveTo(-s*0.38,s*0.55,-s*0.36,s*0.05,0,-s*0.35);c.fill();
+  }else if(id==='I'){
+    // 6-point crystal snowflake
+    c.lineWidth=Math.max(2,s*0.16);
+    for(let k=0;k<6;k++){
+      const a=k*Math.PI/3-Math.PI/2;
+      const ex=Math.cos(a)*s*0.85,ey=Math.sin(a)*s*0.85;
+      c.beginPath();c.moveTo(0,0);c.lineTo(ex,ey);c.stroke();
+      const mx=Math.cos(a)*s*0.52,my=Math.sin(a)*s*0.52;
+      c.beginPath();
+      c.moveTo(mx+Math.cos(a+0.7)*s*0.25,my+Math.sin(a+0.7)*s*0.25);
+      c.lineTo(mx,my);
+      c.lineTo(mx+Math.cos(a-0.7)*s*0.25,my+Math.sin(a-0.7)*s*0.25);c.stroke();
+    }
+    c.fillStyle='#eaf8ff';c.beginPath();c.arc(0,0,s*0.22,0,7);c.fill();
+  }else{
+    // sharp golden lightning bolt
+    c.beginPath();c.moveTo(s*0.18,-s*0.95);c.lineTo(-s*0.52,s*0.06);c.lineTo(s*0.02,s*0.06);
+    c.lineTo(-s*0.24,s*0.95);c.lineTo(s*0.54,-s*0.12);c.lineTo(0,-s*0.12);c.closePath();c.fill();
+    c.strokeStyle='#fff9d6';c.lineWidth=1.5;c.stroke();
+  }
+  c.restore();
+}
+
+function drawWorkshopBg(now){
+  // Deep vaulted arcane chamber backdrop
+  const bg=ctx.createLinearGradient(0,0,0,H);
+  bg.addColorStop(0,'#14092a');bg.addColorStop(0.55,'#231147');bg.addColorStop(1,'#120824');
+  ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+
+  // Stone archway silhouette
+  ctx.save();
+  ctx.fillStyle='#190c34';
+  ctx.beginPath();ctx.arc(W/2,175,145,Math.PI,0);ctx.lineTo(W/2+145,340);ctx.lineTo(W/2-145,340);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='rgba(196,160,255,.16)';ctx.lineWidth=2;ctx.stroke();
+
+  // Subtle stone masonry lines
+  ctx.strokeStyle='rgba(255,255,255,.035)';ctx.lineWidth=1;
+  for(let y=80;y<320;y+=28){
+    ctx.beginPath();ctx.moveTo(52,y);ctx.lineTo(W-52,y);ctx.stroke();
+  }
+
+  // Warm flickering candle sconces on left & right pillars
+  const flick=0.88+0.12*Math.sin(now*7.3);
+  for(const sx of [68,W-68]){
+    const cg=ctx.createRadialGradient(sx,108,2,sx,108,52*flick);
+    cg.addColorStop(0,'rgba(255,214,120,.32)');cg.addColorStop(0.5,'rgba(255,140,70,.09)');cg.addColorStop(1,'rgba(255,140,70,0)');
+    ctx.fillStyle=cg;ctx.beginPath();ctx.arc(sx,108,52*flick,0,7);ctx.fill();
+    ctx.fillStyle='#4f386e';ctx.fillRect(sx-5,114,10,6);ctx.fillStyle='#f6e6c8';ctx.fillRect(sx-3,106,6,9);
+    ctx.fillStyle='#ffd34d';ctx.beginPath();ctx.ellipse(sx,102,3,5*flick,0,0,7);ctx.fill();
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(sx,103,1.5,0,7);ctx.fill();
+  }
+
+  // Ornate wooden apothecary shelves (left & right) with glowing crystal flasks
+  const potCols=['#ff6b9d','#6bcbff','#ffd34d','#7ef5a8'];
+  for(const side of [0,1]){
+    const sx=side===0?8:W-50;
+    ctx.fillStyle='#2a173d';rrect(ctx,sx,74,42,216,6);ctx.fill();
+    ctx.strokeStyle='#54347a';ctx.lineWidth=1.5;ctx.stroke();
+    for(let i=0;i<4;i++){
+      const sy=116+i*46;
+      ctx.fillStyle='#4a2c54';ctx.fillRect(sx+3,sy,36,5);
+      ctx.fillStyle='rgba(255,215,150,.18)';ctx.fillRect(sx+3,sy,36,1.5);
+      // two potion flasks per shelf
+      for(let j=0;j<2;j++){
+        const fx=sx+12+j*18,fy=sy-9,pc=potCols[(i+j+side*2)%4];
+        ctx.fillStyle='rgba(255,255,255,.16)';ctx.beginPath();ctx.arc(fx,fy,7,0,7);ctx.fill();
+        ctx.fillStyle=pc;ctx.beginPath();ctx.arc(fx,fy+1,5.2,0.1,Math.PI-0.1);ctx.fill();
+        ctx.beginPath();ctx.ellipse(fx,fy+1,5.1,2,0,0,7);ctx.fill();
+        ctx.fillStyle='#c4a7e7';ctx.fillRect(fx-2,fy-10,4,4);
+        ctx.fillStyle='#fff';ctx.globalAlpha=0.7;ctx.beginPath();ctx.arc(fx-2.5,fy-2,1.5,0,7);ctx.fill();ctx.globalAlpha=1;
+      }
+    }
+  }
+
+  // Glowing carved stone floor & animated rotating arcane summoning circle
+  const floorG=ctx.createRadialGradient(W/2,245,12,W/2,245,155);
+  floorG.addColorStop(0,'rgba(178,107,255,.22)');floorG.addColorStop(0.65,'rgba(110,60,200,.08)');floorG.addColorStop(1,'rgba(20,10,42,0)');
+  ctx.fillStyle=floorG;ctx.beginPath();ctx.ellipse(W/2,245,155,75,0,0,7);ctx.fill();
+
+  ctx.save();ctx.translate(W/2,242);ctx.scale(1,0.44);
+  ctx.rotate(now*0.35);
+  ctx.strokeStyle='rgba(210,170,255,.32)';ctx.lineWidth=2;
+  ctx.beginPath();ctx.arc(0,0,118,0,7);ctx.stroke();
+  ctx.strokeStyle='rgba(255,211,77,.24)';ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.arc(0,0,98,0,7);ctx.stroke();
+  // 6-point hexagram inside circle
+  for(let t=0;t<2;t++){
+    ctx.beginPath();
+    for(let k=0;k<3;k++){
+      const a=k*Math.PI*2/3+t*Math.PI;
+      const px=Math.cos(a)*96,py=Math.sin(a)*96;
+      if(k===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
+    }
+    ctx.closePath();ctx.stroke();
+  }
+  ctx.restore();
+
+  // Ambient floating arcane motes
+  for(const m of motes){
+    ctx.globalAlpha=0.25+0.45*Math.abs(Math.sin(now*2+m.ph));
+    ctx.fillStyle=m.col;ctx.beginPath();ctx.arc(m.x+Math.sin(now+m.ph)*6,m.y,m.r,0,7);ctx.fill();
+  }
+  ctx.globalAlpha=1;
+
+  // Arcane Ward Barrier line at y=312
+  const wCol=wardFlash>0?'rgba(255,80,110,.9)':'rgba(178,130,255,.42)';
+  ctx.strokeStyle=wCol;ctx.lineWidth=wardFlash>0?3:1.8;ctx.setLineDash([8,6]);
+  ctx.beginPath();ctx.moveTo(20,312);ctx.lineTo(W-20,312);ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
+function drawEnemy(e,now){
+  const bob=Math.sin(now*3.4+e.ph)*3.5;
+  const x=e.x,y=e.y+bob,sc=e.isBoss?1.28:1;
+  ctx.save();
+  // Grounded contact shadow
+  if(FX)FX.shadow(ctx,x,e.y+22*sc,18*sc,6*sc);
+  else{ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.ellipse(x,e.y+22*sc,18*sc,6*sc,0,0,7);ctx.fill();}
+
+  ctx.translate(x,y);ctx.scale(sc,sc);
+  if(e.isBoss){
+    // Boss Arcane Overlord: billowing cloak, horned hood, golden crown, orbiting aura
+    ctx.strokeStyle='rgba(255,211,77,.45)';ctx.lineWidth=1.8;
+    ctx.beginPath();ctx.arc(0,0,25+Math.sin(now*5)*2,0,7);ctx.stroke();
+    // Cloak
+    const cg=ctx.createLinearGradient(0,-16,0,22);
+    cg.addColorStop(0,'#4b144f');cg.addColorStop(1,'#1e0826');
+    ctx.fillStyle=e.hit>0?'#fff':cg;
+    ctx.beginPath();ctx.moveTo(-16,18);ctx.quadraticCurveTo(-22,2,-12,-14);ctx.lineTo(12,-14);ctx.quadraticCurveTo(22,2,16,18);ctx.lineTo(7,14);ctx.lineTo(0,20);ctx.lineTo(-7,14);ctx.closePath();ctx.fill();
+    ctx.strokeStyle='#ffb74d';ctx.lineWidth=1.4;ctx.stroke();
+    // Horns
+    ctx.fillStyle='#ffd34d';
+    ctx.beginPath();ctx.moveTo(-11,-10);ctx.lineTo(-18,-22);ctx.lineTo(-5,-14);ctx.fill();
+    ctx.beginPath();ctx.moveTo(11,-10);ctx.lineTo(18,-22);ctx.lineTo(5,-14);ctx.fill();
+    // Face & glowing eyes
+    ctx.fillStyle='#14061a';ctx.beginPath();ctx.arc(0,-4,10,0,7);ctx.fill();
+    ctx.fillStyle='#ff4d8d';ctx.beginPath();ctx.ellipse(-4,-4,2.8,1.8,-0.2,0,7);ctx.ellipse(4,-4,2.8,1.8,0.2,0,7);ctx.fill();
+    // Floating Crown
+    ctx.fillStyle='#ffd34d';ctx.beginPath();ctx.moveTo(-9,-17);ctx.lineTo(-11,-26);ctx.lineTo(-4,-21);ctx.lineTo(0,-28);ctx.lineTo(4,-21);ctx.lineTo(11,-26);ctx.lineTo(9,-17);ctx.closePath();ctx.fill();
+  }else if(e.weak==='F'){
+    // Frost Wraith (weak to Fire)
+    const g=ctx.createLinearGradient(0,-18,0,18);
+    g.addColorStop(0,'#9be7ff');g.addColorStop(0.6,'#3b8fd9');g.addColorStop(1,'#19427a');
+    ctx.fillStyle=e.hit>0?'#fff':g;
+    ctx.beginPath();ctx.moveTo(0,-20);ctx.lineTo(14,-6);ctx.lineTo(12,14);ctx.lineTo(5,10);ctx.lineTo(0,17);ctx.lineTo(-5,10);ctx.lineTo(-12,14);ctx.lineTo(-14,-6);ctx.closePath();ctx.fill();
+    ctx.strokeStyle='#dff8ff';ctx.lineWidth=1.3;ctx.stroke();
+    // Glowing cyan eyes
+    ctx.fillStyle='#0c1b36';ctx.beginPath();ctx.ellipse(0,-4,8,5,0,0,7);ctx.fill();
+    ctx.fillStyle='#7df9ff';ctx.beginPath();ctx.arc(-3.5,-4,2.2,0,7);ctx.arc(3.5,-4,2.2,0,7);ctx.fill();
+  }else if(e.weak==='I'){
+    // Ember Imp (weak to Ice)
+    const g=ctx.createLinearGradient(0,-18,0,16);
+    g.addColorStop(0,'#ff9a5a');g.addColorStop(0.55,'#e03e52');g.addColorStop(1,'#6d1429');
+    ctx.fillStyle=e.hit>0?'#fff':g;
+    // Stubby wings
+    ctx.beginPath();ctx.moveTo(-12,-2);ctx.lineTo(-22,-10);ctx.lineTo(-16,6);ctx.closePath();ctx.fill();
+    ctx.beginPath();ctx.moveTo(12,-2);ctx.lineTo(22,-10);ctx.lineTo(16,6);ctx.closePath();ctx.fill();
+    // Body + horns
+    ctx.beginPath();ctx.arc(0,0,14,0,7);ctx.fill();
+    ctx.beginPath();ctx.moveTo(-9,-10);ctx.lineTo(-13,-20);ctx.lineTo(-3,-13);ctx.fill();
+    ctx.beginPath();ctx.moveTo(9,-10);ctx.lineTo(13,-20);ctx.lineTo(3,-13);ctx.fill();
+    ctx.strokeStyle='#ffd38a';ctx.lineWidth=1.2;ctx.beginPath();ctx.arc(0,0,14,-2.4,-0.7);ctx.stroke();
+    // Eyes & grin
+    ctx.fillStyle='#fff28a';ctx.beginPath();ctx.ellipse(-4.5,-2,2.8,2.2,0.2,0,7);ctx.ellipse(4.5,-2,2.8,2.2,-0.2,0,7);ctx.fill();
+    ctx.fillStyle='#2a0812';ctx.beginPath();ctx.arc(0,5,3.5,0,Math.PI);ctx.fill();
+  }else{
+    // Void Gargoyle (weak to Thunder)
+    const g=ctx.createLinearGradient(0,-18,0,16);
+    g.addColorStop(0,'#a78bfa');g.addColorStop(0.55,'#5b3296');g.addColorStop(1,'#241142');
+    ctx.fillStyle=e.hit>0?'#fff':g;
+    ctx.beginPath();ctx.moveTo(0,-18);ctx.lineTo(16,-6);ctx.lineTo(13,12);ctx.lineTo(0,17);ctx.lineTo(-13,12);ctx.lineTo(-16,-6);ctx.closePath();ctx.fill();
+    ctx.strokeStyle='#d8b4fe';ctx.lineWidth=1.3;ctx.stroke();
+    // Glowing violet eyes & core
+    ctx.fillStyle='#ffd34d';ctx.beginPath();ctx.arc(-4.5,-4,2.3,0,7);ctx.arc(4.5,-4,2.3,0,7);ctx.fill();
+    ctx.fillStyle='#c084fc';ctx.beginPath();ctx.moveTo(0,2);ctx.lineTo(4,7);ctx.lineTo(0,12);ctx.lineTo(-4,7);ctx.closePath();ctx.fill();
+  }
+  // Frost slow crystal overlay
+  if(e.slow>0){
+    ctx.strokeStyle='rgba(130,235,255,.85)';ctx.fillStyle='rgba(130,235,255,.22)';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.moveTo(0,-20);ctx.lineTo(16,0);ctx.lineTo(0,18);ctx.lineTo(-16,0);ctx.closePath();ctx.fill();ctx.stroke();
+  }
+  ctx.restore();
+
+  // Crisp HP bar below enemy
+  const bw=e.isBoss?44:34,by=y+21*sc;
+  ctx.fillStyle='rgba(10,6,22,.82)';rrect(ctx,x-bw/2-1,by-1,bw+2,7,3);ctx.fill();
+  const ratio=Math.max(0,e.hp/e.hpMax);
+  ctx.fillStyle=ratio>0.45?'#4ade80':(ratio>0.2?'#fbbf24':'#f87171');
+  rrect(ctx,x-bw/2,by,bw*ratio,5,2);ctx.fill();
+
+  // Clean high-contrast Weak/Resist tag above enemy
+  const wkMap={F:'火',I:'冰',T:'雷'};
+  const wkCol={F:'#ff7aa2',I:'#7ad7ff',T:'#ffd34d'};
+  const tag=e.resist==='ALL'?'👑全抗':('弱'+wkMap[e.weak]+(e.resist?('·抗'+wkMap[e.resist]):''));
+  ctx.font='bold 10px sans-serif';
+  const tw=ctx.measureText(tag).width+10;
+  ctx.fillStyle='rgba(16,9,34,.84)';rrect(ctx,x-tw/2,y-29*sc-8,tw,14,7);ctx.fill();
+  ctx.strokeStyle=e.resist==='ALL'?'#ffd34d':wkCol[e.weak];ctx.lineWidth=1;ctx.stroke();
+  ctx.fillStyle=e.resist==='ALL'?'#ffe899':wkCol[e.weak];ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(tag,x,y-29*sc-1);
+}
+
+function drawWorkbench(now,sp){
+  // Carved wooden alchemist workbench
+  const dg=ctx.createLinearGradient(0,322,0,H);
+  dg.addColorStop(0,'#462952');dg.addColorStop(0.12,'#2d183b');dg.addColorStop(1,'#180c26');
+  ctx.fillStyle=dg;rrect(ctx,6,322,W-12,H-326,18);ctx.fill();
+  ctx.strokeStyle='rgba(224,170,255,.32)';ctx.lineWidth=1.5;ctx.stroke();
+
+  // Brass rim highlight along top of desk
+  ctx.fillStyle='rgba(255,211,77,.22)';ctx.fillRect(20,323,W-40,2);
+
+  // Expressive Mage Apprentice behind desk-left (x=48, y=342)
+  const breathe=Math.sin(now*2.8)*1.5;
+  const castLift=castAnim>0?-4:0;
+  ctx.save();ctx.translate(46,342+breathe+castLift);
+  // Robe shoulders
+  const rg=ctx.createLinearGradient(0,-8,0,22);rg.addColorStop(0,'#7c3aed');rg.addColorStop(1,'#3b1566');
+  ctx.fillStyle=rg;ctx.beginPath();ctx.moveTo(-18,22);ctx.quadraticCurveTo(-16,0,0,-2);ctx.quadraticCurveTo(16,0,18,22);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='#ffd34d';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(-6,1);ctx.lineTo(0,11);ctx.lineTo(6,1);ctx.stroke();
+  // Head
+  ctx.fillStyle='#ffe4cc';ctx.beginPath();ctx.arc(0,-10,11,0,7);ctx.fill();
+  // Expressive eyes (blink periodically)
+  const blink=Math.sin(now*0.9)>0.96;
+  ctx.fillStyle='#24113d';
+  if(blink){ctx.fillRect(-5.5,-10,3.5,1.2);ctx.fillRect(2,-10,3.5,1.2);}
+  else{
+    ctx.beginPath();ctx.arc(-4,-10,2,0,7);ctx.arc(4,-10,2,0,7);ctx.fill();
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(-4.7,-10.7,0.8,0,7);ctx.arc(3.3,-10.7,0.8,0,7);ctx.fill();
+  }
+  // Rosy cheeks + smile
+  ctx.fillStyle='rgba(255,120,150,.35)';ctx.beginPath();ctx.arc(-7,-7.5,2,0,7);ctx.arc(7,-7.5,2,0,7);ctx.fill();
+  ctx.strokeStyle='#8c4a3c';ctx.lineWidth=1.2;ctx.beginPath();ctx.arc(0,-7.5,3,0.2,Math.PI-0.2);ctx.stroke();
+  // Pointed wizard hat with gold band
+  ctx.fillStyle='#4c1d95';
+  ctx.beginPath();ctx.ellipse(0,-18,17,5,0,0,7);ctx.fill();
+  ctx.beginPath();ctx.moveTo(-12,-18);ctx.quadraticCurveTo(-2,-38,10,-40);ctx.lineTo(12,-18);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='#ffd34d';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-11,-18);ctx.quadraticCurveTo(0,-15,11,-18);ctx.stroke();
+  // Staff & glowing crystal orb
+  ctx.strokeStyle='#b47b44';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(16,20);ctx.lineTo(19,-18);ctx.stroke();
+  const orbCol=picked.length?hand[picked[0]].col:'#c79bff';
+  const orbR=castAnim>0?9:6;
+  const og=ctx.createRadialGradient(19,-21,1,19,-21,orbR*2.2);
+  og.addColorStop(0,orbCol);og.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=og;ctx.beginPath();ctx.arc(19,-21,orbR*2.2,0,7);ctx.fill();
+  ctx.fillStyle=orbCol;ctx.beginPath();ctx.arc(19,-21,orbR,0,7);ctx.fill();
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(17.5,-22.5,2,0,7);ctx.fill();
+  ctx.restore();
+
+  // Bubbling Alchemy Cauldron (x=104, y=344)
+  const caulCol=picked.length?hand[picked[picked.length-1]].col:'#9a6bff';
+  ctx.save();ctx.translate(102,346);
+  ctx.fillStyle='#221433';ctx.beginPath();ctx.arc(0,4,17,0,7);ctx.fill();
+  ctx.strokeStyle='#7c5ca8';ctx.lineWidth=2;ctx.stroke();
+  ctx.fillStyle=caulCol;ctx.beginPath();ctx.ellipse(0,-5,14,4.5,0,0,7);ctx.fill();
+  // Animated rising bubbles
+  for(let b=0;b<3;b++){
+    const bt=(now*1.8+b*0.7)%1;
+    ctx.globalAlpha=1-bt;ctx.fillStyle='#fff';
+    ctx.beginPath();ctx.arc(-5+b*5,-6-bt*14,2.2*(1-bt*0.4),0,7);ctx.fill();
+  }
+  ctx.globalAlpha=1;ctx.restore();
+
+  // Spell Recipe Preview Pill (x=130..344, y=328..364)
+  const canCast=sp&&mana>=sp.cost&&cd<=0;
+  ctx.fillStyle='rgba(14,8,30,.78)';rrect(ctx,130,329,214,34,12);ctx.fill();
+  ctx.strokeStyle=sp?(canCast?'#ffd34d':'#ff6b8b'):'rgba(196,160,255,.35)';ctx.lineWidth=1.4;ctx.stroke();
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  if(sp){
+    ctx.fillStyle='#fff5d6';ctx.font='bold 13px sans-serif';
+    ctx.fillText(sp.name+(sp.aoe?' · 群攻':'')+(sp.slow?' · 缓速':''),237,340);
+    ctx.fillStyle=mana>=sp.cost?'#a5f3fc':'#ff8fa3';ctx.font='bold 11px sans-serif';
+    ctx.fillText('伤害 '+sp.dmg+'  ·  耗蓝 '+sp.cost+(mana<sp.cost?' (不足)':''),237,355);
+  }else{
+    ctx.fillStyle='#d6c6f5';ctx.font='bold 12px sans-serif';
+    ctx.fillText('点选下方 1–3 枚符文合成咒语',237,346);
+  }
 }
 
 function draw(){
-  if(FX)FX.stage(ctx,W,H,'#3a1d7a','#120a2e');else{ctx.fillStyle='#1b1240';ctx.fillRect(0,0,W,H);}
-  ctx.fillStyle='rgba(0,0,0,.35)';ctx.fillRect(8,8,W-16,48);
-  ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.textAlign='left';
-  ctx.fillText((boss?'👑 ':'')+'关'+lvl+' · 波'+(wave+1)+'/'+waveGoal+' · ❤️'+hp,16,28);
-  ctx.fillText('蓝 '+mana.toFixed(0)+'/'+manaMax+(cd>0?(' · CD'+cd.toFixed(1)):'')+' · 图鉴'+Object.keys(prog.book).length,16,46);
-  // workshop floor and shelves to fill the empty middle
+  const now=performance.now()*0.001;
   ctx.save();
-  ctx.fillStyle='rgba(255,220,140,.06)';
-  ctx.beginPath();ctx.ellipse(W/2,300,150,46,0,0,7);ctx.fill();
-  ctx.strokeStyle='rgba(196,160,255,.25)';ctx.lineWidth=2;
-  ctx.beginPath();ctx.ellipse(W/2,300,120,34,0,0,7);ctx.stroke();
-  ctx.beginPath();ctx.ellipse(W/2,300,70,18,0,0,7);ctx.stroke();
-  // shelves
-  ctx.fillStyle='rgba(62,32,96,.55)';
-  ctx.fillRect(12,78,46,150);
-  ctx.fillRect(W-58,78,46,150);
-  for(let i=0;i<4;i++){
-    ctx.fillStyle='rgba(255,214,140,.35)';
-    ctx.fillRect(16,92+i*32,38,4);
-    ctx.fillRect(W-54,92+i*32,38,4);
-    ctx.fillStyle=['#ff8ad4','#7ad7ff','#ffe08a','#b6f5c8'][i];
-    ctx.beginPath();ctx.arc(28,84+i*32,6,0,7);ctx.fill();
-    ctx.beginPath();ctx.arc(W-36,84+i*32,6,0,7);ctx.fill();
+  if(shakeT>0)ctx.translate((Math.random()-0.5)*5,(Math.random()-0.5)*5);
+  drawWorkshopBg(now);
+
+  // Top Glass HUD Bar
+  ctx.fillStyle='rgba(15,8,34,.82)';rrect(ctx,8,8,W-16,52,14);ctx.fill();
+  ctx.strokeStyle='rgba(196,160,255,.34)';ctx.lineWidth=1.2;ctx.stroke();
+  ctx.fillStyle='#f6eeff';ctx.font='bold 13px sans-serif';ctx.textAlign='left';ctx.textBaseline='middle';
+  ctx.fillText((boss?'👑 ':'')+'第'+lvl+'关 · 波'+(wave+1)+'/'+waveGoal,18,24);
+  // Hearts on top-right
+  for(let h=0;h<3;h++){
+    const hx=W-70+h*20,hy=23;
+    ctx.fillStyle=h<hp?'#ff5c8a':'rgba(255,255,255,.18)';
+    ctx.beginPath();ctx.arc(hx-3,hy-2,4,0,7);ctx.arc(hx+3,hy-2,4,0,7);ctx.moveTo(hx-6.8,hy-0.5);ctx.lineTo(hx,hy+7);ctx.lineTo(hx+6.8,hy-0.5);ctx.fill();
   }
-  ctx.restore();
-  for(const e of enemies){
-    if(FX)FX.orb(ctx,e.x,e.y,20,e.resist==='ALL'?'#FFD34D':'#c66');
-    else{ctx.fillStyle='#c66';ctx.beginPath();ctx.arc(e.x,e.y,20,0,7);ctx.fill();}
-    ctx.font='22px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(e.icon,e.x,e.y);
-    ctx.fillStyle='#222';ctx.fillRect(e.x-18,e.y+22,36,4);
-    ctx.fillStyle='#3FC163';ctx.fillRect(e.x-18,e.y+22,36*(e.hp/e.hpMax),4);
-    ctx.fillStyle='#9cf';ctx.font='10px sans-serif';ctx.fillText('弱'+e.weak+(e.resist?('/抗'+e.resist):''),e.x,e.y-26);
+  // Mana Gauge + Grimoire count
+  ctx.fillStyle='#a8d8ff';ctx.font='bold 11px sans-serif';ctx.fillText('魔力',18,45);
+  ctx.fillStyle='rgba(255,255,255,.12)';rrect(ctx,48,39,145,11,5);ctx.fill();
+  const mg=ctx.createLinearGradient(48,0,193,0);mg.addColorStop(0,'#6366f1');mg.addColorStop(1,'#38bdf8');
+  ctx.fillStyle=mg;rrect(ctx,48,39,145*Math.min(1,mana/manaMax),11,5);ctx.fill();
+  ctx.fillStyle='#fff';ctx.font='bold 10px sans-serif';ctx.textAlign='center';
+  ctx.fillText(Math.floor(mana)+'/'+manaMax,120,45);
+  ctx.textAlign='right';ctx.fillStyle='#ffd34d';ctx.font='bold 11px sans-serif';
+  ctx.fillText('图鉴 '+Object.keys(prog.book).length+'/12',W-18,45);
+
+  // Enemies
+  for(const e of enemies)drawEnemy(e,now);
+
+  // Spell bolts & shockwave rings
+  for(const b of bolts){
+    ctx.save();ctx.globalAlpha=Math.max(0,b.a);
+    ctx.strokeStyle=b.col;ctx.lineWidth=7;ctx.lineCap='round';
+    ctx.beginPath();ctx.moveTo(b.x1,b.y1);ctx.lineTo(b.x2,b.y2);ctx.stroke();
+    ctx.strokeStyle='#fff';ctx.lineWidth=2.5;ctx.stroke();ctx.restore();
   }
-  // hand
-  hand.forEach((r,i)=>{
-    const x=50+i*100,y=400;const on=picked.includes(i);
-    if(FX)FX.tile(ctx,x-34,y-34,68,68,on?'#FFE08A':r.col,14);else{ctx.fillStyle=on?'#FFE08A':r.col;ctx.fillRect(x-34,y-34,68,68);}
-    ctx.font='28px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(r.icon,x,y);
-    ctx.font='11px sans-serif';ctx.fillStyle='#111';ctx.fillText(r.name,x,y+28);
-  });
-  // preview spell
+  for(const rg of rings){
+    ctx.save();ctx.globalAlpha=Math.max(0,rg.a);
+    ctx.strokeStyle=rg.col;ctx.lineWidth=2.5;
+    ctx.beginPath();ctx.arc(rg.x,rg.y,rg.r,0,7);ctx.stroke();ctx.restore();
+  }
+
+  // Workbench, Mage Apprentice, Cauldron & Spell Preview
   const key=picked.length?spellKey(picked.map(i=>hand[i].id)):'';
   const sp=key&&SPELLS[key];
-  ctx.fillStyle='#fff';ctx.font='bold 12px sans-serif';ctx.textAlign='center';
-  ctx.fillText(sp?('配方 '+sp.name+' 伤'+sp.dmg+' 耗'+sp.cost):'选择 1–3 符文',W/2,338);
-  if(FX){FX.tile(ctx,120,475,120,44,'#B26BFF',12);FX.tile(ctx,250,475,90,44,'#888',12);}
-  else{ctx.fillStyle='#B26BFF';ctx.fillRect(120,475,120,44);ctx.fillStyle='#888';ctx.fillRect(250,475,90,44);}
-  ctx.fillStyle='#fff';ctx.font='bold 16px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
-  ctx.fillText(cd>0?'冷却':'释放',180,497);ctx.fillText('清空',295,497);
+  drawWorkbench(now,sp);
+
+  // Hand Rune Tablets (3 symmetrically spaced ornate crystal tablets)
+  hand.forEach((r,i)=>{
+    const x=74+i*106,y=416;const on=picked.includes(i);
+    const lift=on?-6:0;
+    ctx.save();
+    if(FX)FX.shadow(ctx,x,y+38,34,7);
+    if(on){
+      const gg=ctx.createRadialGradient(x,y+lift,8,x,y+lift,48);
+      gg.addColorStop(0,'rgba(255,224,138,.45)');gg.addColorStop(1,'rgba(255,224,138,0)');
+      ctx.fillStyle=gg;ctx.beginPath();ctx.arc(x,y+lift,48,0,7);ctx.fill();
+    }
+    const tg=ctx.createLinearGradient(x,y-38+lift,x,y+38+lift);
+    tg.addColorStop(0,on?'#4f2d7f':'#2d1a4a');tg.addColorStop(1,on?'#2a154d':'#1a0f30');
+    ctx.fillStyle=tg;rrect(ctx,x-38,y-38+lift,76,76,16);ctx.fill();
+    ctx.strokeStyle=on?'#ffd34d':r.col;ctx.lineWidth=on?3:1.8;ctx.stroke();
+    // Specular rim
+    ctx.strokeStyle='rgba(255,255,255,.22)';ctx.lineWidth=1;
+    rrect(ctx,x-35,y-35+lift,70,70,13);ctx.stroke();
+    // Custom elemental rune symbol
+    drawRuneSymbol(ctx,r.id,x,y-6+lift,18,r.col);
+    // Crisp high-contrast label
+    ctx.fillStyle=on?'#ffe899':'#f4eeff';ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(r.name+'符文',x,y+24+lift);
+    if(on){
+      ctx.fillStyle='#ffd34d';ctx.beginPath();ctx.arc(x+26,y-26+lift,9,0,7);ctx.fill();
+      ctx.fillStyle='#1f0f3a';ctx.font='bold 11px sans-serif';ctx.fillText(String(picked.indexOf(i)+1),x+26,y-25.5+lift);
+    }
+    ctx.restore();
+  });
+
+  // Action Buttons: Cast & Clear
+  const canCast=picked.length>0&&cd<=0&&(!sp||mana>=sp.cost);
+  // Cast Button (x: 24..238, y: 474..522)
+  const cg=ctx.createLinearGradient(0,474,0,522);
+  if(canCast){cg.addColorStop(0,'#c084fc');cg.addColorStop(1,'#7c3aed');}
+  else{cg.addColorStop(0,'#453463');cg.addColorStop(1,'#2c1f45');}
+  ctx.fillStyle=cg;rrect(ctx,24,474,214,48,14);ctx.fill();
+  ctx.strokeStyle=canCast?'#f5d0fe':'rgba(196,160,255,.3)';ctx.lineWidth=1.6;ctx.stroke();
+  if(cd>0&&cdMax>0){
+    ctx.fillStyle='rgba(15,8,34,.55)';rrect(ctx,24,474,214*(cd/cdMax),48,14);ctx.fill();
+  }
+  ctx.fillStyle=canCast?'#ffffff':'#b8a8d8';ctx.font='bold 16px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(cd>0?('咏唱冷却 '+cd.toFixed(1)+'s'):(sp?('✨ 释放 '+sp.name):'✨ 释放咒语'),131,498);
+
+  // Clear Button (x: 248..336, y: 474..522)
+  ctx.fillStyle='#2e2047';rrect(ctx,248,474,88,48,14);ctx.fill();
+  ctx.strokeStyle='rgba(196,160,255,.4)';ctx.lineWidth=1.4;ctx.stroke();
+  ctx.fillStyle='#e9ddff';ctx.font='bold 14px sans-serif';ctx.fillText('清空',292,498);
+
+  // Floating damage popups & FX sparks
+  for(const po of pops){
+    ctx.save();ctx.globalAlpha=Math.max(0,Math.min(1,po.a));
+    ctx.font='bold 13px sans-serif';ctx.textAlign='center';
+    ctx.strokeStyle='rgba(15,8,30,.9)';ctx.lineWidth=3;ctx.strokeText(po.t,po.x,po.y);
+    ctx.fillStyle=po.col;ctx.fillText(po.t,po.x,po.y);ctx.restore();
+  }
   if(FX)FX.drawBurst(ctx,sparks);
+  ctx.restore();
 }
 function frame(t){const dt=Math.min(.05,(t-last)/1000);last=t;update(dt);draw();requestAnimationFrame(frame);}
 requestAnimationFrame(frame);

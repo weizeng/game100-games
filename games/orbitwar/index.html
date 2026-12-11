@@ -2227,7 +2227,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="stagebox"><canvas id="cv"></canvas></div>
   <p class="hint" id="hint">点轨道放炮台 · 拦截敌舰</p>
 </div>
-<div class="overlay" id="startScr"><h1>🛰️ 星轨争霸</h1><p>v2（Gemini 优化：3大星域主题、星尘背景、激光射线与1×/2×倍速）<br>同心轨道上布防炮台，拦截来袭舰船。<br>局中可升级炮台。<br>Boss：无畏舰冲阵。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
+<div class="overlay" id="startScr"><h1>🛰️ 星轨争霸</h1><p>在三层同心轨道上部署星际炮台，拦截来袭敌舰。<br>收集能源全员强化炮台，支持 1×/2× 战术倍速。<br>Boss 关迎战重装甲无畏舰冲阵！</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
@@ -2258,41 +2258,346 @@ if(!prog.seenTut)prog.seenTut=0;
 let best=+UI.storageGet(HK)||0;$('best').textContent=best;$('bestLine').textContent='解锁 '+prog.unlock+'/15 · 币 '+prog.coins;
 const TOTAL=15;
 const SECTORS=[
-  {t:'#132a63',b:'#05051a',ring:'rgba(0,217,255,.28)'},
-  {t:'#2a1166',b:'#09041c',ring:'rgba(178,107,255,.32)'},
-  {t:'#4a1029',b:'#12030b',ring:'rgba(255,107,157,.34)'}
+  {t:'#102554',b:'#040717',neb:'rgba(0,217,255,.16)',neb2:'rgba(99,102,241,.14)',ring:'rgba(56,189,248,.34)',planet1:'#38bdf8',planet2:'#0c4a6e'},
+  {t:'#251057',b:'#070418',neb:'rgba(168,85,247,.18)',neb2:'rgba(236,72,153,.13)',ring:'rgba(192,132,252,.36)',planet1:'#c084fc',planet2:'#3b0764'},
+  {t:'#421028',b:'#10030b',neb:'rgba(244,63,94,.18)',neb2:'rgba(251,146,60,.13)',ring:'rgba(251,113,133,.36)',planet1:'#fb7185',planet2:'#4c0519'}
 ];
-const STARS=Array.from({length:26},(_,i)=>({x:(i*67+23)%340+10,y:(i*89+17)%500+20,r:(i%3)*0.5+0.7,ph:i*0.9}));
-let state='menu',lvl=1,score=0,sparks=[],beams=[],waves=[],pops=[],last=performance.now(),boss=false,fast=1;
+const STARS=Array.from({length:42},(_,i)=>({x:(i*67+23)%344+8,y:(i*89+17)%440+46,r:(i%3)*0.55+0.6,ph:i*0.9,col:['#ffffff','#bae6fd','#fde68a','#f5d0fe'][i%4]}));
+let state='menu',lvl=1,score=0,sparks=[],beams=[],waves=[],pops=[],last=performance.now(),boss=false,fast=1,hoverOrb=null,stationMax=40;
 $('spdBtn').onclick=()=>{fast=fast===1?2:1;$('spdBtn').textContent=fast+'×';beep(620,.04);};
 
-const TUT=[["布防","点轨道空位放置炮台。"],["开火","炮台自动射击近敌。"],["升级","底栏花费能量强化。"],["Boss","Boss无畏舰血厚速快。"]];
+const TUT=[["布防","点击三层同心轨道部署自动激光炮台（耗 10 能量）。"],["开火","炮台会自动锁定同轨道射程内的敌舰开火。"],["升级","点击底部战术坞强化全部炮台火力（耗 15 能量）。"],["Boss","Boss 关重型无畏舰血厚甲强，注意集中火力！"]];
 const SHOP=[{k:'dmgLv',name:'炮口校准',max:3,cost(){return 40+(prog.dmgLv|0)*30;},desc(){return '伤害+'}},{k:'slotLv',name:'轨道扩展',max:3,cost(){return 45+(prog.slotLv|0)*30;},desc(){return '可放更多'}},{k:'enLv',name:'能源核心',max:3,cost(){return 50+(prog.enLv|0)*35;},desc(){return '能量回复+'}}];
-const ORBITS=[70,110,150];let turrets,ships,energy,killed,goal,spawnT,rng,station;
-function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];beams=[];waves=[];pops=[];rng=mulberry32(n*4049+8);turrets=[];ships=[];energy=50+(prog.enLv|0)*10;killed=0;goal=12+lvl*2+(boss?10:0);spawnT=0.6;station=40+(prog.dmgLv|0)*5;show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent='点轨道放炮 · 底栏升级';}
-function angPos(orbit,a){return{x:W/2+Math.cos(a)*orbit,y:H/2-20+Math.sin(a)*orbit};}
-function win(){if(state!=='play')return;const stars=station>30?3:station>15?2:1;finishWin(stars,40+stars*15+(boss?55:0)+energy,'轨道肃清！');}
+const ORBITS=[66,104,142];let turrets,ships,energy,killed,goal,spawnT,rng,station;
+const CX=W/2,CY=240;
+
+function rrect(c,x,y,w,h,r){c.beginPath();if(c.roundRect)c.roundRect(x,y,w,h,r);else c.rect(x,y,w,h);}
+function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];beams=[];waves=[];pops=[];hoverOrb=null;rng=mulberry32(n*4049+8);turrets=[];ships=[];energy=50+(prog.enLv|0)*10;killed=0;goal=12+lvl*2+(boss?10:0);spawnT=0.6;stationMax=40+(prog.dmgLv|0)*5;station=stationMax;show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent='点轨道部署炮台 (-10⚡) · 底栏全员强化 (-15⚡)';}
+function angPos(orbit,a){return{x:CX+Math.cos(a)*orbit,y:CY+Math.sin(a)*orbit};}
+function win(){if(state!=='play')return;const stars=station>30?3:station>15?2:1;finishWin(stars,40+stars*15+(boss?55:0)+Math.floor(energy),'轨道肃清！');}
 function lose(msg){if(state!=='play')return;finishLose(msg);}
-function update(dt){if(killed>=goal)return win();energy=Math.min(99,energy+dt*(1+(prog.enLv|0)*0.4));spawnT-=dt;if(spawnT<=0){const dread=boss&&rng()<0.4;ships.push({orbit:ORBITS[(rng()*3)|0],a:rng()*6.28,spd:(0.4+lvl*0.05+(boss?0.2:0))*(dread?0.7:1),hp:dread?30+lvl*4:8+lvl*2,dread});spawnT=Math.max(0.35,1.0-lvl*0.04-(boss?0.2:0));}
-  const dmg=5+(prog.dmgLv|0)*2;for(const t of turrets){t.cd=(t.cd||0)-dt;if(t.cd>0)continue;let best=null,bd=1e9;for(const s of ships){if(s.orbit!==t.orbit)continue;let da=Math.abs(s.a-t.a);da=Math.min(da,6.28-da);if(da<0.7&&da<bd){bd=da;best=s;}}if(best){const tdmg=(dmg+(t.boost||0)*2)*(best.dread?0.5:1);best.hp-=tdmg;t.cd=0.4;score+=2;$('score').textContent=score;beep(780,.03);const tp=angPos(t.orbit,t.a),p=angPos(t.orbit,best.a);beams.push({x1:tp.x,y1:tp.y,x2:p.x,y2:p.y,a:1});if(FX)FX.burst(sparks,p.x,p.y,'#00d9ff',5);if(best.hp<=0){killed++;energy+=3;score+=12;$('score').textContent=score;waves.push({x:p.x,y:p.y,r:6,maxR:28,a:1});pops.push({x:p.x,y:p.y-8,t:'+12',c:'#ffd02e',a:1});}}}
-  for(let i=beams.length-1;i>=0;i--){beams[i].a-=dt*5;if(beams[i].a<=0)beams.splice(i,1);}
+function update(dt){
+  if(killed>=goal)return win();
+  energy=Math.min(99,energy+dt*(1+(prog.enLv|0)*0.4));
+  spawnT-=dt;
+  if(spawnT<=0){
+    const dread=boss&&rng()<0.4;
+    const hp=dread?30+lvl*4:8+lvl*2;
+    ships.push({orbit:ORBITS[(rng()*3)|0],a:rng()*6.28,spd:(0.4+lvl*0.05+(boss?0.2:0))*(dread?0.7:1),hp,hpMax:hp,dread,hit:0});
+    spawnT=Math.max(0.35,1.0-lvl*0.04-(boss?0.2:0));
+  }
+  const dmg=5+(prog.dmgLv|0)*2;
+  for(const t of turrets){
+    t.cd=(t.cd||0)-dt;t.flash=Math.max(0,(t.flash||0)-dt);
+    if(t.cd>0)continue;
+    let best=null,bd=1e9;
+    for(const s of ships){
+      if(s.orbit!==t.orbit)continue;
+      let da=Math.abs(s.a-t.a);da=Math.min(da,6.28-da);
+      if(da<0.75&&da<bd){bd=da;best=s;}
+    }
+    if(best){
+      const tdmg=(dmg+(t.boost||0)*2)*(best.dread?0.5:1);
+      best.hp-=tdmg;best.hit=0.14;t.cd=0.4;t.flash=0.14;score+=2;$('score').textContent=score;beep(780,.03);
+      const tp=angPos(t.orbit,t.a),p=angPos(t.orbit,best.a);
+      t.aim=Math.atan2(p.y-tp.y,p.x-tp.x);
+      beams.push({x1:tp.x,y1:tp.y,x2:p.x,y2:p.y,col:(t.boost||0)>0?'#ffd34d':'#00e5ff',a:1});
+      if(FX)FX.burst(sparks,p.x,p.y,'#38bdf8',6);
+      if(best.hp<=0){
+        killed++;energy=Math.min(99,energy+3);score+=12;$('score').textContent=score;
+        waves.push({x:p.x,y:p.y,r:6,maxR:best.dread?42:28,col:best.dread?'#ff4d94':'#ffd02e',a:1});
+        pops.push({x:p.x,y:p.y-10,t:best.dread?'无畏舰击破 +12':'+12',c:'#ffd02e',a:1});
+      }
+    }
+  }
+  for(let i=beams.length-1;i>=0;i--){beams[i].a-=dt*5.5;if(beams[i].a<=0)beams.splice(i,1);}
   for(let i=waves.length-1;i>=0;i--){const w=waves[i];w.r+=(w.maxR-w.r)*Math.min(1,dt*10)+24*dt;w.a-=dt*3;if(w.a<=0)waves.splice(i,1);}
   for(let i=pops.length-1;i>=0;i--){const p=pops[i];p.y-=24*dt;p.a-=dt*1.5;if(p.a<=0)pops.splice(i,1);}
-  for(let i=ships.length-1;i>=0;i--){const s=ships[i];if(s.hp<=0){ships.splice(i,1);continue;}s.a+=s.spd*dt;if(s.a>50){/*wrap ok*/}const p=angPos(s.orbit,s.a);if(Math.hypot(p.x-W/2,p.y-(H/2-20))<28){station-=s.dread?8:4;ships.splice(i,1);beep(180,.12,'triangle');if(station<=0)lose('空间站陷落');}}}
-cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault();const p=posOf(e);if(p.y>H-56){if(energy>=15){energy-=15;for(const t of turrets)t.boost=(t.boost||0)+1;toast('炮台强化');beep(660,.1);}else toast('能量不足');return;}
-  const cx=W/2,cy=H/2-20;const dist=Math.hypot(p.x-cx,p.y-cy);let orbit=ORBITS[0],bd=1e9;for(const o of ORBITS){if(Math.abs(o-dist)<bd){bd=Math.abs(o-dist);orbit=o;}}if(bd>28)return;const a=Math.atan2(p.y-cy,p.x-cx);const maxT=4+(prog.slotLv|0);if(turrets.length>=maxT){toast('轨道已满');return;}if(energy<10){toast('能量不足');return;}energy-=10;turrets.push({orbit,a,cd:0});beep(700,.06);});
-function draw(){const sec=SECTORS[Math.min(2,Math.floor((lvl-1)/5))];if(FX)FX.stage(ctx,W,H,sec.t,sec.b);else{ctx.fillStyle=sec.b;ctx.fillRect(0,0,W,H);}if(state!=='play'&&state!=='pause')return;
-  const now=performance.now()*0.002;ctx.fillStyle='#fff';for(const st of STARS){ctx.globalAlpha=0.25+0.45*Math.abs(Math.sin(now+st.ph));ctx.beginPath();ctx.arc(st.x,st.y,st.r,0,7);ctx.fill();}ctx.globalAlpha=1;
-  ctx.fillStyle='#e0f2ff';ctx.font='bold 13px sans-serif';ctx.textAlign='left';ctx.fillText('站'+Math.max(0,station|0)+' 击'+killed+'/'+goal+' 能'+energy.toFixed(0)+(boss?' 👑':''),10,22);
-  const cx=W/2,cy=H/2-20;for(const o of ORBITS){ctx.strokeStyle=sec.ring;ctx.beginPath();ctx.arc(cx,cy,o,0,7);ctx.stroke();}
-  if(FX)FX.orb(ctx,cx,cy,16,'#ffd02e');else{ctx.fillStyle='#ffd02e';ctx.beginPath();ctx.arc(cx,cy,16,0,7);ctx.fill();}
-  for(const t of turrets){const p=angPos(t.orbit,t.a);if(FX)FX.orb(ctx,p.x,p.y,9,'#00d9ff');else{ctx.fillStyle='#00d9ff';ctx.beginPath();ctx.arc(p.x,p.y,9,0,7);ctx.fill();}}
-  for(const s of ships){const p=angPos(s.orbit,s.a);if(FX)FX.orb(ctx,p.x,p.y,s.dread?12:8,s.dread?'#ff3d9a':'#b26bff');else{ctx.fillStyle=s.dread?'#ff3d9a':'#b26bff';ctx.beginPath();ctx.arc(p.x,p.y,s.dread?12:8,0,7);ctx.fill();}}
-  for(const bm of beams){ctx.strokeStyle='rgba(0,217,255,'+Math.max(0,bm.a)+')';ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(bm.x1,bm.y1);ctx.lineTo(bm.x2,bm.y2);ctx.stroke();}
-  for(const w of waves){ctx.strokeStyle='rgba(255,208,46,'+Math.max(0,w.a)+')';ctx.lineWidth=2;ctx.beginPath();ctx.arc(w.x,w.y,w.r,0,7);ctx.stroke();}
-  for(const p of pops){ctx.globalAlpha=Math.max(0,Math.min(1,p.a));ctx.fillStyle=p.c;ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.fillText(p.t,p.x,p.y);}ctx.globalAlpha=1;
-  ctx.fillStyle='rgba(0,217,255,.45)';ctx.fillRect(W*0.2,H-52,W*0.6,44);ctx.fillStyle='#004165';ctx.font='13px sans-serif';ctx.textAlign='center';ctx.fillText('强化炮台 (-15能)',W/2,H-24);
-  if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);}
+  for(let i=ships.length-1;i>=0;i--){
+    const s=ships[i];if(s.hp<=0){ships.splice(i,1);continue;}
+    s.hit=Math.max(0,(s.hit||0)-dt);
+    s.a+=s.spd*dt;
+    const p=angPos(s.orbit,s.a);
+    if(Math.hypot(p.x-CX,p.y-CY)<28){station-=s.dread?8:4;ships.splice(i,1);beep(180,.12,'triangle');if(station<=0)lose('空间站陷落');}
+  }
+}
+
+cv.addEventListener('pointermove',e=>{
+  if(state!=='play'){hoverOrb=null;return;}
+  const p=posOf(e);
+  if(p.y>440||p.y<46){hoverOrb=null;return;}
+  const dist=Math.hypot(p.x-CX,p.y-CY);
+  let orbit=ORBITS[0],bd=1e9;
+  for(const o of ORBITS){if(Math.abs(o-dist)<bd){bd=Math.abs(o-dist);orbit=o;}}
+  if(bd<=26)hoverOrb={orbit,a:Math.atan2(p.y-CY,p.x-CX)};else hoverOrb=null;
+});
+
+cv.addEventListener('pointerdown',e=>{
+  if(state!=='play')return;e.preventDefault();const p=posOf(e);
+  // Tactical Dock Upgrade Button (x: 18..W-18, y: 474..524)
+  if(p.y>=470&&p.y<=530&&p.x>=16&&p.x<=W-16){
+    if(!turrets.length){toast('请先在轨道部署炮台');beep(220,.05,'square');return;}
+    if(energy>=15){
+      energy-=15;
+      for(const t of turrets){t.boost=(t.boost||0)+1;const tp=angPos(t.orbit,t.a);waves.push({x:tp.x,y:tp.y,r:4,maxR:24,col:'#ffd34d',a:1});}
+      toast('⚡ 全员炮台火力强化!');beep(760,.1);
+    }else{toast('能量不足 (需 15⚡)');beep(220,.06,'square');}
+    return;
+  }
+  const dist=Math.hypot(p.x-CX,p.y-CY);
+  let orbit=ORBITS[0],bd=1e9;
+  for(const o of ORBITS){if(Math.abs(o-dist)<bd){bd=Math.abs(o-dist);orbit=o;}}
+  if(bd>28)return;
+  const a=Math.atan2(p.y-CY,p.x-CX);
+  const maxT=4+(prog.slotLv|0);
+  if(turrets.length>=maxT){toast('轨道炮台已满 ('+maxT+'/'+maxT+')');beep(220,.05,'square');return;}
+  if(energy<10){toast('能量不足 (需 10⚡)');beep(220,.05,'square');return;}
+  energy-=10;turrets.push({orbit,a,cd:0,boost:0,aim:a+Math.PI/2,flash:0});
+  const np=angPos(orbit,a);waves.push({x:np.x,y:np.y,r:4,maxR:22,col:'#00e5ff',a:1});
+  beep(700,.06);
+});
+
+function drawPlanetCitadel(sec,now){
+  ctx.save();ctx.translate(CX,CY);
+  // Atmospheric halo
+  const halo=ctx.createRadialGradient(0,0,14,0,0,46);
+  halo.addColorStop(0,'rgba(255,215,90,.28)');halo.addColorStop(0.55,sec.neb);halo.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=halo;ctx.beginPath();ctx.arc(0,0,46,0,7);ctx.fill();
+
+  // Rotating orbital shield ring
+  ctx.save();ctx.rotate(now*0.7);
+  ctx.strokeStyle='rgba(56,189,248,.55)';ctx.lineWidth=1.8;ctx.setLineDash([12,7]);
+  ctx.beginPath();ctx.arc(0,0,30,0,7);ctx.stroke();ctx.setLineDash([]);ctx.restore();
+
+  // Planet body with 3-tone shading
+  const pg=ctx.createRadialGradient(-7,-8,3,0,0,22);
+  pg.addColorStop(0,'#fef08a');pg.addColorStop(0.45,sec.planet1);pg.addColorStop(1,sec.planet2);
+  ctx.fillStyle=pg;ctx.beginPath();ctx.arc(0,0,22,0,7);ctx.fill();
+  // Equatorial tech band & rim highlight
+  ctx.strokeStyle='rgba(255,255,255,.35)';ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.ellipse(0,0,21,6,-0.25,0,Math.PI);ctx.stroke();
+  ctx.strokeStyle='rgba(255,255,255,.45)';ctx.lineWidth=1.2;
+  ctx.beginPath();ctx.arc(0,0,22,-2.4,-0.8);ctx.stroke();
+
+  // Central citadel core spire
+  ctx.fillStyle='#0f172a';ctx.beginPath();ctx.arc(0,0,8,0,7);ctx.fill();
+  ctx.strokeStyle='#ffd34d';ctx.lineWidth=1.5;ctx.stroke();
+  ctx.fillStyle='#38bdf8';ctx.beginPath();ctx.arc(0,0,3.5+Math.sin(now*5)*0.8,0,7);ctx.fill();
+
+  // Radial Station HP arc
+  const hpR=Math.max(0,station/stationMax);
+  ctx.strokeStyle=hpR>0.4?'#4ade80':'#f87171';ctx.lineWidth=3;ctx.lineCap='round';
+  ctx.beginPath();ctx.arc(0,0,26,-Math.PI/2,-Math.PI/2+Math.PI*2*hpR);ctx.stroke();
+  ctx.restore();
+}
+
+function drawTurret(t,now){
+  const p=angPos(t.orbit,t.a),lv=t.boost||0;
+  ctx.save();
+  // Subtle firing sector arc when firing
+  if(t.flash>0){
+    ctx.strokeStyle='rgba(56,189,248,.38)';ctx.lineWidth=8;
+    ctx.beginPath();ctx.arc(CX,CY,t.orbit,t.a-0.7,t.a+0.7);ctx.stroke();
+  }
+  ctx.translate(p.x,p.y);
+  // Shadow/glow under platform
+  const glow=ctx.createRadialGradient(0,0,2,0,0,18);
+  glow.addColorStop(0,lv>0?'rgba(255,211,77,.42)':'rgba(0,229,255,.38)');glow.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=glow;ctx.beginPath();ctx.arc(0,0,18,0,7);ctx.fill();
+
+  // Hexagonal armored satellite base
+  ctx.fillStyle='#1e293b';ctx.strokeStyle=lv>0?'#ffd34d':'#38bdf8';ctx.lineWidth=1.6;
+  ctx.beginPath();
+  for(let k=0;k<6;k++){const a=k*Math.PI/3;const rx=Math.cos(a)*11,ry=Math.sin(a)*11;if(k===0)ctx.moveTo(rx,ry);else ctx.lineTo(rx,ry);}
+  ctx.closePath();ctx.fill();ctx.stroke();
+
+  // Rotating twin/triple laser barrels
+  ctx.save();ctx.rotate(t.aim!=null?t.aim:t.a+Math.PI/2);
+  ctx.fillStyle='#cbd5e1';
+  ctx.fillRect(2,-4.5,11,2.6);ctx.fillRect(2,1.9,11,2.6);
+  if(lv>=2)ctx.fillRect(4,-1.3,11,2.6);
+  if(t.flash>0){ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(14,0,4,0,7);ctx.fill();}
+  ctx.restore();
+
+  // Energy Core
+  ctx.fillStyle=lv>0?'#fde047':'#38bdf8';ctx.beginPath();ctx.arc(0,0,4.2,0,7);ctx.fill();
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(-1,-1,1.4,0,7);ctx.fill();
+
+  // Upgrade level pips below turret
+  if(lv>0){
+    const showLv=Math.min(3,lv);
+    for(let k=0;k<showLv;k++){
+      ctx.fillStyle='#ffd34d';ctx.beginPath();ctx.arc((k-(showLv-1)/2)*5.5,14,1.8,0,7);ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawEnemyShip(s,now){
+  const p=angPos(s.orbit,s.a),ang=s.a+Math.PI/2;
+  ctx.save();ctx.translate(p.x,p.y);ctx.rotate(ang);
+  if(s.dread){
+    // Boss Dreadnought Capital Warship
+    // Engine plasma plumes
+    const pl=10+Math.sin(now*22)*4;
+    ctx.fillStyle='rgba(255,77,148,.65)';
+    ctx.beginPath();ctx.moveTo(-12,-6);ctx.lineTo(-12-pl,-4);ctx.lineTo(-12,-2);ctx.fill();
+    ctx.beginPath();ctx.moveTo(-12,2);ctx.lineTo(-12-pl,4);ctx.lineTo(-12,6);ctx.fill();
+    // Heavy armored hull
+    const hg=ctx.createLinearGradient(-14,0,18,0);
+    hg.addColorStop(0,'#4c0519');hg.addColorStop(0.5,'#be123c');hg.addColorStop(1,'#fda4af');
+    ctx.fillStyle=s.hit>0?'#fff':hg;
+    ctx.beginPath();ctx.moveTo(19,0);ctx.lineTo(6,-11);ctx.lineTo(-12,-13);ctx.lineTo(-15,-6);ctx.lineTo(-11,0);ctx.lineTo(-15,6);ctx.lineTo(-12,13);ctx.lineTo(6,11);ctx.closePath();ctx.fill();
+    ctx.strokeStyle='#ffd34d';ctx.lineWidth=1.5;ctx.stroke();
+    // Glowing reactor vents & bridge
+    ctx.fillStyle='#fde047';ctx.beginPath();ctx.ellipse(2,0,5,2.6,0,0,7);ctx.fill();
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(8,0,2,0,7);ctx.fill();
+  }else{
+    // Sleek Raider Starfighter
+    const pl=7+Math.sin(now*26+s.a)*3;
+    ctx.fillStyle='rgba(192,132,252,.7)';
+    ctx.beginPath();ctx.moveTo(-8,-2.5);ctx.lineTo(-8-pl,0);ctx.lineTo(-8,2.5);ctx.fill();
+    const sg=ctx.createLinearGradient(-10,0,12,0);
+    sg.addColorStop(0,'#3b0764');sg.addColorStop(0.55,'#9333ea');sg.addColorStop(1,'#e9d5ff');
+    ctx.fillStyle=s.hit>0?'#fff':sg;
+    ctx.beginPath();ctx.moveTo(13,0);ctx.lineTo(-7,-9);ctx.lineTo(-4,0);ctx.lineTo(-7,9);ctx.closePath();ctx.fill();
+    ctx.strokeStyle='#f5d0fe';ctx.lineWidth=1.1;ctx.stroke();
+    // Glowing cockpit canopy
+    ctx.fillStyle='#38bdf8';ctx.beginPath();ctx.ellipse(2.5,0,3.5,1.8,0,0,7);ctx.fill();
+  }
+  ctx.restore();
+
+  // Crisp HP bar if damaged or dreadnought
+  if(s.dread||s.hp<s.hpMax){
+    const bw=s.dread?30:18,by=p.y-(s.dread?19:14);
+    ctx.fillStyle='rgba(8,10,24,.82)';rrect(ctx,p.x-bw/2-1,by-1,bw+2,5,2);ctx.fill();
+    ctx.fillStyle=s.dread?'#ff4d94':'#c084fc';
+    rrect(ctx,p.x-bw/2,by,bw*Math.max(0,s.hp/s.hpMax),3,1.5);ctx.fill();
+  }
+}
+
+function draw(){
+  const now=performance.now()*0.001;
+  const sec=SECTORS[Math.min(2,Math.floor((lvl-1)/5))];
+
+  // Deep space gradient + glowing nebula clouds
+  const bg=ctx.createLinearGradient(0,0,0,H);
+  bg.addColorStop(0,sec.t);bg.addColorStop(1,sec.b);
+  ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+
+  const n1=ctx.createRadialGradient(75,130,10,75,130,150);
+  n1.addColorStop(0,sec.neb);n1.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=n1;ctx.fillRect(0,0,W,H);
+  const n2=ctx.createRadialGradient(W-65,330,10,W-65,330,145);
+  n2.addColorStop(0,sec.neb2);n2.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=n2;ctx.fillRect(0,0,W,H);
+
+  // Twinkling stars
+  for(const st of STARS){
+    ctx.globalAlpha=0.25+0.65*Math.abs(Math.sin(now*2+st.ph));
+    ctx.fillStyle=st.col;ctx.beginPath();ctx.arc(st.x,st.y,st.r,0,7);ctx.fill();
+  }
+  ctx.globalAlpha=1;
+  if(state!=='play'&&state!=='pause')return;
+
+  // Subtle tactical radar sweep & crosshairs
+  ctx.save();ctx.translate(CX,CY);
+  ctx.strokeStyle='rgba(255,255,255,.045)';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(-158,0);ctx.lineTo(158,0);ctx.moveTo(0,-158);ctx.lineTo(0,158);ctx.stroke();
+  const swA=now*0.9;
+  const swG=ctx.createRadialGradient(0,0,20,0,0,152);
+  swG.addColorStop(0,'rgba(56,189,248,.12)');swG.addColorStop(1,'rgba(56,189,248,0)');
+  ctx.fillStyle=swG;ctx.beginPath();ctx.moveTo(0,0);ctx.arc(0,0,152,swA,swA+0.45);ctx.closePath();ctx.fill();
+  ctx.restore();
+
+  // Concentric Orbital Rings with tactical ticks
+  const maxT=4+(prog.slotLv|0);
+  const canPlace=energy>=10&&turrets.length<maxT;
+  for(const o of ORBITS){
+    const isHov=hoverOrb&&hoverOrb.orbit===o&&canPlace;
+    ctx.strokeStyle=isHov?'rgba(56,189,248,.82)':sec.ring;
+    ctx.lineWidth=isHov?2.4:1.4;
+    ctx.beginPath();ctx.arc(CX,CY,o,0,7);ctx.stroke();
+  }
+  // Diegetic placement reticle preview
+  if(hoverOrb&&canPlace){
+    const hp=angPos(hoverOrb.orbit,hoverOrb.a);
+    ctx.save();ctx.strokeStyle='#38bdf8';ctx.lineWidth=1.6;ctx.setLineDash([4,3]);
+    ctx.beginPath();ctx.arc(hp.x,hp.y,13,0,7);ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle='rgba(56,189,248,.22)';ctx.beginPath();ctx.arc(hp.x,hp.y,11,0,7);ctx.fill();
+    ctx.restore();
+  }
+
+  // Central Planet Citadel
+  drawPlanetCitadel(sec,now);
+
+  // Turrets & Enemy Ships
+  for(const t of turrets)drawTurret(t,now);
+  for(const s of ships)drawEnemyShip(s,now);
+
+  // Layered Laser Beams
+  for(const bm of beams){
+    ctx.save();ctx.globalAlpha=Math.max(0,bm.a);ctx.lineCap='round';
+    ctx.strokeStyle=bm.col;ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(bm.x1,bm.y1);ctx.lineTo(bm.x2,bm.y2);ctx.stroke();
+    ctx.strokeStyle='#fff';ctx.lineWidth=1.8;ctx.stroke();ctx.restore();
+  }
+  for(const w of waves){
+    ctx.save();ctx.globalAlpha=Math.max(0,w.a);ctx.strokeStyle=w.col||'#ffd02e';ctx.lineWidth=2.2;
+    ctx.beginPath();ctx.arc(w.x,w.y,w.r,0,7);ctx.stroke();ctx.restore();
+  }
+  for(const p of pops){
+    ctx.save();ctx.globalAlpha=Math.max(0,Math.min(1,p.a));ctx.font='bold 12px sans-serif';ctx.textAlign='center';
+    ctx.strokeStyle='rgba(4,7,23,.9)';ctx.lineWidth=3;ctx.strokeText(p.t,p.x,p.y);
+    ctx.fillStyle=p.c;ctx.fillText(p.t,p.x,p.y);ctx.restore();
+  }
+
+  // Sleek Top Glass Tactical HUD (y=6..42)
+  ctx.fillStyle='rgba(6,12,30,.84)';rrect(ctx,8,6,W-16,36,12);ctx.fill();
+  ctx.strokeStyle='rgba(56,189,248,.34)';ctx.lineWidth=1.2;ctx.stroke();
+  ctx.textBaseline='middle';
+  // Station Shield
+  ctx.fillStyle='#4ade80';ctx.font='bold 12px sans-serif';ctx.textAlign='left';
+  ctx.fillText('🛡 '+Math.max(0,station|0),18,24);
+  // Kills Progress
+  ctx.textAlign='center';ctx.fillStyle='#f0f9ff';
+  ctx.fillText((boss?'👑 ':'')+'击毁 '+killed+'/'+goal,W/2,24);
+  // Energy Gauge
+  ctx.textAlign='right';ctx.fillStyle='#38bdf8';
+  ctx.fillText('⚡ '+Math.floor(energy)+'/99',W-18,24);
+
+  // Sleek Bottom Tactical Command Dock (y=440..532)
+  const dockG=ctx.createLinearGradient(0,440,0,534);
+  dockG.addColorStop(0,'rgba(12,22,48,.94)');dockG.addColorStop(1,'rgba(6,11,28,.98)');
+  ctx.fillStyle=dockG;rrect(ctx,8,440,W-16,92,16);ctx.fill();
+  ctx.strokeStyle='rgba(56,189,248,.36)';ctx.lineWidth=1.4;ctx.stroke();
+
+  // Top info row inside dock: Turret slot pips + energy bar
+  ctx.fillStyle='#bae6fd';ctx.font='bold 11.5px sans-serif';ctx.textAlign='left';ctx.textBaseline='middle';
+  ctx.fillText('炮台',20,457);
+  for(let i=0;i<maxT;i++){
+    const px=56+i*16,py=457,filled=i<turrets.length;
+    ctx.fillStyle=filled?'#38bdf8':'rgba(148,163,184,.22)';
+    ctx.strokeStyle=filled?'#e0f2fe':'rgba(148,163,184,.45)';ctx.lineWidth=1.2;
+    ctx.beginPath();ctx.arc(px,py,5,0,7);ctx.fill();ctx.stroke();
+  }
+  ctx.textAlign='right';ctx.fillStyle=canPlace?'#7dd3fc':'#94a3b8';ctx.font='bold 11px sans-serif';
+  ctx.fillText(turrets.length>=maxT?'轨道炮台已满':'点轨道部署 (-10⚡)',W-20,457);
+
+  // Main Upgrade Action Button (x: 18..W-18, y: 474..522)
+  const canUp=energy>=15&&turrets.length>0;
+  const ug=ctx.createLinearGradient(0,474,0,522);
+  if(canUp){ug.addColorStop(0,'#0284c7');ug.addColorStop(1,'#0369a1');}
+  else{ug.addColorStop(0,'#1e293b');ug.addColorStop(1,'#0f172a');}
+  ctx.fillStyle=ug;rrect(ctx,18,474,W-36,48,12);ctx.fill();
+  ctx.strokeStyle=canUp?'#7dd3fc':'rgba(148,163,184,.28)';ctx.lineWidth=1.6;ctx.stroke();
+  // Specular top bevel
+  if(canUp){ctx.fillStyle='rgba(255,255,255,.18)';rrect(ctx,22,476,W-44,12,8);ctx.fill();}
+  ctx.fillStyle=canUp?'#f0f9ff':'#64748b';ctx.font='bold 15px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  const curLv=turrets.length?Math.max(...turrets.map(t=>t.boost||0)):0;
+  ctx.fillText(turrets.length?('⚡ 全员炮台强化 (当前Lv.'+(curLv+1)+' · -15⚡)'):'请先点击上方轨道部署炮台',W/2,498);
+
+  if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);
+}
 window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);killed=goal;win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,score,boss,killed,goal,station}}};
 
 function finishWin(stars,gain,title){state='over';const prev=prog.stars[lvl]|0;if(stars>prev)prog.stars[lvl]=stars;prog.coins+=gain;if(lvl>=prog.unlock&&lvl<TOTAL)prog.unlock=lvl+1;saveProg(prog);if(score>best){best=score;UI.storageSet(HK,best);$('best').textContent=best;}$('overH').textContent=title||'过关！';$('finalScore').textContent='★'.repeat(stars);$('overText').textContent='关卡 '+lvl+' · +'+gain+'币';show('overScr',true);beep(880,.2);}

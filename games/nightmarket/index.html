@@ -2261,26 +2261,419 @@ let state='menu',lvl=1,score=0,sparks=[],last=performance.now(),boss=false;
 const TUT=[["订单","顶部出现客人订单。"],["烹饪","点对应灶台制作。"],["出餐","完成的菜点给客人。"],["Boss","Boss节庆人潮更快。"]];
 const SHOP=[{k:'speedLv',name:'炉火',max:3,cost(){return 40+(prog.speedLv|0)*30;},desc(){return '烹饪加快'}},{k:'slotLv',name:'灶台',max:3,cost(){return 45+(prog.slotLv|0)*30;},desc(){return '并行灶台+'}},{k:'tipLv',name:'招牌',max:3,cost(){return 50+(prog.tipLv|0)*35;},desc(){return '小费+'}}];
 const MENU=[{n:'烤串',c:'#ff6b6b',t:2.2},{n:'汤面',c:'#ffd34d',t:2.8},{n:'糖水',c:'#4fc3f7',t:1.8},{n:'煎饺',c:'#9dffb0',t:2.5}];
-let orders,cooks,served,goal,spawnT,timeLeft,rng,holding;
-function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];rng=mulberry32(n*5151+3);orders=[];cooks=[];const slots=2+(prog.slotLv|0);for(let i=0;i<slots;i++)cooks.push({busy:null,t:0});served=0;goal=8+lvl+(boss?4:0);spawnT=0.4;timeLeft=55+lvl*2-(boss?8:0);holding=null;show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent='点菜单开做 · 再点订单出餐';}
+const CUST_HAIR=['#2b1e1a','#4a2c1d','#1c2541','#6b2d3c','#3d2b56'];
+const CUST_SHIRT=['#e76f51','#2a9d8f','#e9c46a','#6c8cff','#e0569c','#52b788'];
+let orders,cooks,served,goal,spawnT,timeLeft,rng,holding,steams=[],pops=[];
+
+function rrect(c,x,y,w,h,r){c.beginPath();if(c.roundRect)c.roundRect(x,y,w,h,r);else c.rect(x,y,w,h);}
+
+function cookSlotsLayout(){
+  const n=cooks.length;
+  const gap=8,margin=14;
+  const sw=Math.min(82,(W-margin*2-gap*(n-1))/n);
+  const tot=n*sw+(n-1)*gap;
+  const sx=(W-tot)/2;
+  return cooks.map((_,i)=>({x:sx+i*(sw+gap),y:252,w:sw,h:84}));
+}
+
+function pullReadyCook(){
+  if(holding)return;
+  const ready=cooks.find(c=>c.ready);
+  if(ready){holding=ready.ready;ready.ready=null;toast('端起：'+holding.n);beep(860,.07);}
+}
+
+function startLevel(n){
+  lvl=n|0;boss=lvl%5===0;score=0;sparks=[];steams=[];pops=[];
+  rng=mulberry32(n*5151+3);orders=[];cooks=[];
+  const slots=2+(prog.slotLv|0);
+  for(let i=0;i<slots;i++)cooks.push({busy:null,ready:null,t:0,maxT:1});
+  served=0;goal=8+lvl+(boss?4:0);spawnT=0.35;timeLeft=55+lvl*2-(boss?8:0);holding=null;
+  show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);
+  state='play';last=performance.now();beep(660,.1);$('score').textContent=0;
+  $('hint').textContent='点下方菜牌开火 · 端起后点对应客人出餐';
+}
 function win(){if(state!=='play')return;const stars=timeLeft>20?3:timeLeft>8?2:1;finishWin(stars,40+stars*15+(boss?55:0)+served*5,'夜市打烊！');}
 function lose(msg){if(state!=='play')return;finishLose(msg);}
-function update(dt){if(served>=goal)return win();timeLeft-=dt;if(timeLeft<=0)return lose('打烊失败');spawnT-=dt;if(spawnT<=0&&orders.length<5){const m=MENU[(rng()*MENU.length)|0];orders.push({m,wait:10+(boss?0:3)-lvl*0.15,max:10+(boss?0:3)});spawnT=Math.max(0.7,2.2-lvl*0.08-(boss?0.6:0));}
-  for(const c of cooks){if(c.busy){c.t-=dt;if(c.t<=0){holding=c.busy;c.busy=null;toast('做好：'+holding.n);beep(880,.08);}}}
-  for(let i=orders.length-1;i>=0;i--){orders[i].wait-=dt;if(orders[i].wait<=0){orders.splice(i,1);score=Math.max(0,score-8);$('score').textContent=score;beep(180,.1,'triangle');toast('客人离开');}}}
-cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault();const p=posOf(e);
-  // menu buttons
-  const mw=W/MENU.length;if(p.y>H-100&&p.y<H-56){const mi=(p.x/mw)|0;const free=cooks.find(c=>!c.busy);if(!free){toast('灶台已满');return;}const m=MENU[mi];free.busy=m;free.t=Math.max(0.6,m.t-(prog.speedLv|0)*0.35);beep(600,.05);return;}
-  // serve to order
-  if(holding&&p.y>50&&p.y<140){const ow=(W-20)/Math.max(1,orders.length);for(let i=0;i<orders.length;i++){const x=10+i*ow;if(p.x>=x&&p.x<=x+ow-4){if(orders[i].m.n===holding.n){orders.splice(i,1);served++;const tip=10+lvl+(prog.tipLv|0)*4;score+=tip;$('score').textContent=score;holding=null;beep(900,.1);if(FX)FX.burst(sparks,x+ow/2,90,'#ffd34d',8);if(served>=goal)win();}else toast('菜品不符');return;}}}});
-function draw(){if(FX)FX.stage(ctx,W,H,'#ff5f6d','#5a2018');else{ctx.fillStyle='#5a2018';ctx.fillRect(0,0,W,H);}if(state!=='play'&&state!=='pause')return;
-  ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.textAlign='left';ctx.fillText('出'+served+'/'+goal+' 时'+Math.ceil(timeLeft)+(boss?' 👑节庆':'')+(holding?' 持:'+holding.n:''),10,22);
-  const ow=(W-20)/Math.max(1,orders.length||1);
-  for(let i=0;i<orders.length;i++){const o=orders[i];const x=10+i*ow;if(FX)FX.tile(ctx,x,50,ow-6,70,o.m.c,10);else{ctx.fillStyle=o.m.c;ctx.fillRect(x,50,ow-6,70);}ctx.fillStyle='#222';ctx.font='12px sans-serif';ctx.textAlign='center';ctx.fillText(o.m.n,x+(ow-6)/2,80);ctx.fillText(Math.ceil(o.wait)+'s',x+(ow-6)/2,100);}
-  // cooks
-  for(let i=0;i<cooks.length;i++){const c=cooks[i];const x=30+i*100,y=200;ctx.fillStyle='rgba(255,255,255,.15)';ctx.fillRect(x,y,80,50);ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.textAlign='center';ctx.fillText(c.busy?(c.busy.n+' '+c.t.toFixed(1)):'空灶',x+40,y+28);}
-  const mw=W/MENU.length;for(let i=0;i<MENU.length;i++){const m=MENU[i];if(FX)FX.tile(ctx,i*mw+4,H-96,mw-8,40,m.c,8);else{ctx.fillStyle=m.c;ctx.fillRect(i*mw+4,H-96,mw-8,40);}ctx.fillStyle='#222';ctx.font='12px sans-serif';ctx.textAlign='center';ctx.fillText(m.n,i*mw+mw/2,H-72);}
-  if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);}
+function update(dt){
+  if(served>=goal)return win();
+  timeLeft-=dt;if(timeLeft<=0)return lose('打烊失败');
+  spawnT-=dt;
+  if(spawnT<=0&&orders.length<5){
+    const m=MENU[(rng()*MENU.length)|0];
+    const maxW=10+(boss?0:3)-lvl*0.15;
+    orders.push({
+      m,wait:maxW,max:maxW,
+      hair:CUST_HAIR[(rng()*CUST_HAIR.length)|0],
+      shirt:CUST_SHIRT[(rng()*CUST_SHIRT.length)|0],
+      hat:(rng()<0.35)?((rng()*2)|0)+1:0,
+      ph:rng()*6.28
+    });
+    spawnT=Math.max(0.7,2.2-lvl*0.08-(boss?0.6:0));
+  }
+  const slots=cookSlotsLayout();
+  for(let i=0;i<cooks.length;i++){
+    const c=cooks[i];
+    if(c.busy){
+      c.t-=dt;
+      if(Math.random()<dt*5){
+        const sl=slots[i];
+        steams.push({x:sl.x+sl.w/2+(Math.random()-0.5)*22,y:sl.y+28,vy:18+Math.random()*14,r:4+Math.random()*4,a:0.65});
+      }
+      if(c.t<=0){
+        if(!holding){holding=c.busy;toast('出锅：'+holding.n);beep(880,.08);}
+        else{c.ready=c.busy;toast(c.ready.n+' 已做好');beep(780,.06);}
+        c.busy=null;
+      }
+    }
+  }
+  for(let i=steams.length-1;i>=0;i--){const s=steams[i];s.y-=s.vy*dt;s.x+=Math.sin(s.y*0.08)*8*dt;s.r+=4*dt;s.a-=dt*0.6;if(s.a<=0)steams.splice(i,1);}
+  for(let i=pops.length-1;i>=0;i--){const po=pops[i];po.y-=26*dt;po.a-=dt*1.2;if(po.a<=0)pops.splice(i,1);}
+  for(let i=orders.length-1;i>=0;i--){
+    orders[i].wait-=dt;
+    if(orders[i].wait<=0){
+      orders.splice(i,1);score=Math.max(0,score-8);$('score').textContent=score;
+      beep(180,.1,'triangle');toast('客人等太久离开了');
+    }
+  }
+}
+cv.addEventListener('pointerdown',e=>{
+  if(state!=='play')return;e.preventDefault();const p=posOf(e);
+  // Menu cards (y: 422..524)
+  const mw=W/MENU.length;
+  if(p.y>=420&&p.y<=528){
+    const mi=Math.max(0,Math.min(MENU.length-1,(p.x/mw)|0));
+    const free=cooks.find(c=>!c.busy&&!c.ready);
+    if(!free){toast('灶台已满');beep(220,.05,'square');return;}
+    const m=MENU[mi];free.busy=m;free.maxT=Math.max(0.6,m.t-(prog.speedLv|0)*0.35);free.t=free.maxT;
+    beep(600+mi*45,.05);return;
+  }
+  // Tap a ready stove to swap/grab
+  if(p.y>=248&&p.y<=340){
+    const slots=cookSlotsLayout();
+    for(let i=0;i<slots.length;i++){
+      const sl=slots[i],c=cooks[i];
+      if(c.ready&&p.x>=sl.x&&p.x<=sl.x+sl.w){
+        const tmp=holding;holding=c.ready;c.ready=tmp;beep(760,.06);toast('端起：'+holding.n);return;
+      }
+    }
+  }
+  // Serve to customer (y: 92..238)
+  if(holding&&p.y>=90&&p.y<=238&&orders.length){
+    const ow=(W-16)/orders.length;
+    for(let i=0;i<orders.length;i++){
+      const x=8+i*ow;
+      if(p.x>=x&&p.x<=x+ow){
+        if(orders[i].m.n===holding.n){
+          const cx=x+ow/2;
+          orders.splice(i,1);served++;
+          const tip=10+lvl+(prog.tipLv|0)*4;score+=tip;$('score').textContent=score;
+          holding=null;beep(900,.1);
+          pops.push({x:cx,y:150,t:'+'+tip+' 美味!',col:'#ffd34d',a:1});
+          if(FX)FX.burst(sparks,cx,155,'#ffd34d',12);
+          pullReadyCook();
+          if(served>=goal)win();
+        }else{toast('菜品不符');beep(210,.08,'square');}
+        return;
+      }
+    }
+  }
+});
+
+function drawFood(name,x,y,sc){
+  ctx.save();ctx.translate(x,y);ctx.scale(sc,sc);
+  if(name==='烤串'){
+    // Two sizzling skewers on bamboo sticks
+    ctx.strokeStyle='#e8c488';ctx.lineWidth=2.2;ctx.lineCap='round';
+    ctx.beginPath();ctx.moveTo(-14,12);ctx.lineTo(10,-12);ctx.moveTo(-8,14);ctx.lineTo(15,-9);ctx.stroke();
+    const pts=[[-6,4,'#d94e3b'],[-1,-1,'#f29e4c'],[4,-6,'#d94e3b'],[0,6,'#c93e30'],[5,1,'#5cb85c'],[10,-4,'#d94e3b']];
+    for(const [px,py,col] of pts){
+      ctx.fillStyle=col;rrect(ctx,px-4.5,py-3.5,9,7,3);ctx.fill();
+      ctx.fillStyle='rgba(255,235,190,.45)';ctx.fillRect(px-2.5,py-2,3,1.5);
+    }
+  }else if(name==='汤面'){
+    // Ceramic ramen bowl with golden broth, noodles, naruto & egg
+    ctx.fillStyle='#c83e37';ctx.beginPath();ctx.arc(0,2,14,0,Math.PI);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#fff6e8';ctx.beginPath();ctx.ellipse(0,2,14,5,0,0,7);ctx.fill();
+    ctx.fillStyle='#f6bd41';ctx.beginPath();ctx.ellipse(0,2.5,11.5,3.8,0,0,7);ctx.fill();
+    // Wavy noodles
+    ctx.strokeStyle='#ffe9a6';ctx.lineWidth=1.4;
+    ctx.beginPath();ctx.moveTo(-7,2);ctx.quadraticCurveTo(-3,0,0,3);ctx.quadraticCurveTo(4,5,7,1);ctx.stroke();
+    // Egg & naruto
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.ellipse(-5,0,4,2.8,0,0,7);ctx.fill();
+    ctx.fillStyle='#ff9f1c';ctx.beginPath();ctx.arc(-5,0,1.8,0,7);ctx.fill();
+    ctx.fillStyle='#ff8fa3';ctx.beginPath();ctx.arc(5,0,2.8,0,7);ctx.fill();
+    ctx.fillStyle='#4caf50';ctx.fillRect(-1,-1,3,1.5);ctx.fillRect(2,2,2.5,1.5);
+  }else if(name==='糖水'){
+    // Chilled sweet soup / boba cup with straw
+    ctx.strokeStyle='#ff6b9d';ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(2,-5);ctx.lineTo(6,-16);ctx.stroke();
+    ctx.fillStyle='rgba(220,248,255,.9)';
+    ctx.beginPath();ctx.moveTo(-9,-8);ctx.lineTo(9,-8);ctx.lineTo(7,12);ctx.lineTo(-7,12);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#7dd3fc';
+    ctx.beginPath();ctx.moveTo(-8,-3);ctx.lineTo(8,-3);ctx.lineTo(6.8,11);ctx.lineTo(-6.8,11);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#fde68a';ctx.beginPath();ctx.ellipse(0,-3,8,2.2,0,0,7);ctx.fill();
+    // Boba pearls
+    ctx.fillStyle='#3b2236';
+    for(const [bx,by] of [[-4,8],[0,9],[4,8],[-2,5],[3,5]]){ctx.beginPath();ctx.arc(bx,by,1.7,0,7);ctx.fill();}
+    ctx.fillStyle='rgba(255,255,255,.55)';ctx.fillRect(-6,-6,2,13);
+  }else{
+    // Crispy golden pan-fried dumplings on plate
+    ctx.fillStyle='#f8fafc';ctx.beginPath();ctx.ellipse(0,5,15,7.5,0,0,7);ctx.fill();
+    ctx.strokeStyle='#cbd5e1';ctx.lineWidth=1;ctx.stroke();
+    for(const [dx,dy,rot] of [[-6,2,-0.3],[5,1,0.3],[0,6,0]]){
+      ctx.save();ctx.translate(dx,dy);ctx.rotate(rot);
+      ctx.fillStyle='#fde68a';ctx.beginPath();ctx.ellipse(0,0,7,4.2,0,Math.PI,0);ctx.quadraticCurveTo(0,3.5,-7,0);ctx.fill();
+      ctx.fillStyle='#d97706';ctx.beginPath();ctx.ellipse(0,1.2,5.5,1.6,0,0,7);ctx.fill();
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+function drawNightMarketBg(now){
+  // Deep cozy dusk-to-night street backdrop
+  const sky=ctx.createLinearGradient(0,0,0,260);
+  sky.addColorStop(0,'#180d29');sky.addColorStop(0.55,'#321638');sky.addColorStop(1,'#4d1e2e');
+  ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+
+  // Distant glowing neon market signs & warm bokeh lights
+  ctx.save();
+  ctx.fillStyle='rgba(255,95,109,.16)';rrect(ctx,16,96,54,28,4);ctx.fill();
+  ctx.strokeStyle='rgba(255,140,148,.32)';ctx.lineWidth=1.2;ctx.stroke();
+  ctx.fillStyle='rgba(79,195,247,.14)';rrect(ctx,W-72,102,56,26,4);ctx.fill();
+  ctx.strokeStyle='rgba(125,211,252,.32)';ctx.stroke();
+  for(let i=0;i<9;i++){
+    const bx=22+i*40,by=130+(i%3)*18;
+    const bg=ctx.createRadialGradient(bx,by,1,bx,by,16);
+    bg.addColorStop(0,i%2?'rgba(255,211,77,.18)':'rgba(255,107,107,.16)');bg.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=bg;ctx.beginPath();ctx.arc(bx,by,16,0,7);ctx.fill();
+  }
+  ctx.restore();
+
+  // Red & Cream Striped Stall Awning overhead (y=44..72)
+  const stripeW=30;
+  for(let i=0;i<Math.ceil(W/stripeW);i++){
+    const sx=i*stripeW;
+    ctx.fillStyle=i%2===0?'#d93848':'#fff3df';
+    ctx.fillRect(sx,44,stripeW,22);
+    ctx.beginPath();ctx.arc(sx+stripeW/2,66,stripeW/2,0,Math.PI);ctx.fill();
+  }
+  // Awning shadow
+  const ash=ctx.createLinearGradient(0,72,0,90);
+  ash.addColorStop(0,'rgba(20,5,15,.48)');ash.addColorStop(1,'rgba(20,5,15,0)');
+  ctx.fillStyle=ash;ctx.fillRect(0,72,W,18);
+
+  // Curved Lantern String & Swaying Glowing Paper Lanterns
+  ctx.strokeStyle='rgba(40,15,20,.7)';ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.moveTo(0,68);ctx.quadraticCurveTo(W/2,84,W,68);ctx.stroke();
+  const lxList=[42,132,228,318];
+  lxList.forEach((lx,idx)=>{
+    const ly=73+Math.sin((lx/W)*Math.PI)*7;
+    const sway=Math.sin(now*2.2+idx*1.3)*0.11;
+    ctx.save();ctx.translate(lx,ly);ctx.rotate(sway);
+    const lg=ctx.createRadialGradient(0,12,2,0,12,34);
+    lg.addColorStop(0,idx%2===0?'rgba(255,120,90,.42)':'rgba(255,210,100,.42)');lg.addColorStop(1,'rgba(255,100,60,0)');
+    ctx.fillStyle=lg;ctx.beginPath();ctx.arc(0,12,34,0,7);ctx.fill();
+    ctx.fillStyle=idx%2===0?'#e63946':'#f59e0b';
+    ctx.beginPath();ctx.ellipse(0,11,10,12,0,0,7);ctx.fill();
+    ctx.strokeStyle='rgba(255,235,170,.45)';ctx.lineWidth=1;
+    ctx.beginPath();ctx.ellipse(0,11,5,12,0,0,7);ctx.stroke();
+    ctx.fillStyle='#ffd34d';ctx.fillRect(-5,-2,10,3);ctx.fillRect(-4,22,8,3);
+    ctx.strokeStyle='#ffd34d';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(0,25);ctx.lineTo(0,31);ctx.stroke();
+    ctx.restore();
+  });
+
+  // Wooden Street Stall Counter & Kitchen Zone (y=232..H)
+  const cg=ctx.createLinearGradient(0,232,0,H);
+  cg.addColorStop(0,'#6e3b26');cg.addColorStop(0.08,'#4e271c');cg.addColorStop(0.65,'#2d161a');cg.addColorStop(1,'#1e0e14');
+  ctx.fillStyle=cg;ctx.fillRect(0,232,W,H-232);
+  // Counter wood trim highlight
+  ctx.fillStyle='#a85d3b';ctx.fillRect(0,230,W,7);
+  ctx.fillStyle='rgba(255,220,160,.28)';ctx.fillRect(0,230,W,2);
+}
+
+function drawCustomer(o,x,w,now){
+  const cx=x+w/2,ratio=Math.max(0,o.wait/o.max);
+  const bob=Math.sin(now*3.6+o.ph)*(ratio<0.3?2.8:1.6);
+  const wantMatch=holding&&holding.n===o.m.n;
+
+  // Customer body behind counter (y=172..230)
+  ctx.save();ctx.translate(cx,205+bob);
+  // Shoulders / outfit
+  ctx.fillStyle=o.shirt;
+  ctx.beginPath();ctx.moveTo(-19,25);ctx.quadraticCurveTo(-18,4,0,2);ctx.quadraticCurveTo(18,4,19,25);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='rgba(255,255,255,.22)';ctx.lineWidth=1.2;ctx.stroke();
+  // Head
+  ctx.fillStyle=ratio<0.25?'#ffd2c4':'#ffe5cc';
+  ctx.beginPath();ctx.arc(0,-10,14,0,7);ctx.fill();
+  // Hair
+  ctx.fillStyle=o.hair;
+  ctx.beginPath();ctx.arc(0,-13,14.5,Math.PI*0.95,Math.PI*2.05);ctx.fill();
+  if(o.hat===1){
+    ctx.fillStyle='#f4a261';ctx.beginPath();ctx.ellipse(0,-22,13,4,0,0,7);ctx.fill();
+  }else if(o.hat===2){
+    ctx.fillStyle='#e63946';ctx.fillRect(-10,-25,20,5);
+  }
+  // Expressive face based on patience
+  const blink=Math.sin(now*1.1+o.ph)>0.96;
+  ctx.fillStyle='#2a1612';
+  if(blink){ctx.fillRect(-6,-10,3.5,1.3);ctx.fillRect(2.5,-10,3.5,1.3);}
+  else{
+    ctx.beginPath();ctx.arc(-4.5,-10,2.1,0,7);ctx.arc(4.5,-10,2.1,0,7);ctx.fill();
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(-5.2,-10.7,0.8,0,7);ctx.arc(3.8,-10.7,0.8,0,7);ctx.fill();
+  }
+  // Cheeks & Mouth
+  ctx.fillStyle='rgba(255,110,120,.32)';ctx.beginPath();ctx.arc(-8.5,-6.5,2.2,0,7);ctx.arc(8.5,-6.5,2.2,0,7);ctx.fill();
+  ctx.strokeStyle='#6d2e26';ctx.lineWidth=1.5;ctx.beginPath();
+  if(ratio>0.5){ctx.arc(0,-6.5,3.8,0.15,Math.PI-0.15);}
+  else if(ratio>0.25){ctx.moveTo(-3.5,-5);ctx.lineTo(3.5,-5);}
+  else{ctx.arc(0,-2.5,3.5,Math.PI+0.25,-0.25);}
+  ctx.stroke();
+  if(ratio<0.35){
+    // Sweat drop
+    ctx.fillStyle='#7dd3fc';ctx.beginPath();ctx.moveTo(11,-17);ctx.quadraticCurveTo(14,-12,11,-10);ctx.quadraticCurveTo(8,-12,11,-17);ctx.fill();
+  }
+  ctx.restore();
+
+  // Speech Bubble above customer (y=98..164)
+  const bx=x+3,bw=Math.max(46,w-6),by=98,bh=66;
+  ctx.save();
+  if(wantMatch){
+    ctx.shadowColor='#ffd34d';ctx.shadowBlur=12;
+  }
+  ctx.fillStyle=wantMatch?'#fffbeb':'#fff7ed';
+  rrect(ctx,bx,by,bw,bh,12);ctx.fill();
+  ctx.shadowBlur=0;
+  ctx.strokeStyle=wantMatch?'#f59e0b':(ratio<0.25?'#ef4444':'#d6a382');
+  ctx.lineWidth=wantMatch?2.6:1.5;ctx.stroke();
+  // Bubble pointer tail
+  ctx.fillStyle=wantMatch?'#fffbeb':'#fff7ed';
+  ctx.beginPath();ctx.moveTo(cx-5,by+bh-1);ctx.lineTo(cx,by+bh+7);ctx.lineTo(cx+5,by+bh-1);ctx.fill();
+
+  // Custom-drawn food icon inside bubble
+  drawFood(o.m.n,cx,by+23,0.9);
+  ctx.fillStyle='#3e1b12';ctx.font='bold 11px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(o.m.n,cx,by+47);
+  // Patience bar inside bubble bottom
+  ctx.fillStyle='rgba(0,0,0,.14)';rrect(ctx,bx+6,by+56,bw-12,5,2.5);ctx.fill();
+  ctx.fillStyle=ratio>0.5?'#22c55e':(ratio>0.25?'#f59e0b':'#ef4444');
+  rrect(ctx,bx+6,by+56,(bw-12)*ratio,5,2.5);ctx.fill();
+  ctx.restore();
+}
+
+function draw(){
+  const now=performance.now()*0.001;
+  drawNightMarketBg(now);
+  if(state!=='play'&&state!=='pause')return;
+
+  // Top HUD Glass Pill (y=6..38)
+  ctx.fillStyle='rgba(20,8,24,.82)';rrect(ctx,8,6,W-16,32,12);ctx.fill();
+  ctx.strokeStyle='rgba(255,190,130,.35)';ctx.lineWidth=1.2;ctx.stroke();
+  ctx.fillStyle='#fff6e8';ctx.font='bold 12px sans-serif';ctx.textAlign='left';ctx.textBaseline='middle';
+  ctx.fillText((boss?'👑节庆 · ':'')+'出餐 '+served+'/'+goal,18,22);
+  // Timer bar on right
+  const tCol=timeLeft<12?'#ff6b6b':'#ffd34d';
+  ctx.textAlign='right';ctx.fillStyle=tCol;ctx.font='bold 13px sans-serif';
+  ctx.fillText('⏱ '+Math.ceil(timeLeft)+'s',W-18,22);
+
+  // Customers & Speech Bubbles
+  if(orders.length){
+    const ow=(W-16)/orders.length;
+    for(let i=0;i<orders.length;i++)drawCustomer(orders[i],8+i*ow,ow,now);
+  }
+
+  // Sizzling Stoves / Wok Stations (y=252..336)
+  const slots=cookSlotsLayout();
+  for(let i=0;i<cooks.length;i++){
+    const c=cooks[i],sl=slots[i],cx=sl.x+sl.w/2,cy=sl.y+sl.h/2;
+    ctx.save();
+    // Stove housing
+    ctx.fillStyle=c.ready?'#3f2b14':'#261519';
+    rrect(ctx,sl.x,sl.y,sl.w,sl.h,12);ctx.fill();
+    ctx.strokeStyle=c.ready?'#ffd34d':(c.busy?'#ff7b54':'rgba(255,200,160,.24)');
+    ctx.lineWidth=c.ready?2.4:1.4;ctx.stroke();
+
+    // Glowing burner / iron grill plate
+    if(c.busy){
+      const fg=ctx.createRadialGradient(cx,sl.y+44,4,cx,sl.y+44,28);
+      fg.addColorStop(0,'rgba(255,120,40,.55)');fg.addColorStop(1,'rgba(255,80,20,0)');
+      ctx.fillStyle=fg;ctx.beginPath();ctx.arc(cx,sl.y+44,28,0,7);ctx.fill();
+    }
+    ctx.fillStyle='#190e12';ctx.beginPath();ctx.ellipse(cx,sl.y+42,Math.min(26,sl.w*0.38),18,0,0,7);ctx.fill();
+    ctx.strokeStyle='#4e3338';ctx.lineWidth=1.5;ctx.stroke();
+
+    if(c.busy){
+      drawFood(c.busy.n,cx,sl.y+38,0.88);
+      const pct=Math.max(0,1-c.t/(c.maxT||1));
+      ctx.fillStyle='rgba(255,255,255,.16)';rrect(ctx,sl.x+8,sl.y+67,sl.w-16,7,3);ctx.fill();
+      ctx.fillStyle='#ff9f43';rrect(ctx,sl.x+8,sl.y+67,(sl.w-16)*pct,7,3);ctx.fill();
+      ctx.fillStyle='#ffe8cc';ctx.font='bold 10px sans-serif';ctx.textAlign='center';
+      ctx.fillText(c.t.toFixed(1)+'s',cx,sl.y+12);
+    }else if(c.ready){
+      drawFood(c.ready.n,cx,sl.y+36,0.95);
+      ctx.fillStyle='#ffd34d';ctx.font='bold 11px sans-serif';ctx.textAlign='center';
+      ctx.fillText('完成! 点取',cx,sl.y+72);
+    }else{
+      ctx.fillStyle='rgba(255,220,190,.42)';ctx.font='bold 11px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillText('空灶',cx,sl.y+42);
+    }
+    ctx.restore();
+  }
+
+  // Rising steam wisps
+  for(const s of steams){
+    ctx.save();ctx.globalAlpha=Math.max(0,s.a*0.5);
+    ctx.fillStyle='#fff6eb';ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,7);ctx.fill();ctx.restore();
+  }
+
+  // Chef's Serving Tray (y=348..408)
+  ctx.save();
+  ctx.fillStyle=holding?'rgba(74,34,24,.94)':'rgba(32,16,22,.85)';
+  rrect(ctx,16,350,W-32,56,14);ctx.fill();
+  ctx.strokeStyle=holding?'#ffd34d':'rgba(255,200,160,.28)';ctx.lineWidth=holding?2:1.2;ctx.stroke();
+  if(holding){
+    drawFood(holding.n,64,378,1.08);
+    ctx.textAlign='left';ctx.textBaseline='middle';
+    ctx.fillStyle='#ffd34d';ctx.font='bold 14px sans-serif';
+    ctx.fillText('端起：'+holding.n,100,370);
+    ctx.fillStyle='#fff3df';ctx.font='11px sans-serif';
+    ctx.fillText('点上方高亮气泡的客人出餐!',100,389);
+  }else{
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillStyle='#d9b8a6';ctx.font='bold 12px sans-serif';
+    ctx.fillText('🍽️ 出餐托盘空闲 · 点击下方菜单开始烹饪',W/2,378);
+  }
+  ctx.restore();
+
+  // 4 Tactile Night-Market Menu Cards (y=422..524)
+  const mw=W/MENU.length;
+  for(let i=0;i<MENU.length;i++){
+    const m=MENU[i],x=i*mw+5,w=mw-10,y=424,h=98;
+    ctx.save();
+    if(FX)FX.shadow(ctx,x+w/2,y+h+2,w*0.42,5);
+    const mg=ctx.createLinearGradient(0,y,0,y+h);
+    mg.addColorStop(0,'#422226');mg.addColorStop(1,'#261216');
+    ctx.fillStyle=mg;rrect(ctx,x,y,w,h,14);ctx.fill();
+    ctx.strokeStyle=m.c;ctx.lineWidth=1.8;ctx.stroke();
+    // Colored top neon strip
+    ctx.fillStyle=m.c;rrect(ctx,x+10,y+5,w-20,4,2);ctx.fill();
+    drawFood(m.n,x+w/2,y+40,1.05);
+    ctx.fillStyle='#fff7ed';ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(m.n,x+w/2,y+73);
+    const ct=Math.max(0.6,m.t-(prog.speedLv|0)*0.35);
+    ctx.fillStyle='#e2bfb0';ctx.font='10px sans-serif';
+    ctx.fillText(ct.toFixed(1)+'s',x+w/2,y+88);
+    ctx.restore();
+  }
+
+  // Floating tip popups & sparks
+  for(const po of pops){
+    ctx.save();ctx.globalAlpha=Math.max(0,Math.min(1,po.a));
+    ctx.font='bold 13px sans-serif';ctx.textAlign='center';
+    ctx.strokeStyle='rgba(25,8,12,.9)';ctx.lineWidth=3;ctx.strokeText(po.t,po.x,po.y);
+    ctx.fillStyle=po.col;ctx.fillText(po.t,po.x,po.y);ctx.restore();
+  }
+  if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);
+}
 window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);served=goal;win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,score,boss,served,goal,timeLeft}}};
 
 function finishWin(stars,gain,title){state='over';const prev=prog.stars[lvl]|0;if(stars>prev)prog.stars[lvl]=stars;prog.coins+=gain;if(lvl>=prog.unlock&&lvl<TOTAL)prog.unlock=lvl+1;saveProg(prog);if(score>best){best=score;UI.storageSet(HK,best);$('best').textContent=best;}$('overH').textContent=title||'过关！';$('finalScore').textContent='★'.repeat(stars);$('overText').textContent='关卡 '+lvl+' · +'+gain+'币';show('overScr',true);beep(880,.2);}

@@ -2359,7 +2359,9 @@ const Kit=(function(){
 
 const W=360,H=420;
 const cv=$('cv'),ctx=cv.getContext('2d');if(FX)FX.hidpi(cv,ctx,W,H);else{cv.width=W;cv.height=H;}
-const COLS=['#ef5350','#42a5f5','#66bb6a','#ffee58','#ab47bc','#ff7043'];
+const COLS=['#ff4d6d','#38bdf8','#4ade80','#facc15','#c084fc','#fb923c'];
+const DARK_COLS=['#7f1d32','#0c4a6e','#14532d','#713f12','#581c87','#7c2d12'];
+const SYMS=['♪','♫','★','◆','▲','●'];
 const LV=[
  {need:4,n:4,spd:700},{need:5,n:4,spd:650},{need:5,n:4,spd:600},{need:6,n:4,spd:550},
  {boss:{name:'乱序闪影',need:5,n:4,spd:500,chaos:1}},
@@ -2369,47 +2371,288 @@ const LV=[
  {boss:{name:'终极乱拍',need:8,n:6,spd:300,chaos:1,dual:1}}
 ];
 let L,seq,input,phase,lives,score,ended,raf=0,last=0,fast=1,need,round,boss,lit,litT,playI,waitIn,sparks,nPad;
-function start(i){L=LV[i];score=0;ended=false;seq=[];input=[];phase='show';round=0;sparks=[];lives=3+Kit.up('life');lit=-1;litT=0;playI=0;waitIn=0;
+let ripples=[],notes=[],eq=Array(14).fill(0.18),mascotBounce=0,mood='idle',moodT=0,shakeT=0;
+
+function rrect(c,x,y,w,h,r){c.beginPath();if(c.roundRect)c.roundRect(x,y,w,h,r);else c.rect(x,y,w,h);}
+function pulseBeat(padIdx,isGood){
+  mascotBounce=1;
+  for(let k=0;k<eq.length;k++)eq[k]=Math.max(eq[k],0.35+Math.random()*0.65);
+  if(padIdx>=0){
+    const Lyt=padLayout();
+    const c=padIdx%Lyt.cols,r=(padIdx/Lyt.cols)|0;
+    const cx=Lyt.ox+c*Lyt.tw+Lyt.tw/2,cy=Lyt.oy+r*Lyt.th+Lyt.th/2;
+    const col=COLS[padIdx%COLS.length];
+    ripples.push({x:cx,y:cy,r:14,maxR:Math.min(Lyt.tw,Lyt.th)*0.62,col,a:1});
+    if(FX)FX.burst(sparks,cx,cy,col,isGood?10:6);
+    notes.push({x:W/2+(Math.random()-0.5)*56,y:58,vy:28+Math.random()*16,t:SYMS[padIdx%SYMS.length],col,a:1});
+  }
+}
+function start(i){
+  L=LV[i];score=0;ended=false;seq=[];input=[];phase='show';round=0;sparks=[];ripples=[];notes=[];
+  lives=3+Kit.up('life');lit=-1;litT=0;playI=0;waitIn=0;mascotBounce=0;mood='idle';moodT=0;shakeT=0;
   const b=L.boss||L;need=b.need;nPad=b.n;boss=L.boss?{name:L.boss.name}:null;
-  nextRound();hud();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);}
-function nextRound(){const b=L.boss||L;seq.push(Math.random()*nPad|0);if(UI.expert)seq.push(Math.random()*nPad|0);if(b.dual&&seq.length%3===0)seq.push(Math.random()*nPad|0);
-  input=[];phase='show';playI=0;waitIn=.4;round=seq.length;Kit.sfx('tap');}
-function padLayout(){const cols=nPad<=4?2:3,rows=Math.ceil(nPad/cols);const pad=16,tw=(W-pad*2)/cols,th=Math.min(100,(H-80)/rows);
-  return{cols,rows,tw,th,ox:pad,oy:50};}
+  nextRound();hud();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);
+}
+function nextRound(){
+  const b=L.boss||L;seq.push(Math.random()*nPad|0);
+  if(UI.expert)seq.push(Math.random()*nPad|0);
+  if(b.dual&&seq.length%3===0)seq.push(Math.random()*nPad|0);
+  input=[];phase='show';playI=0;waitIn=.4;round=seq.length;Kit.sfx('tap');
+}
+function padLayout(){
+  const cols=nPad<=4?2:3,rows=Math.ceil(nPad/cols);
+  const ox=20,oy=164,tw=(W-ox*2)/cols,th=Math.min(114,(H-oy-18)/rows);
+  return{cols,rows,tw,th,ox,oy};
+}
 function pos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
-cv.addEventListener('pointerdown',e=>{e.preventDefault();if(Kit.state!=='play'||ended||phase!=='input')return;
-  const p=pos(e),Lyt=padLayout();const c=((p.x-Lyt.ox)/Lyt.tw)|0,r=((p.y-Lyt.oy)/Lyt.th)|0;
-  if(c<0||r<0||c>=Lyt.cols||r>=Lyt.rows)return;const i=r*Lyt.cols+c;if(i>=nPad)return;
-  lit=i;litT=.2;input.push(i);Kit.sfx('tap');score+=5;
-  const idx=input.length-1;if(input[idx]!==seq[idx]){lives--;Kit.sfx('bad');
-    if(Kit.up('hint')&&lives>0){Kit.toast('提示：看闪');phase='show';playI=0;input=[];waitIn=.3;hud();return;}
-    if(lives<=0)return endLv(false,'记错序列');phase='show';playI=0;input=[];waitIn=.4;hud();return;}
-  if(input.length===seq.length){Kit.sfx('good');if(seq.length>=need)return endLv(true);
-    setTimeout(()=>{if(!ended)nextRound();},400);}
-  hud();});
-function upd(dt){if(ended)return;const b=L.boss||L;const spd=(b.spd)*(1+Kit.up('slow')*.25);
-  if(litT>0)litT-=dt;if(phase==='show'){waitIn-=dt;if(waitIn<=0){
-    if(playI>=seq.length){phase='input';lit=-1;return;}
-    lit=seq[playI];if(b.chaos&&Math.random()<.2)lit=Math.random()*nPad|0;
-    litT=spd/1000*.55;Kit.tone&&Kit.tone(330+lit*80,.08,'square',.08);playI++;waitIn=spd/1000;}}
-  hud();}
-function hud(){$('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('hitT').textContent=seq.length+'/'+need;$('score').textContent=score;
-  $('goalLbl').textContent=boss?'👑 '+boss.name:'轮次 '+seq.length+'/'+need;$('progI').style.width=Math.min(100,seq.length/need*100)+'%';
-  $('infoT').textContent=phase==='show'?'看':'点';}
-function endLv(won,why){if(ended)return;ended=true;
+cv.addEventListener('pointerdown',e=>{
+  e.preventDefault();if(Kit.state!=='play'||ended||phase!=='input')return;
+  const p=pos(e),Lyt=padLayout();
+  const c=Math.floor((p.x-Lyt.ox)/Lyt.tw),r=Math.floor((p.y-Lyt.oy)/Lyt.th);
+  if(c<0||r<0||c>=Lyt.cols||r>=Lyt.rows)return;
+  const i=r*Lyt.cols+c;if(i>=nPad)return;
+  lit=i;litT=.22;input.push(i);
+  Kit.tone&&Kit.tone(330+i*80,.09,'triangle',.1);
+  score+=5;
+  const idx=input.length-1;
+  if(input[idx]!==seq[idx]){
+    lives--;Kit.sfx('bad');mood='bad';moodT=0.8;shakeT=0.24;
+    if(Kit.up('hint')&&lives>0){Kit.toast('提示：看闪');phase='show';playI=0;input=[];waitIn=.35;hud();return;}
+    if(lives<=0)return endLv(false,'记错序列');
+    phase='show';playI=0;input=[];waitIn=.45;hud();return;
+  }
+  pulseBeat(i,true);
+  if(input.length===seq.length){
+    Kit.sfx('good');mood='happy';moodT=0.75;
+    if(seq.length>=need)return endLv(true);
+    setTimeout(()=>{if(!ended)nextRound();},420);
+  }
+  hud();
+});
+function upd(dt){
+  if(ended)return;
+  const b=L.boss||L;const spd=(b.spd)*(1+Kit.up('slow')*.25);
+  if(litT>0)litT=Math.max(0,litT-dt);
+  if(mascotBounce>0)mascotBounce=Math.max(0,mascotBounce-dt*4.5);
+  if(moodT>0){moodT=Math.max(0,moodT-dt);if(moodT<=0)mood='idle';}
+  if(shakeT>0)shakeT=Math.max(0,shakeT-dt);
+  for(let k=0;k<eq.length;k++)eq[k]=Math.max(0.14,eq[k]-dt*1.6);
+  for(let i=ripples.length-1;i>=0;i--){const rp=ripples[i];rp.r+=(rp.maxR-rp.r)*Math.min(1,dt*10)+28*dt;rp.a-=dt*2.8;if(rp.a<=0)ripples.splice(i,1);}
+  for(let i=notes.length-1;i>=0;i--){const nt=notes[i];nt.y-=nt.vy*dt;nt.a-=dt*1.2;if(nt.a<=0)notes.splice(i,1);}
+  if(phase==='show'){
+    waitIn-=dt;
+    if(waitIn<=0){
+      if(playI>=seq.length){phase='input';lit=-1;return;}
+      lit=seq[playI];if(b.chaos&&Math.random()<.2)lit=Math.random()*nPad|0;
+      litT=spd/1000*.55;
+      Kit.tone&&Kit.tone(330+lit*80,.08,'square',.08);
+      pulseBeat(lit,false);
+      playI++;waitIn=spd/1000;
+    }
+  }
+  hud();
+}
+function hud(){
+  $('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('hitT').textContent=seq.length+'/'+need;$('score').textContent=score;
+  $('goalLbl').textContent=boss?'👑 '+boss.name:'轮次 '+seq.length+'/'+need;
+  $('progI').style.width=Math.min(100,seq.length/need*100)+'%';
+  $('infoT').textContent=phase==='show'?'看':'点';
+}
+function endLv(won,why){
+  if(ended)return;ended=true;
   if(won){const st=lives>=3?3:lives>=2?2:1;setTimeout(()=>Kit.win(st,score,boss?'击败 '+boss.name:'轮次 '+seq.length),300);}
-  else setTimeout(()=>Kit.lose(why,score),250);}
-function frame(t){const dt=Math.min(.033,(t-last)/1000);last=t;if(Kit.state==='play'&&!ended)for(let k=0;k<fast;k++){if(!ended)upd(dt);}draw();raf=requestAnimationFrame(frame);}
-/* ART DOM-2 */var smBg=null,smBgKey='';
-function ensureSmBg(){var k=W+'x'+H;if(smBg&&smBgKey===k)return smBg;smBgKey=k;var c=document.createElement('canvas');c.width=W;c.height=H;var g=c.getContext('2d');if(FX)FX.stage(g,W,H,'#2e7d32','#1b5e20');else{g.fillStyle='#1b5e20';g.fillRect(0,0,W,H);}smBg=c;return smBg;}
+  else setTimeout(()=>Kit.lose(why,score),250);
+}
+function frame(t){
+  const dt=Math.min(.033,(t-last)/1000);last=t;
+  if(Kit.state==='play'&&!ended)for(let k=0;k<fast;k++){if(!ended)upd(dt);}
+  draw();raf=requestAnimationFrame(frame);
+}
+
+function drawDJMascot(now){
+  const cx=W/2,baseY=78;
+  const bounce=-Math.sin(mascotBounce*Math.PI)*9+Math.sin(now*3.2)*2;
+  const cy=baseY+bounce;
+  const activeCol=(lit>=0&&litT>0)?COLS[lit%COLS.length]:(boss?'#facc15':'#38bdf8');
+
+  ctx.save();
+  // Grounded contact shadow
+  if(FX)FX.shadow(ctx,cx,114,34,7);
+  else{ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.ellipse(cx,114,34,7,0,0,7);ctx.fill();}
+
+  ctx.translate(cx,cy);
+  // Headphone arc band
+  ctx.strokeStyle='#1e1b4b';ctx.lineWidth=7;
+  ctx.beginPath();ctx.arc(0,-4,32,Math.PI*1.08,Math.PI*1.92);ctx.stroke();
+  ctx.strokeStyle=activeCol;ctx.lineWidth=2.5;
+  ctx.beginPath();ctx.arc(0,-4,32,Math.PI*1.12,Math.PI*1.88);ctx.stroke();
+
+  // Padded neon headphone earcups (left & right)
+  for(const side of [-1,1]){
+    ctx.fillStyle='#1e1b4b';rrect(ctx,side*31-6,-12,12,24,6);ctx.fill();
+    ctx.strokeStyle=activeCol;ctx.lineWidth=2;ctx.stroke();
+    ctx.fillStyle=activeCol;ctx.beginPath();ctx.arc(side*31,0,3.2,0,7);ctx.fill();
+  }
+
+  // Cute cyber-cat ears
+  for(const side of [-1,1]){
+    ctx.fillStyle='#f8fafc';
+    ctx.beginPath();ctx.moveTo(side*10,-23);ctx.lineTo(side*23,-38);ctx.lineTo(side*24,-14);ctx.closePath();ctx.fill();
+    ctx.fillStyle=boss?'#f43f5e':'#ff5fa2';
+    ctx.beginPath();ctx.moveTo(side*13,-22);ctx.lineTo(side*20,-32);ctx.lineTo(side*21,-17);ctx.closePath();ctx.fill();
+  }
+
+  // Rounded 3-tone mascot head
+  const hg=ctx.createRadialGradient(-8,-12,4,0,0,30);
+  hg.addColorStop(0,'#ffffff');hg.addColorStop(0.7,'#e2e8f0');hg.addColorStop(1,'#94a3b8');
+  ctx.fillStyle=hg;ctx.beginPath();ctx.ellipse(0,0,28,24,0,0,7);ctx.fill();
+  ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=1.4;ctx.stroke();
+
+  // Dark glossy visor face screen
+  ctx.fillStyle='#0f172a';rrect(ctx,-20,-11,40,22,10);ctx.fill();
+  ctx.strokeStyle=activeCol;ctx.lineWidth=1.5;ctx.stroke();
+
+  // Expressive animated eyes & mouth inside visor
+  const lookX=(lit>=0&&litT>0)?(((lit%(nPad<=4?2:3))-(nPad<=4?0.5:1))*3.5):0;
+  ctx.save();ctx.translate(lookX,0);
+  if(mood==='bad'){
+    // Dizzy X eyes & wavy mouth
+    ctx.strokeStyle='#ff4d6d';ctx.lineWidth=2.2;ctx.lineCap='round';
+    for(const ex of [-9,9]){
+      ctx.beginPath();ctx.moveTo(ex-3,-5);ctx.lineTo(ex+3,1);ctx.moveTo(ex+3,-5);ctx.lineTo(ex-3,1);ctx.stroke();
+    }
+    ctx.beginPath();ctx.moveTo(-5,6);ctx.quadraticCurveTo(0,3,5,6);ctx.stroke();
+  }else if(mood==='happy'){
+    // Happy ^ ^ eyes & wide grin
+    ctx.strokeStyle='#4ade80';ctx.lineWidth=2.4;ctx.lineCap='round';
+    for(const ex of [-9,9]){ctx.beginPath();ctx.arc(ex,-1,4,Math.PI+0.3,-0.3);ctx.stroke();}
+    ctx.fillStyle='#4ade80';ctx.beginPath();ctx.arc(0,4,4.5,0,Math.PI);ctx.fill();
+  }else{
+    // Glowing expressive eyes (blink periodically)
+    const blink=Math.sin(now*1.1)>0.96;
+    ctx.fillStyle=activeCol;
+    if(blink){ctx.fillRect(-12,-3,6,1.8);ctx.fillRect(6,-3,6,1.8);}
+    else{
+      ctx.beginPath();ctx.ellipse(-9,-2.5,3.4,4,0,0,7);ctx.ellipse(9,-2.5,3.4,4,0,0,7);ctx.fill();
+      ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(-10,-4,1.2,0,7);ctx.arc(8,-4,1.2,0,7);ctx.fill();
+    }
+    // Mouth: open singing during show flash, cute smile during input
+    if(phase==='show'&&litT>0){
+      ctx.fillStyle='#ff5fa2';ctx.beginPath();ctx.ellipse(0,5.5,4,3,0,0,7);ctx.fill();
+    }else{
+      ctx.strokeStyle='#e2e8f0';ctx.lineWidth=1.6;ctx.lineCap='round';
+      ctx.beginPath();ctx.arc(0,3.5,3.8,0.2,Math.PI-0.2);ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  // Boss glowing mini-crown above head
+  if(boss){
+    ctx.fillStyle='#facc15';
+    ctx.beginPath();ctx.moveTo(-10,-28);ctx.lineTo(-12,-38);ctx.lineTo(-4,-32);ctx.lineTo(0,-40);ctx.lineTo(4,-32);ctx.lineTo(12,-38);ctx.lineTo(10,-28);ctx.closePath();ctx.fill();
+  }
+  ctx.restore();
+}
+
 function draw(){
-  /* ART DOM-2 */ctx.drawImage(ensureSmBg(),0,0);
+  const now=performance.now()*0.001;
+  ctx.save();
+  if(shakeT>0)ctx.translate((Math.random()-0.5)*6,(Math.random()-0.5)*6);
+
+  // Rich Synthwave Studio Stage Backdrop
+  const bg=ctx.createLinearGradient(0,0,0,H);
+  bg.addColorStop(0,boss?'#2b0b2e':'#130d2e');
+  bg.addColorStop(0.4,boss?'#3b123f':'#1f1647');
+  bg.addColorStop(1,'#0c0a1d');
+  ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+
+  // Soft stage spotlight cones
+  for(const [sx,col] of [[70,'rgba(56,189,248,.11)'],[W-70,'rgba(244,114,182,.11)']]){
+    const sg=ctx.createRadialGradient(sx,0,6,sx,95,120);
+    sg.addColorStop(0,col);sg.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=sg;ctx.fillRect(0,0,W,160);
+  }
+
+  // 14-Band Pulsing Equalizer Bars behind mascot
+  const eqW=14,eqGap=8,eqStart=(W-(14*eqW+13*eqGap))/2;
+  for(let k=0;k<eq.length;k++){
+    const ex=eqStart+k*(eqW+eqGap);
+    const idleH=0.12+0.08*Math.abs(Math.sin(now*3+k*0.6));
+    const h=Math.max(idleH,eq[k])*78;
+    const eg=ctx.createLinearGradient(0,118-h,0,118);
+    eg.addColorStop(0,boss?'#facc15':'#38bdf8');
+    eg.addColorStop(1,boss?'rgba(244,63,94,.25)':'rgba(192,132,252,.22)');
+    ctx.fillStyle=eg;rrect(ctx,ex,118-h,eqW,h,4);ctx.fill();
+  }
+
+  // Animated DJ Mascot
+  drawDJMascot(now);
+
+  // Floating Musical Notes from mascot
+  for(const nt of notes){
+    ctx.save();ctx.globalAlpha=Math.max(0,nt.a);ctx.fillStyle=nt.col;
+    ctx.font='bold 16px sans-serif';ctx.textAlign='center';ctx.fillText(nt.t,nt.x,nt.y);ctx.restore();
+  }
+
+  // Phase Status Pill (y=124..148)
+  const isShow=phase==='show';
+  ctx.fillStyle='rgba(12,10,30,.86)';rrect(ctx,58,124,W-116,24,12);ctx.fill();
+  ctx.strokeStyle=isShow?'#facc15':'#4ade80';ctx.lineWidth=1.3;ctx.stroke();
+  ctx.fillStyle=isShow?'#fef08a':'#bbf7d0';ctx.font='bold 11.5px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(isShow?'👀 仔细聆听并记住节拍...':('👆 轮到你了! 进度 '+input.length+'/'+seq.length),W/2,136);
+
+  // Sleek Beveled DJ Launchpad Console Deck (y=154..410)
+  const deckG=ctx.createLinearGradient(0,154,0,410);
+  deckG.addColorStop(0,'#221c3d');deckG.addColorStop(1,'#110d24');
+  ctx.fillStyle=deckG;rrect(ctx,10,154,W-20,256,20);ctx.fill();
+  ctx.strokeStyle='rgba(192,132,252,.35)';ctx.lineWidth=1.6;ctx.stroke();
+
+  // Tactile 3D Backlit Glass/Ceramic Pads
   const Lyt=padLayout();
-  for(let i=0;i<nPad;i++){const c=i%Lyt.cols,r=(i/Lyt.cols)|0;const x=Lyt.ox+c*Lyt.tw+6,y=Lyt.oy+r*Lyt.th+6,w=Lyt.tw-12,h=Lyt.th-12;
-    const on=lit===i&&litT>0;const col=on?'#fff':COLS[i%COLS.length];
-    if(FX){if(on)FX.glow(ctx,col,10);ctx.fillStyle=col;ctx.beginPath();ctx.roundRect?ctx.roundRect(x,y,w,h,14):(ctx.rect(x,y,w,h));ctx.fill();if(on)FX.noGlow(ctx);}
-    else{ctx.fillStyle=col;ctx.fillRect(x,y,w,h);}}
+  for(let i=0;i<nPad;i++){
+    const c=i%Lyt.cols,r=(i/Lyt.cols)|0;
+    const x=Lyt.ox+c*Lyt.tw+6,y=Lyt.oy+r*Lyt.th+6,w=Lyt.tw-12,h=Lyt.th-12;
+    const on=lit===i&&litT>0;
+    const col=COLS[i%COLS.length],dark=DARK_COLS[i%DARK_COLS.length];
+    const pressY=on?2:0;
+
+    ctx.save();
+    // Recessed dark pad well
+    ctx.fillStyle='#0a0818';rrect(ctx,x-1,y+3,w+2,h,16);ctx.fill();
+
+    if(on&&FX)FX.glow(ctx,col,18);
+    // 3-tone backlit glass pad gradient
+    const pg=ctx.createLinearGradient(x,y+pressY,x,y+h+pressY);
+    if(on){
+      pg.addColorStop(0,'#ffffff');pg.addColorStop(0.28,col);pg.addColorStop(1,col);
+    }else{
+      pg.addColorStop(0,col);pg.addColorStop(0.82,dark);pg.addColorStop(1,'#120e24');
+    }
+    ctx.fillStyle=pg;rrect(ctx,x,y+pressY,w,h-3,15);ctx.fill();
+    if(on&&FX)FX.noGlow(ctx);
+
+    // Glossy top glass reflection
+    ctx.fillStyle=on?'rgba(255,255,255,.48)':'rgba(255,255,255,.2)';
+    rrect(ctx,x+6,y+5+pressY,w-12,h*0.26,8);ctx.fill();
+
+    // Crisp rim border
+    ctx.strokeStyle=on?'#ffffff':'rgba(255,255,255,.28)';ctx.lineWidth=on?2.4:1.3;
+    rrect(ctx,x,y+pressY,w,h-3,15);ctx.stroke();
+
+    // Musical/Geometric Glyph inside pad
+    ctx.fillStyle=on?'#0f172a':'rgba(255,255,255,.92)';
+    ctx.font='bold 28px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(SYMS[i%SYMS.length],x+w/2,y+h/2+pressY);
+    ctx.restore();
+  }
+
+  // Expanding ripple waves & sparks
+  for(const rp of ripples){
+    ctx.save();ctx.globalAlpha=Math.max(0,rp.a);ctx.strokeStyle=rp.col;ctx.lineWidth=3;
+    ctx.beginPath();ctx.arc(rp.x,rp.y,rp.r,0,7);ctx.stroke();ctx.restore();
+  }
   if(FX)FX.drawBurst(ctx,sparks);
+  ctx.restore();
 }
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}
 addEventListener('resize',layout);layout();

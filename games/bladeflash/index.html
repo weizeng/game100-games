@@ -2224,9 +2224,9 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
     </span>
   </div>
   <div class="stagebox"><canvas id="cv"></canvas></div>
-  <p class="hint" id="hint">点左右半屏拔刀迎敌 · 金圈一闪破甲弹反</p>
+  <p class="hint" id="hint">拖动或按底部左右键移动 · 点击桥面或「⚔瞬步斩」闪现拔刀</p>
 </div>
-<div class="overlay" id="startScr"><h1>⚔️ 刃影突袭</h1><p>点左右半屏向两侧拔刀斩击，踏入金圈触发「一闪」暴击与弹反飞镖！<br>蓄满剑气释放全屏奥义，迎战重甲武士、幻影刺客与三阶鬼面剑豪。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
+<div class="overlay" id="startScr"><h1>⚔️ 刃影突袭</h1><p>自由走位配合「瞬步拔刀」！拖动桥面或按底部左右键奔跑，点击目标方向闪身斩击！<br>金圈「一闪」破甲弹反飞镖，蓄满剑意释放全屏奥义。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="endlessBtn">♾ 无尽试炼</button><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
@@ -2261,21 +2261,22 @@ let best=+UI.storageGet(HK)||0;$('best').textContent=best;$('bestLine').textCont
 
 const TOTAL=15;
 const TUT=[
-  ['双向拔刀','武士立于桥心，点<b>左半屏</b>向左斩，点<b>右半屏</b>向右斩。'],
-  ['一闪与弹反','敌方踏入内圈金线时出手触发<b>「一闪」双倍破甲</b>，并能弹反飞镖！'],
-  ['剑意奥义','连斩积攒底部剑意槽，满槽点<b>「奥义·千本一闪」</b>横扫全场。'],
-  ['鬼面剑豪','第 5/10/15 关剑豪会左右瞬移突刺，看准红光预警一闪破招！']
+  ['自由走位','按住底部<b>「◀ 左跑 / 右跑 ▶」</b>或在桥面<b>左右拖动</b>，即可操控武士自由奔跑走位！'],
+  ['瞬步拔刀','轻点武士左/右侧桥面或点<b>「⚔ 瞬步斩」</b>，武士将向前瞬步并挥出居合斩！'],
+  ['一闪与弹反','敌方踏入武士身旁的<b>金圈</b>时出手触发<b>「一闪」双倍破甲</b>，并能弹反飞镖！'],
+  ['剑意奥义','连斩积攒剑意，满槽点<b>「⚡奥义」</b>横扫全场；利用走位绕后可躲避剑豪重劈！']
 ];
 const SHOP=[
-  {k:'zoneLv',name:'居合剑域',max:3,cost(){return 40+(prog.zoneLv|0)*30;},desc(){return '斩击距离与一闪窗口+'}},
+  {k:'zoneLv',name:'居合剑域',max:3,cost(){return 40+(prog.zoneLv|0)*30;},desc(){return '斩击距离、一闪窗口与移速+'}},
   {k:'lifeLv',name:'护心镜甲',max:3,cost(){return 45+(prog.lifeLv|0)*30;},desc(){return '初始生命上限 +1'}},
   {k:'dmgLv',name:'名刀淬炼',max:3,cost(){return 50+(prog.dmgLv|0)*35;},desc(){return '破甲伤害与剑意获取+'}}
 ];
 const BOSS_NAMES={5:'赤鬼狂刀',10:'雷影剑豪',15:'无双鬼神'};
 
-let state='menu',lvl=1,endless=false,score=0,sparks=[],slashes=[],petals=[],foes=[],darts=[],last=performance.now();
+let state='menu',lvl=1,endless=false,score=0,sparks=[],slashes=[],petals=[],foes=[],darts=[],afterimages=[],last=performance.now();
 let boss=false,bossRef=null,combo=0,maxCombo=0,lives=3,maxLives=3,killed=0,goal=15,spawnT=0,cd=0,fury=0;
-let heroDir=1,heroPose=0,invT=0,ultFlash=0,rng=Math.random;
+let hx=CX,hvx=0,heroDir=1,heroPose=0,runPhase=0,invT=0,ultFlash=0,rng=Math.random;
+let moveHold=0,keys={l:false,r:false},dragPtr=null,dragStartX=0,dragMoved=false,dragTargetX=null;
 
 function initPetals(){
   petals=[];
@@ -2285,30 +2286,31 @@ initPetals();
 
 function startLevel(n,isEndless){
   endless=!!isEndless;lvl=endless?1:(n|0||1);boss=!endless&&lvl%5===0;bossRef=null;
-  score=0;sparks=[];slashes=[];foes=[];darts=[];if(J)J.clear();
+  score=0;sparks=[];slashes=[];foes=[];darts=[];afterimages=[];if(J)J.clear();
   rng=mulberry32((endless?9917:(lvl*6281))+7);
-  combo=0;maxCombo=0;fury=0;cd=0;heroDir=1;heroPose=0;invT=0;ultFlash=0;
+  combo=0;maxCombo=0;fury=0;cd=0;hx=CX;hvx=0;heroDir=1;heroPose=0;runPhase=0;invT=0;ultFlash=0;
+  moveHold=0;keys.l=false;keys.r=false;dragPtr=null;dragTargetX=null;dragMoved=false;
   maxLives=3+(prog.lifeLv|0);lives=maxLives;killed=0;
   goal=endless?9999:(12+lvl*2+(boss?6:0));
   spawnT=.45;
   ['lvlScr','shopScr','overScr','pauseOv','startScr','tutScr'].forEach(k=>show(k,false));
   state='play';last=performance.now();sfx('tap');
   $('score').textContent=0;
-  $('hint').textContent=endless?'♾ 无尽试炼 · 冲击极限连斩':'点左右半屏拔刀 · 金线一闪破甲弹反';
+  $('hint').textContent=endless?'♾ 无尽试炼 · 自由走位瞬步连斩':'拖动或按左右键移动 · 点击桥面/瞬步斩拔刀';
 }
 
 function spawnFoe(){
   if(boss&&!bossRef&&killed>=goal-4){
     const hp=Math.round((10+lvl*1.4)*UI.pick(1,1.2));
-    const side=rng()<.5?-1:1;
-    bossRef={side,x:side<0?-26:W+26,y:GY,hp,max:hp,spd:92+lvl*3,kind:'boss',arm:true,dashT:1.8,flash:0,name:BOSS_NAMES[lvl]||'鬼面剑豪'};
+    const side=hx>CX?-1:1;
+    bossRef={side,x:side<0?-26:W+26,y:GY,hp,max:hp,spd:90+lvl*2.8,kind:'boss',arm:true,dashT:1.8,flash:0,kb:0,name:BOSS_NAMES[lvl]||'鬼面剑豪'};
     foes.push(bossRef);sfx('boss');toast('👑 '+bossRef.name+' 参上！');
     return;
   }
   const effLv=endless?Math.min(18,1+Math.floor(killed/7)):lvl;
   const side=effLv===1&&killed<4?1:(rng()<.5?-1:1);
   const roll=rng();
-  let kind='dash',hp=1,spd=(118+effLv*7)*UI.pick(1,1.15);
+  let kind='dash',hp=1,spd=(114+effLv*6.5)*UI.pick(1,1.15);
   if(effLv>=3&&roll<.26){kind='armor';hp=2+(effLv>=11?1:0);spd*=.78;}
   else if(effLv>=4&&roll<.46){kind='blink';hp=1;spd*=.95;}
   else if(effLv>=6&&roll<.62){kind='ninja';hp=1;spd*=.82;}
@@ -2317,8 +2319,8 @@ function spawnFoe(){
 
 function castUltimate(){
   if(fury<100||state!=='play')return;
-  fury=0;ultFlash=.45;invT=.6;
-  sfx('boom');if(J){J.freeze(.06);J.shake(10);J.flash('#fde047',.35);J.pop(CX,GY-90,'⚡ 奥义·千本一闪！','#fde047',16);}
+  fury=0;ultFlash=.45;invT=.65;
+  sfx('boom');if(J){J.freeze(.06);J.shake(10);J.flash('#fde047',.35);J.pop(hx,GY-90,'⚡ 奥义·千本一闪！','#fde047',16);}
   for(let i=0;i<7;i++)slashes.push({x:40+i*46,y:GY-28+(i%2?-18:10),dir:i%2?1:-1,life:1,gold:true,big:true});
   darts.length=0;
   for(let i=foes.length-1;i>=0;i--){
@@ -2358,18 +2360,27 @@ function checkWin(){
 
 function slashSide(dir){
   if(state!=='play'||cd>0)return;
-  cd=.11;heroDir=dir;heroPose=1;
-  const reach=86+(prog.zoneLv|0)*13;
-  const perfWin=(38+(prog.zoneLv|0)*5)*UI.pick(1,.76);
+  cd=.12;heroDir=dir;heroPose=1;
+  const reach=88+(prog.zoneLv|0)*13;
+  const perfWin=(40+(prog.zoneLv|0)*5)*UI.pick(1,.78);
+  const oldX=hx;
+  // Flash-step forward toward the slash direction with afterimages!
+  const dashDist=34+(prog.zoneLv|0)*4;
+  hx=Math.max(28,Math.min(W-28,hx+dir*dashDist));
+  for(let k=0;k<3;k++){
+    const f=k/3;
+    afterimages.push({x:oldX+(hx-oldX)*f,dir,pose:1,life:.9-f*.2,gold:false});
+  }
   let didHit=false,didPerf=false;
 
-  // Deflect incoming shuriken on that side!
+  // Deflect incoming shuriken on that side (relative to pre-dash & post-dash span)!
   for(let i=darts.length-1;i>=0;i--){
     const d=darts[i];
-    if(Math.sign(d.x-CX)===dir&&Math.abs(d.x-CX)<=reach+12){
+    const rel=(d.x-oldX)*dir;
+    if(rel>=-16&&rel<=reach+dashDist+14){
       didHit=true;didPerf=true;
       if(!d.reflected){
-        d.reflected=true;d.vx=-d.vx*1.65;
+        d.reflected=true;d.vx=dir*Math.max(280,Math.abs(d.vx)*1.65);
         fury=Math.min(100,fury+18);combo++;score+=25;$('score').textContent=score;
         sfx('combo',Math.min(8,combo));
         if(J){J.freeze(.035);J.shake(5);J.ring(d.x,d.y,'#fde047',30);J.pop(d.x,d.y-18,'弹反！','#fde047',14);}
@@ -2377,51 +2388,52 @@ function slashSide(dir){
     }
   }
 
-  // Find closest enemy on `dir` side
+  // Find closest enemy along slash direction from oldX
   let bestIdx=-1,bestDist=1e9;
   for(let i=0;i<foes.length;i++){
     const f=foes[i];
-    const rel=(f.x-CX)*dir;
-    if(rel>=-12&&rel<=reach&&rel<bestDist){bestDist=rel;bestIdx=i;}
+    const rel=(f.x-oldX)*dir;
+    if(rel>=-18&&rel<=reach+dashDist*.5&&rel<bestDist){bestDist=rel;bestIdx=i;}
   }
 
   if(bestIdx>=0){
     const f=foes[bestIdx];
     didHit=true;
-    const perfect=bestDist<=perfWin+24;
+    const perfect=bestDist<=perfWin+28;
     didPerf=didPerf||perfect;
+    if(perfect&&afterimages.length)afterimages[afterimages.length-1].gold=true;
     const dmg=1+(perfect?1:0)+((perfect&&(prog.dmgLv|0)>=2)?1:0);
     f.hp-=dmg;f.flash=.15;
-    // Dash slightly toward target for crisp katana impact
-    slashes.push({x:CX+dir*Math.min(bestDist,68),y:GY-22,dir,life:1,gold:perfect});
+    slashes.push({x:hx+dir*26,y:GY-22,dir,life:1,gold:perfect});
     if(f.hp<=0){
       sfx(perfect?'combo':'hit',Math.min(9,combo+1));
       killFoe(f,bestIdx,perfect);
       checkWin();
     }else{
-      f.kb=perfect?72:46;
+      f.kb=perfect?78:50;
+      f.side=f.x>=hx?1:-1;
       fury=Math.min(100,fury+(perfect?14:7));
       sfx(perfect?'shield':'hit');
       if(FX)FX.burst(sparks,f.x,GY-22,perfect?'#fde047':'#f87171',9);
       if(J){J.shake(perfect?5:3);J.pop(f.x,GY-46,perfect?'破甲 -'+dmg:'格挡 -'+dmg,perfect?'#fde047':'#fda4af',12);}
-      // Boss teleport swap after heavy hit!
-      if(f.kind==='boss'&&rng()<.45){
-        f.side=-f.side;f.x=CX+f.side*148;
+      if(f.kind==='boss'&&rng()<.4){
+        const nextSide=hx>CX?-1:1;
+        f.side=nextSide;f.x=Math.max(36,Math.min(W-36,hx+nextSide*140));
         if(FX)FX.burst(sparks,f.x,GY-22,'#c084fc',10);
       }
     }
   }else if(!didHit){
-    slashes.push({x:CX+dir*52,y:GY-22,dir,life:.85,gold:false});
-    combo=0;sfx('tap');
+    slashes.push({x:hx+dir*34,y:GY-22,dir,life:.85,gold:false});
+    sfx('tap');
   }
 }
 
 function hurtHero(msg){
   if(invT>0||state!=='play')return;
-  lives--;combo=0;invT=.85;
+  lives--;combo=0;invT=.9;
   sfx('bad');toast(msg||'受创！');
-  if(FX)FX.burst(sparks,CX,GY-22,'#ef4444',14);
-  if(J){J.shake(8);J.flash('#ef4444',.28);J.pop(CX,GY-52,'-1 ❤','#fca5a5',15);}
+  if(FX)FX.burst(sparks,hx,GY-22,'#ef4444',14);
+  if(J){J.shake(8);J.flash('#ef4444',.28);J.pop(hx,GY-52,'-1 ❤','#fca5a5',15);}
   if(lives<=0)finishLose(endless?'无尽止步 · 斩敌 '+killed:'寡不敌众，护甲碎裂');
 }
 
@@ -2429,21 +2441,45 @@ function update(dt){
   if(J){dt=J.step(dt);if(!dt)return;}
   cd=Math.max(0,cd-dt);
   invT=Math.max(0,invT-dt);
-  heroPose=Math.max(0,heroPose-dt*4.2);
+  heroPose=Math.max(0,heroPose-dt*4.5);
   ultFlash=Math.max(0,ultFlash-dt*1.8);
+
+  // Smooth samurai horizontal movement (buttons, keyboard, or drag on bridge)
+  const moveSpd=205+(prog.zoneLv|0)*22;
+  let wishDir=0;
+  if(moveHold!==0)wishDir=moveHold;
+  else if(keys.l&&!keys.r)wishDir=-1;
+  else if(keys.r&&!keys.l)wishDir=1;
+  else if(dragTargetX!=null&&dragMoved){
+    const diff=dragTargetX-hx;
+    if(Math.abs(diff)>5)wishDir=Math.sign(diff);
+  }
+  if(wishDir!==0){
+    hvx=wishDir*moveSpd;
+    heroDir=wishDir;
+    const step=hvx*dt;
+    if(dragTargetX!=null&&dragMoved&&Math.abs(dragTargetX-hx)<Math.abs(step))hx=dragTargetX;
+    else hx+=step;
+    hx=Math.max(28,Math.min(W-28,hx));
+    runPhase+=dt*14;
+    if(Math.random()<.22)afterimages.push({x:hx,dir:heroDir,pose:0,life:.45,gold:false});
+  }else{
+    hvx*=Math.exp(-14*dt);
+  }
 
   for(const p of petals){
     p.x+=p.vx*dt;p.y+=p.vy*dt;p.p+=dt*2.4;
     if(p.x<-10)p.x=W+10;if(p.y>GY+12){p.y=-10;p.x=Math.random()*W;}
   }
   for(let i=slashes.length-1;i>=0;i--){slashes[i].life-=dt*5.5;if(slashes[i].life<=0)slashes.splice(i,1);}
+  for(let i=afterimages.length-1;i>=0;i--){afterimages[i].life-=dt*4.2;if(afterimages[i].life<=0)afterimages.splice(i,1);}
 
   const effLv=endless?Math.min(20,1+Math.floor(killed/6)):lvl;
   if((endless||killed+foes.length<goal)&&!bossRef){
     spawnT-=dt;
     if(spawnT<=0){
       spawnFoe();
-      spawnT=Math.max(.34,(1.08-effLv*.036-(boss?.16:0))*UI.pick(1,.86));
+      spawnT=Math.max(.36,(1.08-effLv*.036-(boss?.16:0))*UI.pick(1,.86));
     }
   }
 
@@ -2452,31 +2488,34 @@ function update(dt){
     if(f.flash>0)f.flash-=dt;
     if(f.kb>0){
       f.x+=f.side*f.kb*dt*2.6;
+      f.x=Math.max(12,Math.min(W-12,f.x));
       f.kb=Math.max(0,f.kb-220*dt);
       continue;
     }
-    const dist=Math.abs(f.x-CX);
-    if(f.kind==='blink'&&!f.blinked&&dist<132&&dist>95){
+    // Enemies dynamically track samurai's current position hx!
+    const dx=f.x-hx,dist=Math.abs(dx);
+    if(dist>10)f.side=dx>=0?1:-1;
+    if(f.kind==='blink'&&!f.blinked&&dist<132&&dist>90){
       f.blinked=true;
       if(FX)FX.burst(sparks,f.x,GY-20,'#c084fc',8);
-      f.x=CX+f.side*66;
+      f.x=Math.max(20,Math.min(W-20,hx+f.side*64));
     }
-    if(f.kind==='ninja'&&!f.shot&&dist<150&&dist>110){
+    if(f.kind==='ninja'&&!f.shot&&dist<155&&dist>105){
       f.shot=true;
-      darts.push({x:f.x,y:GY-22,vx:-f.side*(185+effLv*6),reflected:false,rot:0});
+      darts.push({x:f.x,y:GY-22,vx:-f.side*(180+effLv*5.5),reflected:false,rot:0});
       sfx('shoot');
     }
     if(f.kind==='boss'){
       f.dashT-=dt;
-      const mult=f.dashT<0?2.15:(f.dashT<.45?.18:1);
-      if(f.dashT<-.45)f.dashT=1.7;
+      const mult=f.dashT<0?2.05:(f.dashT<.45?.18:1);
+      if(f.dashT<-.45)f.dashT=1.75;
       f.x-=f.side*f.spd*mult*dt;
     }else{
       f.x-=f.side*f.spd*dt;
     }
-    if(Math.abs(f.x-CX)<20){
+    if(Math.abs(f.x-hx)<19){
       if(f.kind==='boss'){
-        f.kb=110;f.dashT=1.6;hurtHero('遭剑豪重劈！');
+        f.kb=115;f.dashT=1.6;hurtHero('遭剑豪重劈！');
       }else{
         foes.splice(i,1);hurtHero('被近身突袭！');
       }
@@ -2486,7 +2525,7 @@ function update(dt){
   for(let i=darts.length-1;i>=0;i--){
     const d=darts[i];d.x+=d.vx*dt;d.rot+=dt*18;
     if(d.x<-30||d.x>W+30){darts.splice(i,1);continue;}
-    if(!d.reflected&&Math.abs(d.x-CX)<16){darts.splice(i,1);hurtHero('手里剑命中！');continue;}
+    if(!d.reflected&&Math.abs(d.x-hx)<15){darts.splice(i,1);hurtHero('手里剑命中！');continue;}
     if(d.reflected){
       for(let j=foes.length-1;j>=0;j--){
         const f=foes[j];
@@ -2501,42 +2540,96 @@ function update(dt){
   }
 }
 
+// Bottom 4-button tactile layout: [◀ 左跑] [⚔ 瞬步斩] [⚡ 奥义] [右跑 ▶]
+const BTNS=[
+  {x:10,w:78,act:'left'},
+  {x:94,w:88,act:'slash'},
+  {x:188,w:78,act:'ult'},
+  {x:272,w:78,act:'right'}
+];
+function hitBtn(p){
+  if(p.y<H-74||p.y>H-12)return null;
+  for(const b of BTNS)if(p.x>=b.x&&p.x<=b.x+b.w)return b.act;
+  return null;
+}
+
 cv.addEventListener('pointerdown',e=>{
   if(state!=='play')return;
   e.preventDefault();
   const p=posOf(e);
-  if(fury>=100&&p.y>H-92&&Math.abs(p.x-CX)<96){castUltimate();return;}
-  slashSide(p.x<CX?-1:1);
+  const act=hitBtn(p);
+  if(act==='left'){moveHold=-1;cv.setPointerCapture&&cv.setPointerCapture(e.pointerId);return;}
+  if(act==='right'){moveHold=1;cv.setPointerCapture&&cv.setPointerCapture(e.pointerId);return;}
+  if(act==='slash'){slashSide(heroDir);return;}
+  if(act==='ult'){if(fury>=100)castUltimate();else toast('剑意 '+(fury|0)+'% · 满槽可放奥义');return;}
+  // Upper bridge area: drag to move smoothly, quick tap to flash-step slash!
+  dragPtr=e.pointerId;dragStartX=p.x;dragTargetX=p.x;dragMoved=false;
+  cv.setPointerCapture&&cv.setPointerCapture(e.pointerId);
 });
+cv.addEventListener('pointermove',e=>{
+  if(state!=='play'||dragPtr!==e.pointerId)return;
+  const p=posOf(e);
+  dragTargetX=p.x;
+  if(Math.abs(p.x-dragStartX)>12)dragMoved=true;
+});
+['pointerup','pointercancel'].forEach(ev=>cv.addEventListener(ev,e=>{
+  if(moveHold!==0)moveHold=0;
+  if(dragPtr===e.pointerId){
+    const wasDrag=dragMoved;
+    const p=posOf(e);
+    dragPtr=null;dragTargetX=null;dragMoved=false;
+    if(!wasDrag&&state==='play'){
+      slashSide(p.x<hx?-1:1);
+    }
+  }
+}));
 document.addEventListener('keydown',e=>{
   if(state!=='play')return;
-  if(e.key==='ArrowLeft'||e.key==='a'||e.key==='A')slashSide(-1);
-  else if(e.key==='ArrowRight'||e.key==='d'||e.key==='D')slashSide(1);
-  else if(e.key===' '||e.key==='ArrowUp')castUltimate();
+  if(e.key==='ArrowLeft'||e.key==='a'||e.key==='A')keys.l=true;
+  else if(e.key==='ArrowRight'||e.key==='d'||e.key==='D')keys.r=true;
+  else if(e.key==='j'||e.key==='J'||e.key==='k'||e.key==='K'||e.key==='ArrowUp'||e.key==='w'||e.key==='W'||e.key==='Enter'){e.preventDefault();slashSide(heroDir);}
+  else if(e.key===' '){e.preventDefault();if(fury>=100)castUltimate();else slashSide(heroDir);}
+});
+document.addEventListener('keyup',e=>{
+  if(e.key==='ArrowLeft'||e.key==='a'||e.key==='A')keys.l=false;
+  else if(e.key==='ArrowRight'||e.key==='d'||e.key==='D')keys.r=false;
 });
 
-function drawSamurai(x,y,dir,pose){
+function drawSamurai(x,y,dir,pose,alpha,tint){
   ctx.save();ctx.translate(x,y);
-  if(invT>0&&(Math.floor(performance.now()/60)&1))ctx.globalAlpha=.48;
-  if(FX)FX.shadow(ctx,0,4,18,5,.38);
+  if(alpha!=null)ctx.globalAlpha=alpha;
+  else if(invT>0&&(Math.floor(performance.now()/60)&1))ctx.globalAlpha=.48;
+  if(alpha==null&&FX)FX.shadow(ctx,0,4,18,5,.38);
   ctx.scale(dir,1);
+  const running=Math.abs(hvx)>20&&alpha==null;
+  const stride=running?Math.sin(runPhase)*5:0;
+  const bob=running?Math.abs(Math.cos(runPhase))*2.2:Math.sin(performance.now()*.005)*1.2;
+  ctx.translate(0,-bob);
   // Flowing crimson haori cape
-  const wind=Math.sin(performance.now()*.008)*4;
-  ctx.fillStyle='#e11d48';
-  ctx.beginPath();ctx.moveTo(-4,-28);ctx.quadraticCurveTo(-22-pose*8,-18+wind,-26-pose*12,-2);ctx.lineTo(-6,-4);ctx.closePath();ctx.fill();
-  // Hakama & torso
-  ctx.fillStyle='#1e293b';rr(-9,-16,18,17,4);ctx.fill();
-  ctx.fillStyle='#38bdf8';ctx.fillRect(-9,-18,18,3.5);
-  ctx.fillStyle='#0f172a';rr(-8,-31,16,15,4);ctx.fill();
-  // Head & woven ronin kasa hat
-  ctx.fillStyle='#fde68a';ctx.beginPath();ctx.arc(1,-36,6.5,0,7);ctx.fill();
-  const hg=ctx.createLinearGradient(0,-49,0,-37);hg.addColorStop(0,'#fbbf24');hg.addColorStop(1,'#b45309');
-  ctx.fillStyle=hg;ctx.beginPath();ctx.moveTo(-19,-37);ctx.quadraticCurveTo(0,-51,20,-37);ctx.closePath();ctx.fill();
-  ctx.strokeStyle='#fef08a';ctx.lineWidth=1.2;ctx.stroke();
+  const wind=Math.sin(performance.now()*.009)*4+(running?8:0);
+  ctx.fillStyle=tint||'#e11d48';
+  ctx.beginPath();ctx.moveTo(-4,-28);ctx.quadraticCurveTo(-22-pose*8-wind*.5,-18+wind*.4,-27-pose*12-wind*.6,-2);ctx.lineTo(-6,-4);ctx.closePath();ctx.fill();
+  // Animated legs / hakama
+  ctx.fillStyle=tint||'#1e293b';
+  rr(-7-stride,-13,6,14,2.5);ctx.fill();
+  rr(1+stride,-13,6,14,2.5);ctx.fill();
+  // Sash & dark kimono torso
+  ctx.fillStyle=tint||'#0f172a';rr(-8,-31,16,18,4);ctx.fill();
+  ctx.fillStyle=tint||'#38bdf8';ctx.fillRect(-9,-18,18,3.5);
+  // Katana scabbard at hip
+  ctx.strokeStyle=tint||'#475569';ctx.lineWidth=2.6;
+  ctx.beginPath();ctx.moveTo(-14,-13);ctx.lineTo(6,-18);ctx.stroke();
+  // Head, glowing eye under brim & woven ronin kasa hat
+  ctx.fillStyle=tint||'#fde68a';ctx.beginPath();ctx.arc(1,-36,6.5,0,Math.PI*2);ctx.fill();
+  if(!tint){ctx.fillStyle='#38bdf8';ctx.fillRect(2,-37,3.5,2);}
+  const hg=ctx.createLinearGradient(0,-49,0,-37);hg.addColorStop(0,tint||'#fbbf24');hg.addColorStop(1,tint||'#b45309');
+  ctx.fillStyle=hg;ctx.beginPath();ctx.moveTo(-19,-37);ctx.quadraticCurveTo(0,-52,20,-37);ctx.closePath();ctx.fill();
+  ctx.strokeStyle=tint||'#fef08a';ctx.lineWidth=1.2;ctx.stroke();
   // Gleaming katana blade
-  ctx.save();ctx.translate(4,-22);ctx.rotate(pose>0?(.28-pose*1.45):.22);
-  ctx.strokeStyle=fury>=100?'#fde047':'#e0f2fe';ctx.lineWidth=2.8;ctx.lineCap='round';
-  ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(28,pose>0?-8:4);ctx.stroke();
+  ctx.save();ctx.translate(4,-22);ctx.rotate(pose>0?(.28-pose*1.48):(.18+stride*.03));
+  ctx.strokeStyle=tint||(fury>=100?'#fde047':'#e0f2fe');ctx.lineWidth=3;ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(30,pose>0?-9:4);ctx.stroke();
+  if(!tint){ctx.strokeStyle='#ffffff';ctx.lineWidth=1.1;ctx.beginPath();ctx.moveTo(4,-1);ctx.lineTo(29,pose>0?-9:3);ctx.stroke();}
   ctx.restore();
   ctx.restore();
 }
@@ -2549,30 +2642,23 @@ function drawFoe(f){
   const scale=f.kind==='boss'?1.38:1;
   ctx.scale(scale,scale);
   const col=f.flash>0?'#ffffff':f.kind==='boss'?'#f43f5e':f.kind==='armor'?'#fb7185':f.kind==='blink'?'#c084fc':f.kind==='ninja'?'#34d399':'#60a5fa';
-  // Boss lunge telegraph!
   if(f.kind==='boss'&&f.dashT>0&&f.dashT<.45){
-    ctx.strokeStyle='#fde047';ctx.lineWidth=2.2;
-    ctx.beginPath();ctx.moveTo(12,-22);ctx.lineTo(48,-22);ctx.stroke();
+    ctx.strokeStyle='#fde047';ctx.lineWidth=2.6;
+    ctx.beginPath();ctx.moveTo(12,-22);ctx.lineTo(54,-22);ctx.stroke();
   }
   ctx.fillStyle='#0f172a';rr(-8,-16,16,16,3);ctx.fill();
   ctx.fillStyle=col;rr(-9,-31,18,17,5);ctx.fill();
-  // Armor shoulder plates
-  if(f.arm){
-    ctx.fillStyle='#fde047';rr(-11,-32,22,5,2);ctx.fill();
-  }
-  // Horned mask / hood
-  ctx.fillStyle=f.flash>0?'#fff':'#1e293b';ctx.beginPath();ctx.arc(0,-37,7,0,7);ctx.fill();
+  if(f.arm){ctx.fillStyle='#fde047';rr(-11,-32,22,5,2);ctx.fill();}
+  ctx.fillStyle=f.flash>0?'#fff':'#1e293b';ctx.beginPath();ctx.arc(0,-37,7,0,Math.PI*2);ctx.fill();
   ctx.fillStyle=f.kind==='boss'?'#fde047':'#f43f5e';
-  ctx.beginPath();ctx.arc(3,-37,2,0,7);ctx.fill();
+  ctx.beginPath();ctx.arc(3,-37,2.2,0,Math.PI*2);ctx.fill();
   if(f.kind==='boss'){
     ctx.fillStyle='#fde047';
-    ctx.beginPath();ctx.moveTo(-4,-42);ctx.lineTo(-9,-51);ctx.lineTo(0,-44);ctx.lineTo(7,-51);ctx.lineTo(4,-42);ctx.fill();
+    ctx.beginPath();ctx.moveTo(-4,-42);ctx.lineTo(-9,-52);ctx.lineTo(0,-44);ctx.lineTo(7,-52);ctx.lineTo(4,-42);ctx.fill();
   }
-  // Weapon
   ctx.strokeStyle='#e2e8f0';ctx.lineWidth=2.4;
-  ctx.beginPath();ctx.moveTo(5,-22);ctx.lineTo(22,-28);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(5,-22);ctx.lineTo(24,-28);ctx.stroke();
   ctx.restore();
-  // HP pips above multi-HP enemy
   if(f.max>1&&f.kind!=='boss'){
     for(let k=0;k<f.max;k++){
       ctx.fillStyle=k<f.hp?'#fde047':'rgba(255,255,255,.22)';
@@ -2584,23 +2670,19 @@ function drawFoe(f){
 function draw(){
   if(J)J.begin(ctx);
   if(FX)FX.stage(ctx,W,H,'#1a103c','#090d1e');else{ctx.fillStyle='#090d1e';ctx.fillRect(0,0,W,H);}
-  // Crimson full moon + Torii silhouette + Distant pagoda roof
   const mg=ctx.createRadialGradient(CX,128,8,CX,128,68);
   mg.addColorStop(0,'rgba(254,240,138,.92)');mg.addColorStop(.55,'rgba(251,113,133,.48)');mg.addColorStop(1,'rgba(251,113,133,0)');
-  ctx.fillStyle=mg;ctx.beginPath();ctx.arc(CX,128,68,0,7);ctx.fill();
-  ctx.fillStyle='rgba(255,241,242,.88)';ctx.beginPath();ctx.arc(CX,128,40,0,7);ctx.fill();
-  // Torii gate silhouette inside moon
+  ctx.fillStyle=mg;ctx.beginPath();ctx.arc(CX,128,68,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='rgba(255,241,242,.88)';ctx.beginPath();ctx.arc(CX,128,40,0,Math.PI*2);ctx.fill();
   ctx.fillStyle='rgba(15,23,42,.55)';
   ctx.fillRect(CX-28,112,56,4);ctx.fillRect(CX-22,120,44,3);ctx.fillRect(CX-15,114,4,36);ctx.fillRect(CX+11,114,4,36);
 
-  // Drifting sakura petals
   for(const p of petals){
     ctx.save();ctx.globalAlpha=p.a;ctx.fillStyle='#fda4af';
     ctx.translate(p.x,p.y);ctx.rotate(Math.sin(p.p)*.8);
-    ctx.beginPath();ctx.ellipse(0,0,p.r*1.4,p.r*.75,0,0,7);ctx.fill();ctx.restore();
+    ctx.beginPath();ctx.ellipse(0,0,p.r*1.4,p.r*.75,0,0,Math.PI*2);ctx.fill();ctx.restore();
   }
 
-  // Wooden bridge deck & pillars
   ctx.fillStyle='#1e1b4b';ctx.fillRect(0,GY+4,W,H-GY);
   const bg=ctx.createLinearGradient(0,GY-4,0,GY+18);bg.addColorStop(0,'#475569');bg.addColorStop(1,'#0f172a');
   ctx.fillStyle=bg;ctx.fillRect(0,GY,W,14);
@@ -2608,20 +2690,19 @@ function draw(){
   for(let x=18;x<W;x+=36){ctx.beginPath();ctx.moveTo(x,GY);ctx.lineTo(x,GY+14);ctx.stroke();}
 
   if(state==='play'||state==='pause'){
-    const reach=86+(prog.zoneLv|0)*13;
-    const perfWin=(38+(prog.zoneLv|0)*5)*UI.pick(1,.76)+24;
-    // Outer slash range & inner golden Iai ring on the bridge
+    const reach=88+(prog.zoneLv|0)*13;
+    const perfWin=(40+(prog.zoneLv|0)*5)*UI.pick(1,.78)+26;
+    // Dynamic slash range & golden Iai zone centered on samurai hx!
     ctx.fillStyle='rgba(56,189,248,.11)';
-    ctx.fillRect(CX-reach,GY-46,reach*2,50);
+    ctx.fillRect(hx-reach,GY-46,reach*2,50);
     ctx.strokeStyle='rgba(56,189,248,.45)';ctx.lineWidth=2;
-    ctx.beginPath();ctx.moveTo(CX-reach,GY-38);ctx.lineTo(CX-reach,GY+2);ctx.moveTo(CX+reach,GY-38);ctx.lineTo(CX+reach,GY+2);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(hx-reach,GY-38);ctx.lineTo(hx-reach,GY+2);ctx.moveTo(hx+reach,GY-38);ctx.lineTo(hx+reach,GY+2);ctx.stroke();
 
     ctx.fillStyle='rgba(250,204,21,.16)';
-    ctx.fillRect(CX-perfWin,GY-42,perfWin*2,46);
+    ctx.fillRect(hx-perfWin,GY-42,perfWin*2,46);
     ctx.strokeStyle='rgba(250,204,21,.82)';ctx.lineWidth=2.2;
-    ctx.beginPath();ctx.moveTo(CX-perfWin,GY-34);ctx.lineTo(CX-perfWin,GY+2);ctx.moveTo(CX+perfWin,GY-34);ctx.lineTo(CX+perfWin,GY+2);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(hx-perfWin,GY-34);ctx.lineTo(hx-perfWin,GY+2);ctx.moveTo(hx+perfWin,GY-34);ctx.lineTo(hx+perfWin,GY+2);ctx.stroke();
 
-    // Boss HP bar
     if(bossRef){
       ctx.fillStyle='rgba(15,23,42,.75)';rr(36,44,W-72,12,6);ctx.fill();
       ctx.fillStyle='#f43f5e';rr(38,46,Math.max(0,(W-76)*(bossRef.hp/bossRef.max)),8,4);ctx.fill();
@@ -2629,11 +2710,10 @@ function draw(){
       ctx.fillText('👑 '+bossRef.name+' '+bossRef.hp+'/'+bossRef.max,CX,38);
     }
 
-    // Entities
     for(const f of foes)drawFoe(f);
-    drawSamurai(CX,GY,heroDir,heroPose);
+    for(const a of afterimages)drawSamurai(a.x,GY,a.dir,a.pose,a.life*.35,a.gold?'#fde047':'#38bdf8');
+    drawSamurai(hx,GY,heroDir,heroPose,null,null);
 
-    // Spinning shurikens
     for(const d of darts){
       ctx.save();ctx.translate(d.x,d.y);ctx.rotate(d.rot);
       ctx.fillStyle=d.reflected?'#fde047':'#e2e8f0';
@@ -2641,7 +2721,6 @@ function draw(){
       ctx.restore();
     }
 
-    // Crescent katana slash arcs
     for(const s of slashes){
       ctx.save();ctx.translate(s.x,s.y);ctx.scale(s.dir*(s.big?1.35:1),s.big?1.35:1);
       ctx.globalAlpha=Math.max(0,s.life);
@@ -2652,7 +2731,6 @@ function draw(){
       ctx.restore();
     }
 
-    // HUD top inside canvas
     ctx.textAlign='left';ctx.font='800 13px sans-serif';ctx.fillStyle='#f8fafc';
     ctx.fillText('❤'.repeat(Math.max(0,lives))+'  '+(endless?'斩敌 '+killed:'进度 '+Math.min(killed,goal)+'/'+goal),12,24);
     if(combo>=2){
@@ -2660,28 +2738,26 @@ function draw(){
       ctx.fillText(combo+' 连斩!',W-12,24);
     }
 
-    // Left / Right tactile zone guides & Ultimate Fury bar at bottom
-    ctx.fillStyle='rgba(30,41,59,.72)';
-    rr(14,H-68,108,46,12);ctx.fill();
-    rr(W-122,H-68,108,46,12);ctx.fill();
-    ctx.strokeStyle='rgba(148,163,184,.3)';ctx.lineWidth=1;
-    rr(14,H-68,108,46,12);ctx.stroke();rr(W-122,H-68,108,46,12);ctx.stroke();
-    ctx.fillStyle='#cbd5e1';ctx.font='800 13px sans-serif';ctx.textAlign='center';
-    ctx.fillText('◀ 左拔刀',68,H-41);
-    ctx.fillText('右拔刀 ▶',W-68,H-41);
-
-    // Center Fury / Ultimate button
+    // Bottom 4-button tactile movement + slash + ultimate bar
+    const by=H-68,bh=50;
     const ready=fury>=100;
-    ctx.fillStyle=ready?'#f59e0b':'rgba(15,23,42,.85)';
-    rr(130,H-68,100,46,12);ctx.fill();
-    if(!ready){
-      ctx.fillStyle='rgba(56,189,248,.45)';
-      rr(132,H-66,96*(fury/100),42,10);ctx.fill();
+    const labels={left:'◀ 左跑',slash:'⚔ 瞬步斩',ult:ready?'⚡ 奥义':'剑意 '+(fury|0)+'%',right:'右跑 ▶'};
+    for(const b of BTNS){
+      const active=(b.act==='left'&&moveHold<0)||(b.act==='right'&&moveHold>0);
+      ctx.fillStyle=b.act==='ult'?(ready?'#f59e0b':'rgba(15,23,42,.88)'):b.act==='slash'?'#0ea5e9':(active?'rgba(56,189,248,.45)':'rgba(30,41,59,.82)');
+      rr(b.x,by,b.w,bh,12);ctx.fill();
+      if(b.act==='ult'&&!ready){
+        ctx.fillStyle='rgba(56,189,248,.42)';
+        rr(b.x+2,by+2,(b.w-4)*(fury/100),bh-4,10);ctx.fill();
+      }
+      ctx.strokeStyle=b.act==='ult'&&ready?'#fef08a':(b.act==='slash'?'#7dd3fc':'rgba(148,163,184,.38)');
+      ctx.lineWidth=(b.act==='ult'&&ready)||b.act==='slash'?2:1.2;
+      rr(b.x,by,b.w,bh,12);ctx.stroke();
+      ctx.fillStyle=(b.act==='ult'&&ready)?'#1e1b4b':'#f8fafc';
+      ctx.font='900 12.5px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillText(labels[b.act],b.x+b.w/2,by+bh/2+1);
     }
-    ctx.strokeStyle=ready?'#fef08a':'rgba(56,189,248,.5)';ctx.lineWidth=ready?2.2:1.2;
-    rr(130,H-68,100,46,12);ctx.stroke();
-    ctx.fillStyle=ready?'#1e1b4b':'#e2e8f0';ctx.font='900 12px sans-serif';
-    ctx.fillText(ready?'⚡释放奥义':'剑意 '+(fury|0)+'%',CX,H-41);
+    ctx.textBaseline='alphabetic';
   }
   if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);
   if(J){J.draw(ctx,W,H);J.end(ctx);}

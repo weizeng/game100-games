@@ -2258,29 +2258,405 @@ let best=+UI.storageGet(HK)||0;$('best').textContent=best;$('bestLine').textCont
 const TOTAL=15;
 let state='menu',lvl=1,score=0,sparks=[],last=performance.now(),boss=false;
 
-const TUT=[["抽牌","底栏抽牌加入手牌。"],["出牌","点手牌打出，推动王冕/军势/信仰。"],["胜负","任一表满或对手三表总落后。"],["Boss","Boss竞技场对手会作弊。"]];
-const SHOP=[{k:'deckLv',name:'牌库扩容',max:3,cost(){return 40+(prog.deckLv|0)*30;},desc(){return '起手多抽'}},{k:'crownLv',name:'王冕加成',max:3,cost(){return 45+(prog.crownLv|0)*30;},desc(){return '王冕卡效果+'}},{k:'faithLv',name:'信仰稳固',max:3,cost(){return 50+(prog.faithLv|0)*35;},desc(){return '信仰卡效果+'}}];
-const TYPES=[{n:'王冕',c:'#ffd34d',k:'crown'},{n:'军势',c:'#ff6b6b',k:'army'},{n:'信仰',c:'#7a9cff',k:'faith'},{n:'平衡',c:'#9dffb0',k:'all'}];
-let hand=[],deck=[],meters={crown:0,army:0,faith:0},ai={crown:0,army:0,faith:0},turns=0,goal=100,cheat=0,rng;
-function mkCard(){const t=TYPES[(rng()*TYPES.length)|0];const p=6+((rng()*5)|0)+(prog.deckLv|0);return{t,p,id:rng()};}
-function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];rng=mulberry32(n*4242+3);hand=[];deck=[];for(let i=0;i<12+(prog.deckLv|0)*2;i++)deck.push(mkCard());meters={crown:20+(prog.crownLv|0)*4,army:18,faith:16+(prog.faithLv|0)*3};ai={crown:18+lvl,army:18+lvl,faith:16+lvl};turns=0;goal=88+lvl*2+(boss?10:0);cheat=0;const hs=4+(prog.deckLv|0);for(let i=0;i<hs&&deck.length;i++)hand.push(deck.pop());show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent='点手牌打出 · 底栏抽牌';}
-function drawCard(){if(!deck.length){for(let i=0;i<6;i++)deck.push(mkCard());}if(hand.length<7&&deck.length)hand.push(deck.pop());}
-function playCard(i){if(i<0||i>=hand.length)return;const c=hand.splice(i,1)[0];let v=c.p;if(c.t.k==='crown')v+= (prog.crownLv|0)*2;if(c.t.k==='faith')v+=(prog.faithLv|0)*2;if(c.t.k==='all'){meters.crown+=Math.ceil(v/2);meters.army+=Math.ceil(v/2);meters.faith+=Math.ceil(v/2);}else meters[c.t.k]+=v;score+=v*2;$('score').textContent=score;beep(720,.06);if(FX)FX.burst(sparks,80+i*50,H-70,c.t.c,8);turns++;aiTurn();checkEnd();}
-function aiTurn(){const keys=['crown','army','faith'];const k=keys[(rng()*3)|0];let gain=5+lvl+(boss?4:0);if(boss&&rng()<0.35){gain+=8;cheat++;toast('对手作弊 +'+gain+'!');beep(200,.15,'sawtooth');}ai[k]+=gain;const drain=keys[(rng()*3)|0];if(rng()<0.4)meters[drain]=Math.max(0,meters[drain]-3);}
-function checkEnd(){const mine=meters.crown+meters.army+meters.faith;const theirs=ai.crown+ai.army+ai.faith;if(meters.crown>=goal||meters.army>=goal||meters.faith>=goal)return win();if(ai.crown>=goal||ai.army>=goal||ai.faith>=goal)return lose('对手夺冕');if(turns>=18+(boss?4:0)){if(mine>theirs)win();else lose('计时落败');}}
+const TUT=[["看敌意图","敌方头顶会预告下一回合要强推的属性。"],["属性克制","👑王冕克✨信仰 · ✨信仰克⚔️军势 · ⚔️军势克👑王冕！出克制牌反制敌方并破除作弊。"],["整备抽牌","抽牌会消耗回合，请谨慎选择时机。"],["夺冕致胜","率先将任一属性推满目标，或在回合结束时总分领先即可获胜！"]];
+const SHOP=[{k:'deckLv',name:'牌库扩容',max:3,cost(){return 40+(prog.deckLv|0)*30;},desc(){return '卡牌威力与起手+'}},{k:'crownLv',name:'王冕加成',max:3,cost(){return 45+(prog.crownLv|0)*30;},desc(){return '王冕卡效果+'}},{k:'faithLv',name:'信仰稳固',max:3,cost(){return 50+(prog.faithLv|0)*35;},desc(){return '信仰卡效果+'}}];
+const TYPES=[{n:'王冕',c:'#ffd34d',k:'crown'},{n:'军势',c:'#ff6b6b',k:'army'},{n:'信仰',c:'#7a9cff',k:'faith'},{n:'平衡',c:'#6ee7b7',k:'all'}];
+const BEATS={crown:'faith',faith:'army',army:'crown'};
+const MAX_HAND=5;
+let hand=[],deck=[],meters={crown:0,army:0,faith:0},ai={crown:0,army:0,faith:0},turns=0,maxTurns=18,goal=100,cheat=0,rng,aiIntent=null;
+let pAnim=0,eAnim=0,clashT=0,clashMsg='',clashCol='#ffd34d',shakeT=0,pops=[];
+
+function rrect(c,x,y,w,h,r){c.beginPath();if(c.roundRect)c.roundRect(x,y,w,h,r);else c.rect(x,y,w,h);}
+function mkCard(){const t=TYPES[(rng()*TYPES.length)|0];const p=7+((rng()*4)|0)+(prog.deckLv|0);return{t,p,id:rng()};}
+function rollIntent(){
+  const keys=['crown','army','faith'];
+  // Enemy prefers pushing its highest meter or matching player's highest
+  let k=keys[(rng()*3)|0];
+  if(rng()<0.45){
+    const sorted=[...keys].sort((a,b)=>ai[b]-ai[a]);
+    k=sorted[0];
+  }
+  const isCheat=boss&&rng()<0.38;
+  const val=9+Math.floor(lvl*1.15)+(boss?3:0)+(isCheat?6:0);
+  aiIntent={k,val,isCheat};
+}
+function startLevel(n){
+  lvl=n|0;boss=lvl%5===0;score=0;sparks=[];pops=[];
+  rng=mulberry32(n*4242+3);hand=[];deck=[];
+  for(let i=0;i<14+(prog.deckLv|0)*2;i++)deck.push(mkCard());
+  meters={crown:18+(prog.crownLv|0)*3,army:16,faith:16+(prog.faithLv|0)*3};
+  ai={crown:18+lvl,army:18+lvl,faith:18+lvl};
+  turns=0;maxTurns=18+(boss?4:0);goal=90+lvl*3+(boss?12:0);cheat=0;
+  pAnim=0;eAnim=0;clashT=0;clashMsg='';shakeT=0;
+  const hs=Math.min(MAX_HAND,4+(prog.deckLv|0>0?1:0));
+  for(let i=0;i<hs&&deck.length;i++)hand.push(deck.pop());
+  rollIntent();
+  show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);
+  state='play';last=performance.now();beep(660,.1);$('score').textContent=0;
+  $('hint').textContent='冕克信 · 信克军 · 军克冕｜看敌方意图出克制牌';
+}
+function drawOne(){if(!deck.length){for(let i=0;i<6;i++)deck.push(mkCard());}if(hand.length<MAX_HAND&&deck.length)hand.push(deck.pop());}
+function drawAction(){
+  if(hand.length>=MAX_HAND){toast('手牌已满，请先出牌');beep(220,.06,'square');return;}
+  drawOne();drawOne();
+  const gain=Math.max(4,Math.floor(aiIntent.val*0.65));
+  ai[aiIntent.k]+=gain;eAnim=0.35;
+  clashT=0.75;clashMsg='整备抽牌 · 敌+'+gain;clashCol='#93c5fd';
+  pops.push({x:268,y:190,t:'+'+gain,col:'#f87171',a:1});
+  beep(500,.06);turns++;rollIntent();checkEnd();
+}
+function playCard(i){
+  if(i<0||i>=hand.length)return;
+  const c=hand.splice(i,1)[0];
+  let v=c.p;
+  if(c.t.k==='crown')v+=(prog.crownLv|0)*2;
+  if(c.t.k==='faith')v+=(prog.faithLv|0)*2;
+  const ek=aiIntent.k;
+  let aiGain=aiIntent.val,drain=0;
+  if(c.t.k==='all'){
+    const b=Math.ceil(v*0.55);
+    meters.crown+=b;meters.army+=b;meters.faith+=b;
+    aiGain=Math.floor(aiGain*0.82);
+    clashMsg='稳守平衡!';clashCol='#6ee7b7';
+    score+=v*2;beep(680,.07);
+  }else if(BEATS[c.t.k]===ek){
+    // COUNTER!
+    const bonus=v+5;
+    meters[c.t.k]+=bonus;
+    if(aiIntent.isCheat){aiGain=Math.floor(aiGain*0.35);clashMsg='👑 破除作弊·完美反制!';}
+    else{aiGain=Math.floor(aiGain*0.45);clashMsg='⚡ 克制反击! +'+bonus;}
+    clashCol='#ffd34d';score+=bonus*3+12;
+    beep(880,.09);beep(1120,.08);
+    if(FX)FX.burst(sparks,W/2,215,'#ffd34d',16);
+    pops.push({x:92,y:185,t:'+'+bonus+' 反制!',col:'#ffd34d',a:1});
+  }else if(BEATS[ek]===c.t.k){
+    // COUNTERED BY ENEMY!
+    const reduced=Math.max(2,Math.floor(v*0.58));
+    meters[c.t.k]+=reduced;
+    aiGain+=3;drain=4;
+    if(aiIntent.isCheat)cheat++;
+    meters[c.t.k]=Math.max(0,meters[c.t.k]-drain);
+    clashMsg='💥 被克制! 遭压制';clashCol='#ff6b6b';
+    shakeT=0.22;score+=reduced;
+    beep(210,.15,'sawtooth');
+    if(FX)FX.burst(sparks,110,215,'#ff6b6b',12);
+    pops.push({x:92,y:185,t:'被克 +'+reduced,col:'#ff8fa3',a:1});
+  }else{
+    // Neutral / Same suit clash
+    meters[c.t.k]+=v;
+    if(aiIntent.isCheat){cheat++;toast('对手作弊 +'+aiGain+'!');beep(240,.12,'sawtooth');}
+    else beep(720,.06);
+    clashMsg='⚔️ 势均力敌 +'+v;clashCol='#e2e8f0';
+    score+=v*2;
+    if(FX)FX.burst(sparks,W/2,215,c.t.c,9);
+    pops.push({x:92,y:185,t:'+'+v,col:c.t.c,a:1});
+  }
+  ai[ek]+=aiGain;
+  pops.push({x:268,y:185,t:'+'+aiGain,col:'#fca5a5',a:1});
+  pAnim=0.42;eAnim=0.42;clashT=0.95;
+  $('score').textContent=score;
+  // Auto-replenish 1 card after playing so hand stays active, but deck still cycles
+  if(hand.length<3)drawOne();
+  turns++;rollIntent();checkEnd();
+}
+function checkEnd(){
+  const mine=meters.crown+meters.army+meters.faith;
+  const theirs=ai.crown+ai.army+ai.faith;
+  if(meters.crown>=goal||meters.army>=goal||meters.faith>=goal)return win();
+  if(ai.crown>=goal||ai.army>=goal||ai.faith>=goal)return lose('对手抢先夺冕');
+  if(turns>=maxTurns){if(mine>theirs)win();else lose('回合结束总势落后');}
+}
 function win(){if(state!=='play')return;const stars=cheat===0?3:cheat<=2?2:1;finishWin(stars,40+stars*15+(boss?50:0)+Math.floor(score/10),'王冕加冕！');}
 function lose(msg){if(state!=='play')return;finishLose(msg);}
-function update(dt){/*turn-based*/}
-cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault();const p=posOf(e);if(p.y>H-56){drawCard();beep(500,.05);score+=1;$('score').textContent=score;return;}const n=hand.length;if(!n)return;const bw=Math.min(70,W/n-4);for(let i=0;i<n;i++){const x=W/2-(n*bw)/2+i*bw+bw/2;if(Math.abs(p.x-x)<bw/2&&p.y>H-160&&p.y<H-70){playCard(i);return;}}});
-function bar(y,label,v,max,col){ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.textAlign='left';ctx.fillText(label,16,y);ctx.fillStyle='rgba(255,255,255,.15)';ctx.fillRect(70,y-10,W-90,12);const w=Math.min(1,v/max)*(W-90);if(FX)FX.tile(ctx,70,y-10,Math.max(2,w),12,col,4);else{ctx.fillStyle=col;ctx.fillRect(70,y-10,w,12);}ctx.fillStyle='#fff';ctx.font='11px sans-serif';ctx.fillText((v|0)+'/'+max,W-50,y);}
-function draw(){if(FX)FX.stage(ctx,W,H,'#3b62ef','#1a2a6c');else{ctx.fillStyle='#1a2a6c';ctx.fillRect(0,0,W,H);}if(state!=='play'&&state!=='pause')return;
-  ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.textAlign='left';ctx.fillText('回合'+turns+(boss?' 👑Boss':'')+' 牌'+hand.length+'/'+deck.length,10,22);
-  bar(50,'我·冕',meters.crown,goal,'#ffd34d');bar(72,'我·军',meters.army,goal,'#ff6b6b');bar(94,'我·信',meters.faith,goal,'#7a9cff');
-  bar(130,'敌·冕',ai.crown,goal,'#c9a227');bar(152,'敌·军',ai.army,goal,'#b84a4a');bar(174,'敌·信',ai.faith,goal,'#4a6ab8');
-  const n=hand.length;const bw=Math.min(70,W/Math.max(1,n)-4);
-  for(let i=0;i<n;i++){const c=hand[i];const x=W/2-(n*bw)/2+i*bw+4;const y=H-150;if(FX)FX.tile(ctx,x,y,bw-6,70,c.t.c,10);else{ctx.fillStyle=c.t.c;ctx.fillRect(x,y,bw-6,70);}ctx.fillStyle='#222';ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.fillText(c.t.n,x+(bw-6)/2,y+28);ctx.fillText('+'+c.p,x+(bw-6)/2,y+48);}
-  ctx.fillStyle='rgba(255,178,30,.55)';ctx.fillRect(W*0.2,H-52,W*0.6,44);ctx.fillStyle='#714000';ctx.font='13px sans-serif';ctx.textAlign='center';ctx.fillText('抽一张牌',W/2,H-24);
-  if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);}
+function update(dt){
+  if(pAnim>0)pAnim=Math.max(0,pAnim-dt);
+  if(eAnim>0)eAnim=Math.max(0,eAnim-dt);
+  if(clashT>0)clashT=Math.max(0,clashT-dt);
+  if(shakeT>0)shakeT=Math.max(0,shakeT-dt);
+  for(let i=pops.length-1;i>=0;i--){pops[i].y-=24*dt;pops[i].a-=dt*1.15;if(pops[i].a<=0)pops.splice(i,1);}
+}
+cv.addEventListener('pointerdown',e=>{
+  if(state!=='play')return;e.preventDefault();const p=posOf(e);
+  if(p.y>=472&&p.y<=526&&p.x>=36&&p.x<=W-36){drawAction();return;}
+  const n=hand.length;if(!n)return;
+  const bw=Math.min(68,(W-20)/n);
+  const startX=(W-n*bw)/2;
+  for(let i=0;i<n;i++){
+    const x=startX+i*bw;
+    if(p.x>=x&&p.x<=x+bw&&p.y>=344&&p.y<=456){playCard(i);return;}
+  }
+});
+
+function drawSuitIcon(k,x,y,s,col){
+  ctx.save();ctx.translate(x,y);ctx.fillStyle=col;ctx.strokeStyle=col;ctx.lineWidth=1.8;ctx.lineCap='round';ctx.lineJoin='round';
+  if(k==='crown'){
+    ctx.beginPath();ctx.moveTo(-s*0.8,s*0.55);ctx.lineTo(-s*0.95,-s*0.45);ctx.lineTo(-s*0.35,s*0.05);ctx.lineTo(0,-s*0.75);ctx.lineTo(s*0.35,s*0.05);ctx.lineTo(s*0.95,-s*0.45);ctx.lineTo(s*0.8,s*0.55);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#fff6cc';ctx.beginPath();ctx.arc(0,-s*0.15,s*0.16,0,7);ctx.fill();
+  }else if(k==='army'){
+    // Crossed swords
+    ctx.beginPath();ctx.moveTo(-s*0.7,-s*0.7);ctx.lineTo(s*0.65,s*0.65);ctx.moveTo(s*0.7,-s*0.7);ctx.lineTo(-s*0.65,s*0.65);ctx.stroke();
+    ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(-s*0.75,s*0.35);ctx.lineTo(-s*0.35,s*0.75);ctx.moveTo(s*0.75,s*0.35);ctx.lineTo(s*0.35,s*0.75);ctx.stroke();
+  }else if(k==='faith'){
+    // 4-point radiant star
+    ctx.beginPath();
+    for(let i=0;i<8;i++){const a=i*Math.PI/4-Math.PI/2,r=i%2===0?s*0.9:s*0.32;if(i===0)ctx.moveTo(Math.cos(a)*r,Math.sin(a)*r);else ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r);}
+    ctx.closePath();ctx.fill();
+  }else{
+    // Balanced shield
+    ctx.beginPath();ctx.moveTo(0,-s*0.8);ctx.lineTo(s*0.72,-s*0.45);ctx.lineTo(s*0.6,s*0.3);ctx.lineTo(0,s*0.85);ctx.lineTo(-s*0.6,s*0.3);ctx.lineTo(-s*0.72,-s*0.45);ctx.closePath();ctx.fill();
+    ctx.strokeStyle='#0f3d2e';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(0,-s*0.5);ctx.lineTo(0,s*0.55);ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawThroneBg(now){
+  const bg=ctx.createLinearGradient(0,0,0,H);
+  bg.addColorStop(0,'#0f1733');bg.addColorStop(0.5,'#1d2654');bg.addColorStop(1,'#111329');
+  ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+
+  // Gothic stained-glass rose window in center back
+  ctx.save();ctx.translate(W/2,188);
+  const wg=ctx.createRadialGradient(0,0,8,0,0,88);
+  wg.addColorStop(0,'rgba(255,211,77,.24)');wg.addColorStop(0.6,'rgba(99,132,255,.12)');wg.addColorStop(1,'rgba(15,23,51,0)');
+  ctx.fillStyle=wg;ctx.beginPath();ctx.arc(0,0,88,0,7);ctx.fill();
+  ctx.strokeStyle='rgba(255,220,140,.18)';ctx.lineWidth=2;
+  ctx.beginPath();ctx.arc(0,0,54,0,7);ctx.stroke();
+  for(let i=0;i<8;i++){const a=i*Math.PI/4;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(Math.cos(a)*54,Math.sin(a)*54);ctx.stroke();}
+  ctx.restore();
+
+  // Crimson & gold heraldic banners on left & right pillars
+  for(const [bx,col] of [[24,'#9f1239'],[W-50,'#581c87']]){
+    ctx.fillStyle=col;
+    ctx.beginPath();ctx.moveTo(bx,116);ctx.lineTo(bx+26,116);ctx.lineTo(bx+26,225);ctx.lineTo(bx+13,242);ctx.lineTo(bx,225);ctx.closePath();ctx.fill();
+    ctx.strokeStyle='#fbbf24';ctx.lineWidth=1.4;ctx.stroke();
+  }
+
+  // Checkered royal marble floor (y=266..334)
+  ctx.save();
+  const fg=ctx.createLinearGradient(0,266,0,334);
+  fg.addColorStop(0,'#1e294f');fg.addColorStop(1,'#0f152e');
+  ctx.fillStyle=fg;ctx.fillRect(0,266,W,70);
+  ctx.strokeStyle='rgba(255,215,130,.28)';ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.moveTo(0,266);ctx.lineTo(W,266);ctx.stroke();
+  // Perspective floor lines
+  ctx.strokeStyle='rgba(255,255,255,.06)';ctx.lineWidth=1;
+  for(let i=-3;i<=3;i++){
+    ctx.beginPath();ctx.moveTo(W/2+i*36,266);ctx.lineTo(W/2+i*76,334);ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawDuelist(isPlayer,x,y,now){
+  const lunge=isPlayer?(pAnim>0?Math.sin(pAnim/0.42*Math.PI)*28:0):(eAnim>0?-Math.sin(eAnim/0.42*Math.PI)*28:0);
+  const bob=Math.sin(now*3.1+(isPlayer?0:2.2))*2.5;
+  const cx=x+lunge,cy=y+bob;
+  ctx.save();
+  // Grounded contact shadow
+  if(FX)FX.shadow(ctx,cx,y+44,28,8);
+  else{ctx.fillStyle='rgba(0,0,0,.4)';ctx.beginPath();ctx.ellipse(cx,y+44,28,8,0,0,7);ctx.fill();}
+
+  ctx.translate(cx,cy);
+  if(!isPlayer)ctx.scale(-1,1);
+
+  // Flowing royal cape
+  const sway=Math.sin(now*4+(isPlayer?0:1))*4;
+  ctx.fillStyle=isPlayer?'#b91c1c':(boss?'#4c1d95':'#581c87');
+  ctx.beginPath();ctx.moveTo(-6,-14);ctx.quadraticCurveTo(-30+sway,8,-34+sway,38);ctx.lineTo(-4,34);ctx.closePath();ctx.fill();
+  ctx.strokeStyle=isPlayer?'#fbbf24':'#c084fc';ctx.lineWidth=1.4;ctx.stroke();
+
+  // Legs / Armored Boots
+  ctx.fillStyle=isPlayer?'#334155':'#1f162e';
+  rrect(ctx,-12,18,9,24,4);ctx.fill();rrect(ctx,3,18,9,24,4);ctx.fill();
+
+  // 3-tone Armored Torso & Pauldrons
+  const ag=ctx.createLinearGradient(-16,-16,16,22);
+  if(isPlayer){ag.addColorStop(0,'#f8fafc');ag.addColorStop(0.5,'#94a3b8');ag.addColorStop(1,'#475569');}
+  else{ag.addColorStop(0,'#4c3b6b');ag.addColorStop(0.5,'#2a1c42');ag.addColorStop(1,'#140b24');}
+  ctx.fillStyle=ag;
+  ctx.beginPath();ctx.moveTo(-16,-14);ctx.lineTo(16,-14);ctx.lineTo(12,20);ctx.lineTo(-12,20);ctx.closePath();ctx.fill();
+  ctx.strokeStyle=isPlayer?'#ffd34d':'#a855f7';ctx.lineWidth=1.6;ctx.stroke();
+  // Emblem on chest
+  ctx.fillStyle=isPlayer?'#ffd34d':'#f43f5e';ctx.beginPath();ctx.moveTo(0,-8);ctx.lineTo(5,0);ctx.lineTo(0,8);ctx.lineTo(-5,0);ctx.closePath();ctx.fill();
+  // Shoulder Pauldrons
+  ctx.fillStyle=isPlayer?'#fbbf24':'#6b21a8';
+  ctx.beginPath();ctx.arc(-15,-10,7,0,7);ctx.arc(15,-10,7,0,7);ctx.fill();
+
+  // Head & Expressive Eyes
+  ctx.fillStyle=isPlayer?'#ffe2c6':'#d8cce6';
+  ctx.beginPath();ctx.arc(0,-27,13,0,7);ctx.fill();
+  // Eyes
+  ctx.fillStyle=isPlayer?'#1e293b':'#f43f5e';
+  ctx.beginPath();ctx.ellipse(2,-27,2.2,2.4,0,0,7);ctx.ellipse(8.5,-27,2.2,2.4,0,0,7);ctx.fill();
+  if(isPlayer){ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(1.5,-27.8,0.8,0,7);ctx.arc(8,-27.8,0.8,0,7);ctx.fill();}
+  // Determined brow
+  ctx.strokeStyle=isPlayer?'#475569':'#1e0b2e';ctx.lineWidth=1.6;
+  ctx.beginPath();ctx.moveTo(0,-31);ctx.lineTo(5,-29.5);ctx.moveTo(11,-31);ctx.lineTo(6.5,-29.5);ctx.stroke();
+
+  // Crown
+  ctx.fillStyle=isPlayer?'#ffd34d':(boss?'#f43f5e':'#a855f7');
+  ctx.beginPath();
+  ctx.moveTo(-12,-36);ctx.lineTo(-14,-48);ctx.lineTo(-5,-41);ctx.lineTo(0,-51);ctx.lineTo(5,-41);ctx.lineTo(14,-48);ctx.lineTo(12,-36);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='#fff3c4';ctx.lineWidth=1;ctx.stroke();
+
+  // Raised Weapon (Royal Sword vs Dark Halberd)
+  const swing=isPlayer?(pAnim>0?0.65:0):(eAnim>0?0.65:0);
+  ctx.save();ctx.translate(16,-2);ctx.rotate(-0.45+swing);
+  ctx.fillStyle='#78350f';ctx.fillRect(-2,0,4,14);
+  ctx.fillStyle=isPlayer?'#ffd34d':'#a855f7';ctx.fillRect(-7,-2,14,4);
+  // Blade
+  ctx.fillStyle=isPlayer?'#e0f2fe':'#fda4af';
+  ctx.beginPath();ctx.moveTo(-3.5,-2);ctx.lineTo(-2.5,-36);ctx.lineTo(0,-44);ctx.lineTo(2.5,-36);ctx.lineTo(3.5,-2);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.stroke();
+  ctx.restore();
+  ctx.restore();
+}
+
+function drawDualMeter(y,k,label,mine,theirs,col){
+  const cx=W/2,barW=112,h=13;
+  // Center icon & label
+  ctx.fillStyle='rgba(15,23,51,.85)';rrect(ctx,cx-28,y-9,56,18,9);ctx.fill();
+  ctx.strokeStyle=col;ctx.lineWidth=1.2;ctx.stroke();
+  drawSuitIcon(k,cx-15,y,6,col);
+  ctx.fillStyle='#f8fafc';ctx.font='bold 10px sans-serif';ctx.textAlign='left';ctx.textBaseline='middle';
+  ctx.fillText(label,cx-5,y+0.5);
+
+  // Player bar (left, grows right-to-left or left-to-right; left-to-right toward center feels like pushing!)
+  const lx=14;
+  ctx.fillStyle='rgba(255,255,255,.12)';rrect(ctx,lx,y-6,barW,h,6);ctx.fill();
+  const pw=Math.min(1,mine/goal)*barW;
+  ctx.fillStyle=col;rrect(ctx,lx,y-6,Math.max(4,pw),h,6);ctx.fill();
+  ctx.fillStyle='#fff';ctx.font='bold 10px sans-serif';ctx.textAlign='left';
+  ctx.fillText(String(mine|0),lx+5,y+0.5);
+
+  // Enemy bar (right)
+  const rx=W-14-barW;
+  ctx.fillStyle='rgba(255,255,255,.12)';rrect(ctx,rx,y-6,barW,h,6);ctx.fill();
+  const ew=Math.min(1,theirs/goal)*barW;
+  ctx.fillStyle='rgba(244,63,94,.85)';rrect(ctx,rx+barW-Math.max(4,ew),y-6,Math.max(4,ew),h,6);ctx.fill();
+  ctx.fillStyle='#fff';ctx.textAlign='right';
+  ctx.fillText(String(theirs|0),rx+barW-5,y+0.5);
+}
+
+function draw(){
+  const now=performance.now()*0.001;
+  ctx.save();
+  if(shakeT>0)ctx.translate((Math.random()-0.5)*6,(Math.random()-0.5)*6);
+  drawThroneBg(now);
+  if(state!=='play'&&state!=='pause'){ctx.restore();return;}
+
+  // Top HUD Bar (y=6..36)
+  ctx.fillStyle='rgba(12,18,40,.84)';rrect(ctx,8,6,W-16,30,12);ctx.fill();
+  ctx.strokeStyle='rgba(255,211,77,.32)';ctx.lineWidth=1.2;ctx.stroke();
+  ctx.fillStyle='#fff7db';ctx.font='bold 12px sans-serif';ctx.textAlign='left';ctx.textBaseline='middle';
+  ctx.fillText((boss?'👑Boss · ':'')+'回合 '+turns+'/'+maxTurns,18,21);
+  ctx.textAlign='center';ctx.fillStyle='#93c5fd';
+  ctx.fillText('夺冕目标 '+goal,W/2,21);
+  ctx.textAlign='right';ctx.fillStyle='#fde68a';
+  ctx.fillText('牌库 '+deck.length,W-18,21);
+
+  // Dual Royal Meters (y=50, 72, 94)
+  drawDualMeter(50,'crown','王冕',meters.crown,ai.crown,'#ffd34d');
+  drawDualMeter(72,'army','军势',meters.army,ai.army,'#ff6b6b');
+  drawDualMeter(94,'faith','信仰',meters.faith,ai.faith,'#7a9cff');
+
+  // Enemy Telegraphed Intent Banner (above right duelist)
+  if(aiIntent){
+    const it=TYPES.find(t=>t.k===aiIntent.k);
+    const ix=264,iy=134;
+    ctx.save();
+    ctx.fillStyle=aiIntent.isCheat?'rgba(136,19,55,.94)':'rgba(24,20,56,.9)';
+    rrect(ctx,ix-74,iy-15,148,30,10);ctx.fill();
+    ctx.strokeStyle=aiIntent.isCheat?'#fbbf24':it.c;ctx.lineWidth=aiIntent.isCheat?2:1.4;ctx.stroke();
+    drawSuitIcon(aiIntent.k,ix-56,iy,7,it.c);
+    ctx.fillStyle='#fff';ctx.font='bold 11px sans-serif';ctx.textAlign='left';ctx.textBaseline='middle';
+    ctx.fillText((aiIntent.isCheat?'作弊! ':'意图: ')+it.n+' +'+aiIntent.val,ix-43,iy);
+    ctx.restore();
+  }
+
+  // Player Label
+  ctx.fillStyle='rgba(20,30,66,.8)';rrect(ctx,22,121,98,24,10);ctx.fill();
+  ctx.strokeStyle='rgba(255,211,77,.4)';ctx.lineWidth=1;ctx.stroke();
+  ctx.fillStyle='#ffe899';ctx.font='bold 11px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText('黄金圣王 (我)',71,133);
+
+  // Royal Duelists in Arena
+  drawDuelist(true,92,248,now);
+  drawDuelist(false,268,248,now);
+
+  // Center Clash Result Banner
+  if(clashT>0&&clashMsg){
+    ctx.save();ctx.globalAlpha=Math.min(1,clashT*2);
+    ctx.font='bold 13px sans-serif';
+    const tw=ctx.measureText(clashMsg).width+22;
+    ctx.fillStyle='rgba(12,16,38,.9)';rrect(ctx,W/2-tw/2,166,tw,28,14);ctx.fill();
+    ctx.strokeStyle=clashCol;ctx.lineWidth=1.6;ctx.stroke();
+    ctx.fillStyle=clashCol;ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(clashMsg,W/2,180);ctx.restore();
+  }
+
+  // Counter-Triangle Legend strip (y=316..336)
+  ctx.fillStyle='rgba(12,18,40,.72)';rrect(ctx,32,315,W-64,20,10);ctx.fill();
+  ctx.fillStyle='#cbd5e1';ctx.font='bold 10.5px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText('克制链：👑王冕 → ✨信仰 → ⚔️军势 → 👑王冕',W/2,325);
+
+  // Ornate Tarot-Style Hand Cards (y=346..454)
+  const n=hand.length;
+  if(n){
+    const bw=Math.min(68,(W-20)/n);
+    const startX=(W-n*bw)/2;
+    for(let i=0;i<n;i++){
+      const c=hand[i],x=startX+i*bw+3,w=bw-6,h=102;
+      const isCounter=aiIntent&&BEATS[c.t.k]===aiIntent.k;
+      const isWeak=aiIntent&&BEATS[aiIntent.k]===c.t.k;
+      const y=348+(isCounter?-5:0);
+      ctx.save();
+      if(FX)FX.shadow(ctx,x+w/2,y+h+2,w*0.44,5);
+      const cg=ctx.createLinearGradient(0,y,0,y+h);
+      cg.addColorStop(0,isCounter?'#3b2b12':'#222c54');
+      cg.addColorStop(1,isCounter?'#1f160a':'#111730');
+      ctx.fillStyle=cg;rrect(ctx,x,y,w,h,12);ctx.fill();
+      ctx.strokeStyle=isCounter?'#ffd34d':c.t.c;ctx.lineWidth=isCounter?2.6:1.6;ctx.stroke();
+      // Inner decorative gold frame
+      ctx.strokeStyle='rgba(255,255,255,.16)';ctx.lineWidth=1;rrect(ctx,x+4,y+4,w-8,h-8,8);ctx.stroke();
+      // Suit emblem
+      drawSuitIcon(c.t.k,x+w/2,y+34,14,c.t.c);
+      // Name & Power
+      ctx.fillStyle='#f8fafc';ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillText(c.t.n,x+w/2,y+64);
+      ctx.fillStyle=c.t.c;ctx.font='bold 14px sans-serif';
+      ctx.fillText('+'+c.p,x+w/2,y+84);
+      // Counter / Weak badge
+      if(isCounter){
+        ctx.fillStyle='#ffd34d';rrect(ctx,x+w/2-19,y-9,38,16,8);ctx.fill();
+        ctx.fillStyle='#1f1200';ctx.font='bold 10px sans-serif';ctx.fillText('克制!',x+w/2,y-1);
+      }else if(isWeak){
+        ctx.fillStyle='rgba(239,68,68,.9)';rrect(ctx,x+w/2-17,y-9,34,15,7);ctx.fill();
+        ctx.fillStyle='#fff';ctx.font='bold 9.5px sans-serif';ctx.fillText('被克',x+w/2,y-1.5);
+      }
+      ctx.restore();
+    }
+  }
+
+  // Sleek Tactile Draw Button (y=474..524)
+  const canDraw=hand.length<MAX_HAND;
+  const dg=ctx.createLinearGradient(0,474,0,524);
+  if(canDraw){dg.addColorStop(0,'#d97706');dg.addColorStop(1,'#92400e');}
+  else{dg.addColorStop(0,'#334155');dg.addColorStop(1,'#1e293b');}
+  ctx.fillStyle=dg;rrect(ctx,36,474,W-72,48,14);ctx.fill();
+  ctx.strokeStyle=canDraw?'#fde68a':'rgba(148,163,184,.35)';ctx.lineWidth=1.6;ctx.stroke();
+  ctx.fillStyle=canDraw?'#fffbeb':'#94a3b8';ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(canDraw?('🃏 整备抽牌 +2 (消耗回合 · 手牌 '+hand.length+'/'+MAX_HAND+')'):'手牌已满 · 请出牌对决',W/2,498);
+
+  // Floating popups & sparks
+  for(const po of pops){
+    ctx.save();ctx.globalAlpha=Math.max(0,Math.min(1,po.a));
+    ctx.font='bold 13px sans-serif';ctx.textAlign='center';
+    ctx.strokeStyle='rgba(10,14,32,.9)';ctx.lineWidth=3;ctx.strokeText(po.t,po.x,po.y);
+    ctx.fillStyle=po.col;ctx.fillText(po.t,po.x,po.y);ctx.restore();
+  }
+  if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);
+  ctx.restore();
+}
 window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);meters.crown=goal;win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,score,boss,turns,meters,ai}}};
 
 function finishWin(stars,gain,title){state='over';const prev=prog.stars[lvl]|0;if(stars>prev)prog.stars[lvl]=stars;prog.coins+=gain;if(lvl>=prog.unlock&&lvl<TOTAL)prog.unlock=lvl+1;saveProg(prog);if(score>best){best=score;UI.storageSet(HK,best);$('best').textContent=best;}$('overH').textContent=title||'过关！';$('finalScore').textContent='★'.repeat(stars);$('overText').textContent='关卡 '+lvl+' · +'+gain+'币';show('overScr',true);beep(880,.2);}

@@ -2223,14 +2223,14 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
     </span>
   </div>
   <div class="stagebox"><canvas id="cv"></canvas></div>
-  <p class="hint" id="hint">点两颗未连行星画链路，链路不可交叉。</p>
+  <p class="hint" id="hint">拖动或点选两颗星球建立星链 · 避开交叉与陨石</p>
 </div>
-<div class="overlay" id="startScr"><h1>🛰️ 星链铺轨</h1><p>点两颗未连行星画链路，链路不可交叉。<br>连完星座所需边，步数有限。<br>Boss：部分行星缓慢漂移需重连。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
-<div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
-<div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
+<div class="overlay" id="startScr"><h1>🛰️ 星链铺轨</h1><p>拖动或依次点击两颗星球，沿着星图蓝图铺设能量星链！<br>星链不可交叉、不可穿透陨石带；接入金色中继站可触发双倍连击。<br>15大星域含漂移Boss星系，标准步数内贯通可获三星评价。</p><p id="bestLine"></p><button class="btn" id="startBtn">启动星图</button></div>
+<div class="overlay hidden" id="lvlScr"><h2>选择星域</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">科技商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
+<div class="overlay hidden" id="shopScr"><h2>科技商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回星域</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
-<div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="menuBtn">选关</button></div></div>
-<div class="overlay hidden" id="overScr"><h2 id="overH">过关！</h2><div class="score" id="finalScore">★★★</div><p id="overText"></p><div class="rowbtns"><button class="btn" id="nextBtn">下一关</button><button class="btn ghost" id="againBtn">再玩一次</button><button class="btn ghost" id="menu2Btn">选关</button></div></div>
+<div class="overlay hidden" id="pauseOv"><h2>⏸ 星图暂停</h2><div class="rowbtns"><button class="btn" id="resumeBtn">继续铺轨</button><button class="btn ghost" id="menuBtn">选择星域</button></div></div>
+<div class="overlay hidden" id="overScr"><h2 id="overH">星链贯通！</h2><div class="score" id="finalScore">★★★</div><p id="overText"></p><div class="rowbtns"><button class="btn" id="nextBtn">下一星域</button><button class="btn ghost" id="againBtn">再玩一次</button><button class="btn ghost" id="menu2Btn">选关</button></div></div>
 <div id="toast"></div>
 <script>
 'use strict';
@@ -2241,63 +2241,542 @@ const UI=window.GameUI||{pick:a=>a,storageGet:k=>localStorage.getItem(k),storage
 const FX=UI.fx&&UI.fx.on?UI.fx:null;
 if(FX)FX.hidpi(cv,ctx,W,H);else{cv.width=W;cv.height=H;}
 function show(id,on){$(id).classList.toggle('hidden',!on);}
-function toast(t){const el=$('toast');el.textContent=t;el.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('on'),1200);}
+function toast(t){const el=$('toast');el.textContent=t;el.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('on'),1300);}
 function posOf(e){const r=cv.getBoundingClientRect();const t=(e.touches&&e.touches[0])||(e.changedTouches&&e.changedTouches[0])||e;return{x:(t.clientX-r.left)*W/r.width,y:(t.clientY-r.top)*H/r.height};}
 function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};}
 const PK='g100_orbitlink_prog',HK='g100_orbitlink_hs',MK='g100_orbitlink_mute';
 let muted=UI.storageGet(MK)==='1',ac=null;$('muteBtn').textContent=muted?'🔇':'🔊';
-function beep(f,d,type){if(muted)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.value=f;g.gain.setValueAtTime(.12,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){}}
+function beep(f,d,type,vol){if(muted)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume();const o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.value=f;const v=vol||.11;g.gain.setValueAtTime(v,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){}}
+function sfxLink(combo){const base=[440,494,554,587,659,740,831,880];const f=base[Math.min(combo,base.length-1)];beep(f,.09,'sine',.11);setTimeout(()=>beep(f*1.5,.11,'triangle',.08),45);}
+function sfxWarp(){[523,659,784,988,1047,1319].forEach((f,i)=>setTimeout(()=>beep(f,.22,'triangle',.1),i*70));}
+function sfxErr(){beep(190,.12,'sawtooth',.1);setTimeout(()=>beep(150,.14,'triangle',.09),65);}
 $('muteBtn').onclick=()=>{muted=!muted;UI.storageSet(MK,muted?'1':'0');$('muteBtn').textContent=muted?'🔇':'🔊';};
 function loadProg(){try{return JSON.parse(UI.storageGet(PK)||'{}');}catch(e){return{};}}
 function saveProg(p){UI.storageSet(PK,JSON.stringify(p));}
 let prog=loadProg();
 if(!prog.stars)prog.stars={};if(prog.coins==null)prog.coins=0;if(prog.unlock==null)prog.unlock=1;
 if(!prog.seenTut)prog.seenTut=0;
-let best=+UI.storageGet(HK)||0;$('best').textContent=best;$('bestLine').textContent='解锁 '+prog.unlock+'/15 · 币 '+prog.coins;
+let best=+UI.storageGet(HK)||0;$('best').textContent=best;$('bestLine').textContent='已解锁 '+prog.unlock+'/15 · 金币 '+prog.coins;
 const TOTAL=15;
-let state='menu',lvl=1,score=0,sparks=[],last=performance.now(),boss=false;
+let state='menu',lvl=1,score=0,sparks=[],floats=[],rings=[],last=performance.now(),boss=false,nowT=0,warpT=0;
 
-const TUT=[["连线","点两颗行星画一条链路。"],["交叉","链路不能交叉。"],["步数","每关步数有限，用完失败。"],["Boss","Boss关行星会漂移，断链需重连。"]];
-const SHOP=[{k:'moveLv',name:'步数拓展',max:3,cost(){return 40+(prog.moveLv|0)*30;},desc(){return '额外最大步数';}},{k:'undoLv',name:'撤销充能',max:3,cost(){return 45+(prog.undoLv|0)*30;},desc(){return '可撤销连线次数';}},{k:'hintLv',name:'星图提示',max:3,cost(){return 50+(prog.hintLv|0)*35;},desc(){return '高亮一条正确边';}}];
-let planets=[],need=[],links=[],sel=-1,moves=0,maxMoves=0,undos=0,drift=[],rng;
-function edgesCross(a,b,c,d){const cross=(p,q,r)=> (q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);const o1=cross(a,b,c),o2=cross(a,b,d),o3=cross(c,d,a),o4=cross(c,d,b);if(o1*o2<0&&o3*o4<0)return true;return false;}
+const TUT=[
+  ['拖动连线','从一颗星球拖向另一颗（或依次点击）铺设能量星链，虚线为目标星座蓝图。'],
+  ['避开交叉与陨石','星链不能相互交叉，也不能穿过红色陨石带！拖动时会实时预览合法性。'],
+  ['中继站与三星','金色菱形为中继卫星，连接它可获双倍连击分！在标准步数内完成拿三星。'],
+  ['Boss星域','第5/10/15关星球会沿轨道缓慢漂移，注意节奏防断链！']
+];
+const SHOP=[
+  {k:'moveLv',name:'推进器扩容',max:3,cost(){return 40+(prog.moveLv|0)*30;},desc(){return '每关额外步数 +1 ('+(prog.moveLv|0)+'/3)';}},
+  {k:'undoLv',name:'时空回溯',max:3,cost(){return 45+(prog.undoLv|0)*30;},desc(){return '每关撤销次数 +1 ('+(prog.undoLv|0)+'/3)';}},
+  {k:'hintLv',name:'星图导航',max:3,cost(){return 50+(prog.hintLv|0)*35;},desc(){return '解锁星链提示功能 ('+(prog.hintLv|0)+'/3)';}}
+];
+
+const STARS=Array.from({length:65},(_,i)=>{const r=mulberry32(i*313+17);return{x:r()*W,y:r()*H,s:.6+r()*1.7,ph:r()*6.28,sp:1.2+r()*2.5};});
+const PLANET_THEMES=[
+  {c1:'#7dd3fc',c2:'#0284c7',ring:false,band:'#bae6fd'},
+  {c1:'#c4b5fd',c2:'#6d28d9',ring:true,band:'#ede9fe'},
+  {c1:'#6ee7b7',c2:'#059669',ring:false,band:'#a7f3d0'},
+  {c1:'#fda4af',c2:'#e11d48',ring:false,band:'#fecdd3'},
+  {c1:'#fcd34d',c2:'#d97706',ring:true,band:'#fef3c7'}
+];
+
+let planets=[],need=[],links=[],asteroids=[],sel=-1,dragPos=null,snapIdx=-1,dragging=false;
+let moves=0,maxMoves=0,parMoves=0,undos=0,hintsLeft=0,drift=[],combo=0,hintEdge=null,hintTimer=0,rng;
+
+function edgesCross(a,b,c,d){
+  if((a===c||a===d||b===c||b===d))return false;
+  const cross=(p,q,r)=>(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);
+  const o1=cross(a,b,c),o2=cross(a,b,d),o3=cross(c,d,a),o4=cross(c,d,b);
+  return o1*o2<0&&o3*o4<0;
+}
+function segHitsCircle(a,b,cx,cy,cr){
+  const dx=b.x-a.x,dy=b.y-a.y,len2=dx*dx+dy*dy;
+  if(len2<.001)return Math.hypot(cx-a.x,cy-a.y)<cr;
+  let t=((cx-a.x)*dx+(cy-a.y)*dy)/len2;
+  t=Math.max(0,Math.min(1,t));
+  const px=a.x+t*dx,py=a.y+t*dy;
+  return Math.hypot(cx-px,cy-py)<cr;
+}
 function hasLink(i,j){return links.some(l=>(l.a===i&&l.b===j)||(l.a===j&&l.b===i));}
-function buildGraph(n){rng=mulberry32(n*9973+42);const cnt=4+Math.min(6,(n/2|0));planets=[];const cx=W/2,cy=H*0.42,R=95+n*2;for(let i=0;i<cnt;i++){const a=i/cnt*Math.PI*2+rng()*0.3;planets.push({x:cx+Math.cos(a)*R*(0.7+rng()*0.35),y:cy+Math.sin(a)*R*(0.55+rng()*0.4),r:12});}need=[];const want=cnt-1+((n>6)?1:0)+((n>11)?1:0);const used=new Set();for(let k=0;k<want;k++){let tries=0,ok=false;while(tries++<80&&!ok){const i=rng()*cnt|0,j=rng()*cnt|0;if(i===j)continue;const key=i<j?i+'-'+j:j+'-'+i;if(used.has(key))continue;let bad=false;for(const e of need){if(edgesCross(planets[i],planets[j],planets[e.a],planets[e.b])){bad=true;break;}}if(bad)continue;used.add(key);need.push({a:i,b:j});ok=true;}}if(need.length<Math.max(3,cnt-2)){need=[];for(let i=0;i<cnt-1;i++)need.push({a:i,b:i+1});}}
-function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];sel=-1;links=[];buildGraph(lvl);maxMoves=need.length+2+(prog.moveLv|0)-(boss?1:0)+Math.max(0,3-((lvl/5)|0));moves=maxMoves;undos=prog.undoLv|0;drift=boss?planets.map((_,i)=>({i,ang:rng()*6.28,spd:0.25+lvl*0.02})):[];show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent='点两星连线 · 不可交叉';}
-function needDone(){return need.every(e=>hasLink(e.a,e.b));}
-function win(){if(state!=='play')return;const stars=moves>=maxMoves-1?3:moves>=2?2:1;const gain=35+stars*15+(boss?50:0)+moves*2;finishWin(stars,gain,'星链贯通！');}
-function lose(msg){if(state!=='play')return;finishLose(msg);}
-function update(dt){if(boss){for(const d of drift){const p=planets[d.i];d.ang+=d.spd*dt;p.x+=Math.cos(d.ang)*8*dt;p.y+=Math.sin(d.ang)*6*dt;p.x=Math.max(30,Math.min(W-30,p.x));p.y=Math.max(50,Math.min(H-120,p.y));}links=links.filter(l=>{for(const o of links){if(o===l)continue;if(edgesCross(planets[l.a],planets[l.b],planets[o.a],planets[o.b]))return false;}return true;});}if(needDone())win();}
-cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault();const p=posOf(e);
-  if(p.y>H-56){if(p.x<W/2&&undos>0&&links.length){const lastL=links.pop();undos--;moves=Math.min(maxMoves,moves+1);toast('撤销');beep(500,.06);score=Math.max(0,score-5);return;}if(p.x>=W/2&&(prog.hintLv|0)>0){const miss=need.find(e=>!hasLink(e.a,e.b));if(miss){toast('提示边高亮');beep(880,.08);sel=-1;hintEdge=miss;setTimeout(()=>hintEdge=null,1200);}return;}return;}
-  let hit=-1;for(let i=0;i<planets.length;i++){const pl=planets[i];if((p.x-pl.x)**2+(p.y-pl.y)**2<(pl.r+10)**2){hit=i;break;}}
-  if(hit<0){sel=-1;return;}if(sel<0){sel=hit;beep(600,.04);return;}if(sel===hit){sel=-1;return;}
-  if(hasLink(sel,hit)){toast('已连接');sel=-1;return;}
-  let cross=false;for(const l of links){if(edgesCross(planets[sel],planets[hit],planets[l.a],planets[l.b])){cross=true;break;}}
-  if(cross){toast('交叉！');beep(200,.1,'triangle');sel=-1;return;}
-  if(moves<=0){lose('步数用尽');return;}
-  links.push({a:sel,b:hit});moves--;score+=10;beep(760,.06);if(FX)FX.burst(sparks,(planets[sel].x+planets[hit].x)/2,(planets[sel].y+planets[hit].y)/2,'#7df9ff',10);sel=-1;
-  if(needDone())win();else if(moves<=0)lose('步数用尽');
-});
-let hintEdge=null;
-function draw(){if(FX)FX.stage(ctx,W,H,'#1a1040','#0b1a3a');else{ctx.fillStyle='#0b1a3a';ctx.fillRect(0,0,W,H);}if(state!=='play'&&state!=='pause')return;
-  ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.textAlign='left';ctx.fillText('步'+moves+'/'+maxMoves+' 链'+links.length+(boss?' 👑':'')+(undos?' 撤'+undos:''),10,22);
-  const drawE=(a,b,col,w)=>{ctx.strokeStyle=col;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(planets[a].x,planets[a].y);ctx.lineTo(planets[b].x,planets[b].y);ctx.stroke();};
-  for(const e of need)drawE(e.a,e.b,'rgba(255,255,255,.15)',2);
-  if(hintEdge)drawE(hintEdge.a,hintEdge.b,'#ffe08a',3);
-  for(const l of links)drawE(l.a,l.b,'#7df9ff',3);
-  if(sel>=0){ctx.strokeStyle='#ff6b9d';ctx.lineWidth=2;ctx.beginPath();ctx.arc(planets[sel].x,planets[sel].y,18,0,7);ctx.stroke();}
-  planets.forEach((pl,i)=>{if(FX)FX.orb(ctx,pl.x,pl.y,pl.r,'#a78bfa');else{ctx.fillStyle='#a78bfa';ctx.beginPath();ctx.arc(pl.x,pl.y,pl.r,0,7);ctx.fill();}ctx.fillStyle='#fff';ctx.font='10px sans-serif';ctx.textAlign='center';ctx.fillText(i+1,pl.x,pl.y+3);});
-  ctx.fillStyle='rgba(255,255,255,.12)';ctx.fillRect(8,H-52,W/2-12,44);ctx.fillRect(W/2+4,H-52,W/2-12,44);ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.textAlign='center';ctx.fillText('撤销×'+undos,W/4,H-24);ctx.fillText('提示',W*3/4,H-24);
-  if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);}
-window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);links=need.map(e=>({a:e.a,b:e.b}));win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,score,boss,moves,need:need.length,links:links.length}}};
+function isNeeded(i,j){return need.some(e=>(e.a===i&&e.b===j)||(e.a===j&&e.b===i));}
+function checkLinkValid(i,j){
+  if(i===j)return{ok:false,reason:'same'};
+  if(hasLink(i,j))return{ok:false,reason:'已连接'};
+  for(const l of links){if(edgesCross(planets[i],planets[j],planets[l.a],planets[l.b]))return{ok:false,reason:'星链交叉！'};}
+  for(const ast of asteroids){if(segHitsCircle(planets[i],planets[j],ast.x,ast.y,ast.r+4))return{ok:false,reason:'陨石阻挡！'};}
+  return{ok:true};
+}
+function addBurst(x,y,c,n){
+  for(let i=0;i<(n||14);i++){
+    const a=Math.random()*Math.PI*2,sp=35+Math.random()*110;
+    sparks.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,r:1.8+Math.random()*2.5,c,life:.45+Math.random()*.4,max:.85});
+  }
+}
+function addFloat(x,y,t,c){floats.push({x,y,t,c,life:1.15,vy:-26});}
+function addRing(x,y,c,maxR){rings.push({x,y,r:10,maxR:maxR||54,c,life:1});}
 
-function finishWin(stars,gain,title){state='over';const prev=prog.stars[lvl]|0;if(stars>prev)prog.stars[lvl]=stars;prog.coins+=gain;if(lvl>=prog.unlock&&lvl<TOTAL)prog.unlock=lvl+1;saveProg(prog);if(score>best){best=score;UI.storageSet(HK,best);$('best').textContent=best;}$('overH').textContent=title||'过关！';$('finalScore').textContent='★'.repeat(stars);$('overText').textContent='关卡 '+lvl+' · +'+gain+'币';show('overScr',true);beep(880,.2);}
-function finishLose(msg){state='over';$('overH').textContent='失败';$('finalScore').textContent='💀';$('overText').textContent=(msg||'')+' · 得分 '+score;show('overScr',true);beep(160,.35,'triangle');}
+function buildGraph(n){
+  rng=mulberry32(n*9973+71);
+  const cnt=Math.min(9,4+Math.floor((n+1)/2));
+  planets=[];
+  const cx=W/2,cy=258,rx=118,ry=136;
+  // Place planets nicely distributed with minimum spacing
+  for(let i=0;i<cnt;i++){
+    const ang=(i/cnt)*Math.PI*2-Math.PI/2+(rng()-.5)*.28;
+    const radScale=(i%2===0?.88:.66)+rng()*.16;
+    const px=Math.max(40,Math.min(W-40,cx+Math.cos(ang)*rx*radScale));
+    const py=Math.max(88,Math.min(H-110,cy+Math.sin(ang)*ry*radScale));
+    const isRelay=(n>=6&&i===Math.floor(cnt/2))||(n>=11&&i===0);
+    planets.push({x:px,y:py,bx:px,by:py,r:isRelay?16:14,theme:PLANET_THEMES[i%PLANET_THEMES.length],relay:isRelay,pulse:0});
+  }
+  // Build clean non-crossing constellation blueprint
+  need=[];
+  const used=new Set();
+  const addNeed=(i,j)=>{
+    const k=i<j?i+'-'+j:j+'-'+i;
+    if(i===j||used.has(k))return false;
+    for(const e of need){if(edgesCross(planets[i],planets[j],planets[e.a],planets[e.b]))return false;}
+    used.add(k);need.push({a:i,b:j});return true;
+  };
+  // Spanning perimeter or star-tree first so graph is connected and aesthetic
+  for(let i=0;i<cnt-1;i++)addNeed(i,i+1);
+  if(n>=3)addNeed(cnt-1,0);
+  // Add a few internal non-crossing chords for higher levels
+  const extra=Math.min(4,Math.floor(n/3));
+  for(let t=0;t<extra*25&&need.length<cnt+extra;t++){
+    const i=(rng()*cnt)|0,j=(rng()*cnt)|0;
+    addNeed(i,j);
+  }
+  // Compute needed degree per planet
+  for(const p of planets)p.needDeg=0;
+  for(const e of need){planets[e.a].needDeg++;planets[e.b].needDeg++;}
+  // Add Asteroid hazards on levels >= 4 that do NOT touch planets or solution edges
+  asteroids=[];
+  const astCount=n>=12?3:n>=7?2:n>=4?1:0;
+  for(let k=0;k<astCount;k++){
+    for(let tries=0;tries<80;tries++){
+      const ax=68+rng()*(W-136),ay=110+rng()*(H-230),ar=14+rng()*5;
+      let ok=true;
+      for(const p of planets){if(Math.hypot(ax-p.x,ay-p.y)<p.r+ar+22){ok=false;break;}}
+      if(!ok)continue;
+      for(const e of need){if(segHitsCircle(planets[e.a],planets[e.b],ax,ay,ar+12)){ok=false;break;}}
+      if(!ok)continue;
+      for(const o of asteroids){if(Math.hypot(ax-o.x,ay-o.y)<ar+o.r+24){ok=false;break;}}
+      if(ok){
+        const pts=[];const verts=7;
+        for(let v=0;v<verts;v++){const a=v/verts*Math.PI*2,rad=ar*(.78+rng()*.34);pts.push({x:Math.cos(a)*rad,y:Math.sin(a)*rad});}
+        asteroids.push({x:ax,y:ay,r:ar,rot:rng()*6.28,spd:(rng()>.5?1:-1)*(.3+rng()*.4),pts});
+        break;
+      }
+    }
+  }
+}
+
+function startLevel(n){
+  lvl=n|0;boss=lvl%5===0;score=0;sparks=[];floats=[];rings=[];sel=-1;dragging=false;dragPos=null;snapIdx=-1;links=[];combo=0;hintEdge=null;hintTimer=0;warpT=0;
+  buildGraph(lvl);
+  parMoves=need.length;
+  maxMoves=need.length+3+(prog.moveLv|0)+(lvl<=3?2:0);
+  moves=maxMoves;
+  undos=1+(prog.undoLv|0);
+  hintsLeft=1+(prog.hintLv|0);
+  drift=boss?planets.map((p,i)=>({i,ang:rng()*6.28,spd:.55+lvl*.03,rx:8+(i%2)*5,ry:6+((i+1)%2)*5})):[];
+  show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);show('tutScr',false);
+  state='play';last=performance.now();beep(620,.09,'triangle',.1);$('score').textContent=0;
+  $('hint').textContent=boss?'👑 Boss漂移星系：沿轨道连结所有星链！':(asteroids.length?'☄️ 绕开红色陨石带 · 拖动连接星球':'拖动或点击两颗星球，点亮所有虚线星链');
+}
+function needDone(){return need.every(e=>hasLink(e.a,e.b));}
+function triggerWarpWin(){
+  if(state!=='play')return;
+  state='warp';warpT=0;sfxWarp();
+  for(const p of planets){addRing(p.x,p.y,'#5ce1e6',62);addBurst(p.x,p.y,'#ffd34d',10);}
+}
+function win(){
+  if(state!=='play'&&state!=='warp')return;
+  const used=maxMoves-moves;
+  const stars=used<=parMoves?3:(used<=parMoves+2?2:1);
+  const parBonus=used<=parMoves?50:0;
+  score+=parBonus;$('score').textContent=score;
+  const gain=38+stars*16+(boss?55:0)+moves*3;
+  finishWin(stars,gain,boss?'👑 星系重构完成！':'✨ 星链贯通！');
+}
+function lose(msg){if(state!=='play')return;sfxErr();finishLose(msg);}
+
+function createLink(i,j){
+  const chk=checkLinkValid(i,j);
+  if(!chk.ok){
+    if(chk.reason!=='same'){toast(chk.reason);sfxErr();}
+    return false;
+  }
+  if(moves<=0){lose('步数已耗尽');return false;}
+  const correct=isNeeded(i,j);
+  links.push({a:i,b:j,t:0,correct,relay:planets[i].relay||planets[j].relay});
+  moves--;
+  const mx=(planets[i].x+planets[j].x)/2,my=(planets[i].y+planets[j].y)/2;
+  if(correct){
+    combo++;
+    const mult=(planets[i].relay||planets[j].relay)?2:1;
+    const pts=(15+combo*5)*mult;
+    score+=pts;$('score').textContent=score;
+    planets[i].pulse=1;planets[j].pulse=1;
+    addBurst(mx,my,mult>1?'#ffd34d':'#5ce1e6',16);
+    addRing(planets[j].x,planets[j].y,mult>1?'#ffd34d':'#5ce1e6',36);
+    addFloat(mx,my-10,(mult>1?'⚡中继 ':'')+(combo>1?combo+'连 ':'')+'+'+pts,mult>1?'#ffd34d':'#5ce1e6');
+    sfxLink(combo);
+  }else{
+    combo=0;score+=5;$('score').textContent=score;
+    addBurst(mx,my,'#94a3b8',8);
+    addFloat(mx,my-10,'支线 +5','#cbd5e1');
+    beep(420,.06,'sine',.08);
+  }
+  if(needDone())triggerWarpWin();
+  else if(moves<=0)lose('步数已耗尽');
+  return true;
+}
+
+function hitPlanet(p,extra){
+  let bestI=-1,bestD=1e9;
+  for(let i=0;i<planets.length;i++){
+    const pl=planets[i],d=Math.hypot(p.x-pl.x,p.y-pl.y);
+    if(d<pl.r+(extra||14)&&d<bestD){bestD=d;bestI=i;}
+  }
+  return bestI;
+}
+function undoLink(){
+  if(!links.length){toast('暂无连线可撤销');return;}
+  if(undos<=0){toast('撤销次数已用完');sfxErr();return;}
+  links.pop();undos--;moves=Math.min(maxMoves,moves+1);combo=0;
+  toast('↩ 已撤销上一条星链');beep(480,.06,'triangle',.09);
+}
+function showHint(){
+  if(hintsLeft<=0){toast('提示次数已用完（可在商店升级）');sfxErr();return;}
+  const miss=need.find(e=>!hasLink(e.a,e.b));
+  if(!miss)return;
+  hintsLeft--;hintEdge=miss;hintTimer=2.4;sel=-1;
+  toast('💡 金色导航光束已标出');beep(880,.1,'sine',.1);
+}
+function resetLinks(){
+  if(!links.length)return;
+  links=[];moves=maxMoves;combo=0;sel=-1;
+  toast('↻ 星链已重置');beep(360,.08,'triangle',.09);
+}
+
+cv.addEventListener('pointerdown',e=>{
+  if(state!=='play')return;e.preventDefault();
+  const p=posOf(e);
+  if(p.y>H-58){
+    if(p.x<W/3)undoLink();
+    else if(p.x<W*2/3)showHint();
+    else resetLinks();
+    return;
+  }
+  const hit=hitPlanet(p,15);
+  if(hit>=0){
+    if(sel>=0&&sel!==hit){
+      createLink(sel,hit);
+      sel=-1;dragging=false;dragPos=null;snapIdx=-1;
+      return;
+    }
+    sel=hit;dragging=true;dragPos=p;snapIdx=-1;
+    planets[hit].pulse=.7;
+    beep(560,.04,'sine',.08);
+  }else{
+    sel=-1;dragging=false;dragPos=null;snapIdx=-1;
+  }
+});
+cv.addEventListener('pointermove',e=>{
+  if(state!=='play'||!dragging||sel<0)return;
+  e.preventDefault();
+  dragPos=posOf(e);
+  const h=hitPlanet(dragPos,22);
+  snapIdx=(h>=0&&h!==sel)?h:-1;
+});
+cv.addEventListener('pointerup',e=>{
+  if(state!=='play'||!dragging)return;
+  e.preventDefault();
+  const p=posOf(e);
+  const target=snapIdx>=0?snapIdx:hitPlanet(p,18);
+  dragging=false;dragPos=null;snapIdx=-1;
+  if(target>=0&&target!==sel){
+    createLink(sel,target);
+    sel=-1;
+  }
+});
+cv.addEventListener('pointercancel',()=>{dragging=false;dragPos=null;snapIdx=-1;});
+
+function update(dt){
+  nowT+=dt;
+  for(const ast of asteroids)ast.rot+=ast.spd*dt;
+  for(const p of planets)if(p.pulse>0)p.pulse=Math.max(0,p.pulse-dt*2.8);
+  for(const l of links)l.t=Math.min(1,l.t+dt*4.5);
+  if(hintTimer>0){hintTimer-=dt;if(hintTimer<=0)hintEdge=null;}
+  for(let i=sparks.length-1;i>=0;i--){const s=sparks[i];s.x+=s.vx*dt;s.y+=s.vy*dt;s.vx*=.93;s.vy*=.93;s.life-=dt;if(s.life<=0)sparks.splice(i,1);}
+  for(let i=floats.length-1;i>=0;i--){const f=floats[i];f.y+=f.vy*dt;f.life-=dt;if(f.life<=0)floats.splice(i,1);}
+  for(let i=rings.length-1;i>=0;i--){const r=rings[i];r.r+=(r.maxR-r.r)*dt*5;r.life-=dt*1.5;if(r.life<=0)rings.splice(i,1);}
+
+  if(state==='warp'){
+    warpT+=dt;
+    if(warpT>=.85)win();
+    return;
+  }
+  if(boss&&state==='play'){
+    for(const d of drift){
+      const p=planets[d.i];
+      d.ang+=d.spd*dt;
+      p.x=p.bx+Math.cos(d.ang)*d.rx;
+      p.y=p.by+Math.sin(d.ang)*d.ry;
+    }
+    const before=links.length;
+    links=links.filter(l=>{
+      for(const o of links){if(o!==l&&edgesCross(planets[l.a],planets[l.b],planets[o.a],planets[o.b]))return false;}
+      return true;
+    });
+    if(links.length<before){toast('⚠️ 漂移导致星链交叉断裂！');sfxErr();}
+  }
+}
+
+function drawRoundedRect(x,y,w,h,r){ctx.beginPath();ctx.roundRect?ctx.roundRect(x,y,w,h,r):ctx.rect(x,y,w,h);}
+function drawPlanet(pl,i){
+  const linkedDeg=links.filter(l=>l.a===i||l.b===i).length;
+  const done=linkedDeg>=pl.needDeg&&pl.needDeg>0;
+  const r=pl.r*(1+pl.pulse*.18);
+  ctx.save();ctx.translate(pl.x,pl.y);
+  // Atmosphere glow
+  const glowCol=pl.relay?'rgba(255,211,77,.42)':done?'rgba(92,225,230,.4)':'rgba(125,140,255,.24)';
+  const ag=ctx.createRadialGradient(0,0,r*.4,0,0,r*2.1);
+  ag.addColorStop(0,glowCol);ag.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=ag;ctx.beginPath();ctx.arc(0,0,r*2.1,0,Math.PI*2);ctx.fill();
+
+  if(pl.relay){
+    // Golden diamond space relay station
+    ctx.rotate(nowT*.6);
+    ctx.fillStyle='#fbbf24';
+    ctx.beginPath();ctx.moveTo(0,-r*1.15);ctx.lineTo(r*1.15,0);ctx.lineTo(0,r*1.15);ctx.lineTo(-r*1.15,0);ctx.closePath();ctx.fill();
+    ctx.strokeStyle='#fef3c7';ctx.lineWidth=2;ctx.stroke();
+    ctx.fillStyle='#0f172a';ctx.beginPath();ctx.arc(0,0,r*.45,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#5ce1e6';ctx.beginPath();ctx.arc(0,0,r*.24,0,Math.PI*2);ctx.fill();
+    ctx.rotate(-nowT*.6);
+  }else{
+    // Back ring
+    if(pl.theme.ring){
+      ctx.strokeStyle='rgba(255,255,255,.35)';ctx.lineWidth=2.5;
+      ctx.beginPath();ctx.ellipse(0,0,r*1.65,r*.48,-.35,Math.PI,Math.PI*2);ctx.stroke();
+    }
+    // Planet sphere with 3D lighting
+    const pg=ctx.createRadialGradient(-r*.35,-r*.35,r*.15,0,0,r);
+    pg.addColorStop(0,'#ffffff');pg.addColorStop(.28,pl.theme.c1);pg.addColorStop(1,pl.theme.c2);
+    ctx.fillStyle=pg;ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.fill();
+    // Subtle surface band
+    ctx.save();ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.clip();
+    ctx.fillStyle=pl.theme.band;ctx.globalAlpha=.25;
+    ctx.fillRect(-r,-r*.15,r*2,r*.35);
+    ctx.restore();
+    // Front ring
+    if(pl.theme.ring){
+      ctx.strokeStyle='rgba(255,255,255,.55)';ctx.lineWidth=2.5;
+      ctx.beginPath();ctx.ellipse(0,0,r*1.65,r*.48,-.35,0,Math.PI);ctx.stroke();
+    }
+  }
+  // Degree slot pips orbiting node
+  const slots=Math.max(1,pl.needDeg);
+  for(let s=0;s<slots;s++){
+    const a=-Math.PI/2+(s/slots)*Math.PI*2;
+    const sx=Math.cos(a)*(r+6),sy=Math.sin(a)*(r+6);
+    ctx.fillStyle=s<linkedDeg?'#5ce1e6':'rgba(255,255,255,.28)';
+    ctx.beginPath();ctx.arc(sx,sy,2.4,0,Math.PI*2);ctx.fill();
+  }
+  ctx.restore();
+}
+function drawAsteroid(ast){
+  ctx.save();ctx.translate(ast.x,ast.y);
+  // Danger zone halo
+  ctx.strokeStyle='rgba(255,82,110,.35)';ctx.lineWidth=1.2;ctx.setLineDash([4,4]);
+  ctx.beginPath();ctx.arc(0,0,ast.r+6,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);
+  ctx.rotate(ast.rot);
+  ctx.fillStyle='#473a4c';
+  ctx.beginPath();
+  ast.pts.forEach((pt,i)=>i===0?ctx.moveTo(pt.x,pt.y):ctx.lineTo(pt.x,pt.y));
+  ctx.closePath();ctx.fill();
+  ctx.strokeStyle='#f43f5e';ctx.lineWidth=1.5;ctx.stroke();
+  ctx.fillStyle='#2a1f30';ctx.beginPath();ctx.arc(-3,-2,ast.r*.28,0,Math.PI*2);ctx.fill();
+  ctx.restore();
+}
+function drawBeam(a,b,col,glowCol,tProg,warpBoost){
+  const x2=a.x+(b.x-a.x)*tProg,y2=a.y+(b.y-a.y)*tProg;
+  ctx.save();
+  ctx.lineCap='round';
+  ctx.strokeStyle=glowCol;ctx.lineWidth=warpBoost?12:8;ctx.globalAlpha=warpBoost?.55:.28;
+  ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(x2,y2);ctx.stroke();
+  ctx.strokeStyle=col;ctx.lineWidth=warpBoost?4.5:2.8;ctx.globalAlpha=1;
+  ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(x2,y2);ctx.stroke();
+  // Animated flowing energy pulses along beam
+  if(tProg>.95){
+    for(let k=0;k<2;k++){
+      const u=(nowT*.85+k*.5)%1;
+      const px=a.x+(b.x-a.x)*u,py=a.y+(b.y-a.y)*u;
+      ctx.fillStyle='#fff';
+      ctx.beginPath();ctx.arc(px,py,warpBoost?4:2.8,0,Math.PI*2);ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function draw(){
+  // Deep space nebula background
+  if(FX)FX.stage(ctx,W,H,'#13103b','#050918');else{ctx.fillStyle='#050918';ctx.fillRect(0,0,W,H);}
+  const neb1=ctx.createRadialGradient(W*.25,H*.3,10,W*.25,H*.3,170);
+  neb1.addColorStop(0,'rgba(124,58,237,.22)');neb1.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=neb1;ctx.fillRect(0,0,W,H);
+  const neb2=ctx.createRadialGradient(W*.78,H*.62,10,W*.78,H*.62,160);
+  neb2.addColorStop(0,'rgba(14,165,233,.18)');neb2.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=neb2;ctx.fillRect(0,0,W,H);
+  // Twinkling stars
+  for(const st of STARS){
+    const al=.35+.55*(.5+.5*Math.sin(nowT*st.sp+st.ph));
+    ctx.fillStyle='rgba(226,238,255,'+al+')';
+    ctx.fillRect(st.x,st.y,st.s,st.s);
+  }
+  if(state!=='play'&&state!=='pause'&&state!=='warp')return;
+
+  // Subtle orbital radar rings
+  ctx.strokeStyle='rgba(110,203,255,.07)';ctx.lineWidth=1;
+  [65,125,185].forEach(rad=>{ctx.beginPath();ctx.arc(W/2,258,rad,0,Math.PI*2);ctx.stroke();});
+
+  // Boss orbit tracks
+  if(boss){
+    ctx.strokeStyle='rgba(255,211,77,.16)';ctx.lineWidth=1;ctx.setLineDash([3,4]);
+    for(const d of drift){const p=planets[d.i];ctx.beginPath();ctx.ellipse(p.bx,p.by,d.rx,d.ry,0,0,Math.PI*2);ctx.stroke();}
+    ctx.setLineDash([]);
+  }
+
+  // Constellation blueprint (dashed target lines)
+  ctx.save();
+  ctx.setLineDash([6,6]);ctx.lineDashOffset=-nowT*16;
+  for(const e of need){
+    if(hasLink(e.a,e.b))continue;
+    ctx.strokeStyle='rgba(148,197,255,.32)';ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(planets[e.a].x,planets[e.a].y);ctx.lineTo(planets[e.b].x,planets[e.b].y);ctx.stroke();
+  }
+  ctx.restore();
+
+  // Hint edge highlight
+  if(hintEdge){
+    const a=planets[hintEdge.a],b=planets[hintEdge.b];
+    ctx.save();ctx.strokeStyle='#ffd34d';ctx.lineWidth=4;ctx.globalAlpha=.55+.4*Math.sin(nowT*10);
+    ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.restore();
+  }
+
+  // Active energy links
+  const warpBoost=state==='warp';
+  for(const l of links){
+    const col=warpBoost?'#fff7cc':l.relay?'#ffd34d':l.correct?'#5ce1e6':'#94a3b8';
+    const gcol=warpBoost?'#ffd34d':l.relay?'#f59e0b':l.correct?'#22c4ed':'#64748b';
+    drawBeam(planets[l.a],planets[l.b],col,gcol,l.t,warpBoost);
+  }
+
+  // Live magnetic drag preview line
+  if(sel>=0&&dragging&&dragPos){
+    const a=planets[sel];
+    const targetPt=snapIdx>=0?planets[snapIdx]:dragPos;
+    let valid=true,reason='';
+    if(snapIdx>=0){const chk=checkLinkValid(sel,snapIdx);valid=chk.ok;reason=chk.reason||'';}
+    else{
+      for(const l of links){if(edgesCross(a,targetPt,planets[l.a],planets[l.b])){valid=false;reason='交叉';break;}}
+      if(valid)for(const ast of asteroids){if(segHitsCircle(a,targetPt,ast.x,ast.y,ast.r+4)){valid=false;reason='陨石';break;}}
+    }
+    ctx.save();
+    ctx.strokeStyle=valid?'#5ce1e6':'#ff4d6d';ctx.lineWidth=valid?3:2.5;ctx.setLineDash([7,5]);
+    ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(targetPt.x,targetPt.y);ctx.stroke();
+    ctx.setLineDash([]);
+    if(!valid){
+      const mx=(a.x+targetPt.x)/2,my=(a.y+targetPt.y)/2;
+      ctx.fillStyle='#ff4d6d';ctx.font='bold 12px sans-serif';ctx.textAlign='center';
+      ctx.fillText('✕ '+reason,mx,my-8);
+    }
+    if(snapIdx>=0){
+      const tp=planets[snapIdx];
+      ctx.strokeStyle=valid?'#5ce1e6':'#ff4d6d';ctx.lineWidth=2.5;
+      ctx.beginPath();ctx.arc(tp.x,tp.y,tp.r+7,0,Math.PI*2);ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Asteroids & Planets
+  for(const ast of asteroids)drawAsteroid(ast);
+  if(sel>=0){
+    const sp=planets[sel];
+    ctx.strokeStyle='#ff6b9d';ctx.lineWidth=2.5;
+    ctx.beginPath();ctx.arc(sp.x,sp.y,sp.r+7+Math.sin(nowT*8)*2,0,Math.PI*2);ctx.stroke();
+  }
+  planets.forEach((pl,i)=>drawPlanet(pl,i));
+
+  // First-level onboarding hint arrow
+  if(lvl===1&&links.length===0&&need.length){
+    const e0=need[0],a=planets[e0.a],b=planets[e0.b];
+    const u=(nowT*.8)%1;
+    const gx=a.x+(b.x-a.x)*u,gy=a.y+(b.y-a.y)*u;
+    ctx.fillStyle='#ffd34d';ctx.beginPath();ctx.arc(gx,gy,5,0,Math.PI*2);ctx.fill();
+    ctx.font='bold 11px sans-serif';ctx.textAlign='center';ctx.fillText('拖动连接', (a.x+b.x)/2, (a.y+b.y)/2-14);
+  }
+
+  // Shockwave rings, sparks, floats
+  for(const r of rings){
+    ctx.strokeStyle=r.c;ctx.globalAlpha=Math.max(0,r.life);ctx.lineWidth=2.2;
+    ctx.beginPath();ctx.arc(r.x,r.y,r.r,0,Math.PI*2);ctx.stroke();
+  }
+  ctx.globalAlpha=1;
+  for(const s of sparks){
+    ctx.globalAlpha=Math.max(0,s.life/s.max);ctx.fillStyle=s.c;
+    ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,Math.PI*2);ctx.fill();
+  }
+  ctx.globalAlpha=1;
+  for(const f of floats){
+    ctx.globalAlpha=Math.max(0,f.life);ctx.font='bold 13px sans-serif';ctx.textAlign='center';
+    ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillText(f.t,f.x+1,f.y+1);
+    ctx.fillStyle=f.c;ctx.fillText(f.t,f.x,f.y);
+  }
+  ctx.globalAlpha=1;
+
+  // Warp celebration flash
+  if(state==='warp'){
+    const flash=Math.sin(Math.min(1,warpT/.85)*Math.PI);
+    ctx.fillStyle='rgba(180,245,255,'+(flash*.28)+')';
+    ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#fff';ctx.font='bold 22px sans-serif';ctx.textAlign='center';
+    ctx.fillText('⚡ 星链跃迁启动！',W/2,H/2);
+  }
+
+  // Top HUD pill
+  const doneCnt=need.filter(e=>hasLink(e.a,e.b)).length;
+  ctx.fillStyle='rgba(15,23,52,.84)';drawRoundedRect(12,8,W-24,38,10);ctx.fill();
+  ctx.strokeStyle='rgba(75,102,189,.6)';ctx.lineWidth=1;ctx.stroke();
+  ctx.font='bold 12px sans-serif';ctx.textBaseline='middle';ctx.textAlign='left';ctx.fillStyle='#eef3ff';
+  ctx.fillText('星域 '+lvl+(boss?' 👑':'')+' · 进度 '+doneCnt+'/'+need.length,22,27);
+  ctx.textAlign='right';ctx.fillStyle=moves<=2?'#ff6b9d':'#5ce1e6';
+  ctx.fillText('剩余步数 '+moves+' (三星≤'+parMoves+'步)',W-22,27);
+
+  // Bottom 3-button tactical bar
+  const by=H-52,bh=44,gap=8,bw=(W-24-gap*2)/3;
+  const btns=[
+    {x:12,lbl:'↩ 撤销×'+undos,bg:undos>0?'#1e2952':'#161b33',fg:undos>0?'#e2e8f0':'#64748b'},
+    {x:12+bw+gap,lbl:'💡 提示×'+hintsLeft,bg:hintsLeft>0?'#3b2f63':'#161b33',fg:hintsLeft>0?'#ffd34d':'#64748b'},
+    {x:12+(bw+gap)*2,lbl:'↻ 重置',bg:'#1e2952',fg:'#93c5fd'}
+  ];
+  for(const b of btns){
+    if(FX)FX.tile(ctx,b.x,by,bw,bh,b.bg,10);else{ctx.fillStyle=b.bg;drawRoundedRect(b.x,by,bw,bh,10);ctx.fill();}
+    ctx.fillStyle=b.fg;ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(b.lbl,b.x+bw/2,by+bh/2);
+  }
+}
+window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);links=need.map(e=>({a:e.a,b:e.b,t:1,correct:true}));win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,score,boss,moves,need:need.length,links:links.length}}};
+
+function finishWin(stars,gain,title){state='over';const prev=prog.stars[lvl]|0;if(stars>prev)prog.stars[lvl]=stars;prog.coins+=gain;if(lvl>=prog.unlock&&lvl<TOTAL)prog.unlock=lvl+1;saveProg(prog);if(score>best){best=score;UI.storageSet(HK,best);$('best').textContent=best;}$('overH').textContent=title||'过关！';$('finalScore').textContent='★'.repeat(stars)+'☆'.repeat(3-stars);$('overText').textContent='星域 '+lvl+' · 得分 '+score+' · +'+gain+'币';show('overScr',true);}
+function finishLose(msg){state='over';$('overH').textContent='任务中断';$('finalScore').textContent='💫';$('overText').textContent=(msg||'')+' · 得分 '+score;show('overScr',true);}
 function tutorial(steps,done){let i=0;show('tutScr',true);const paint=()=>{$('tutH').textContent=steps[i][0];$('tutP').textContent=steps[i][1];$('tutStep').textContent=(i+1)+'/'+steps.length;};paint();$('tutNext').onclick=()=>{i++;if(i>=steps.length){show('tutScr',false);done();}else paint();};$('tutSkip').onclick=()=>{show('tutScr',false);done();};}
-function openLevels(){state='menu';show('startScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('tutScr',false);show('lvlScr',true);$('lvlInfo').textContent='解锁 '+prog.unlock+'/'+TOTAL+' · 币 '+prog.coins;const g=$('lvgrid');g.innerHTML='';for(let i=1;i<=TOTAL;i++){const b=document.createElement('button');b.className='btn lvl';const locked=i>prog.unlock;const st=prog.stars[i]|0;b.innerHTML=locked?'🔒':(i%5===0?'👑':'')+i+'<small>'+'★'.repeat(st)+'</small>';b.disabled=locked;if(!locked)b.onclick=()=>enter(i);g.appendChild(b);}}
+function openLevels(){state='menu';show('startScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('tutScr',false);show('lvlScr',true);$('lvlInfo').textContent='解锁 '+prog.unlock+'/'+TOTAL+' · 金币 '+prog.coins;const g=$('lvgrid');g.innerHTML='';for(let i=1;i<=TOTAL;i++){const b=document.createElement('button');b.className='btn lvl';const locked=i>prog.unlock;const st=prog.stars[i]|0;b.innerHTML=locked?'🔒':(i%5===0?'👑':'')+i+'<small>'+'★'.repeat(st)+'</small>';b.disabled=locked;if(!locked)b.onclick=()=>enter(i);g.appendChild(b);}}
 function enter(n){const go=()=>startLevel(n);if(!prog.seenTut){prog.seenTut=1;saveProg(prog);tutorial(TUT,go);}else go();}
-function openShop(){show('lvlScr',false);show('shopScr',true);$('coinLine').textContent='金币：'+prog.coins;const box=$('shopList');box.innerHTML='';for(const it of SHOP){if(prog[it.k]==null)prog[it.k]=0;const row=document.createElement('div');row.className='row';row.innerHTML='<div><b>'+it.name+'</b><br><small>'+it.desc()+'</small></div>';const btn=document.createElement('button');btn.className='btn';const maxed=prog[it.k]>=it.max;const cost=it.cost();btn.textContent=maxed?'满':cost+'币';btn.disabled=maxed||prog.coins<cost;btn.onclick=()=>{prog.coins-=cost;prog[it.k]++;saveProg(prog);beep(900,.1);openShop();};row.appendChild(btn);box.appendChild(row);}}
+function openShop(){show('lvlScr',false);show('shopScr',true);$('coinLine').textContent='金币：'+prog.coins;const box=$('shopList');box.innerHTML='';for(const it of SHOP){if(prog[it.k]==null)prog[it.k]=0;const row=document.createElement('div');row.className='row';row.innerHTML='<div><b>'+it.name+'</b><br><small>'+it.desc()+'</small></div>';const btn=document.createElement('button');btn.className='btn';const maxed=prog[it.k]>=it.max;const cost=it.cost();btn.textContent=maxed?'已满':cost+'币';btn.disabled=maxed||prog.coins<cost;btn.onclick=()=>{prog.coins-=cost;prog[it.k]++;saveProg(prog);beep(900,.1);openShop();};row.appendChild(btn);box.appendChild(row);}}
 $('startBtn').onclick=openLevels;$('backStart').onclick=()=>{show('lvlScr',false);show('startScr',true);};
 $('shopBtn').onclick=openShop;$('shopBack').onclick=openLevels;
 $('pauseBtn').onclick=()=>{if(state==='play'){state='pause';show('pauseOv',true);}else if(state==='pause'){state='play';last=performance.now();show('pauseOv',false);}};
@@ -2307,6 +2786,6 @@ $('againBtn').onclick=()=>startLevel(lvl);
 $('nextBtn').onclick=()=>{if(lvl<TOTAL)startLevel(lvl+1);else openLevels();};
 $('menu2Btn').onclick=()=>{show('overScr',false);openLevels();};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='play'){state='pause';show('pauseOv',true);}});
-requestAnimationFrame(function frame(t){const dt=Math.min(.05,(t-last)/1000);last=t;if(state==='play'&&typeof update==='function')update(dt);if(typeof draw==='function')draw();requestAnimationFrame(frame);});
+requestAnimationFrame(function frame(t){const dt=Math.min(.05,(t-last)/1000);last=t;if((state==='play'||state==='warp')&&typeof update==='function')update(dt);if(typeof draw==='function')draw();requestAnimationFrame(frame);});
 </script>
 </body></html>

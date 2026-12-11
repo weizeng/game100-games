@@ -2240,9 +2240,9 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   </div>
   <div class="subbar"><span id="goalLbl">撞晕</span><div class="prog"><i id="progI"></i></div><span id="infoT"></span></div>
   <div class="stagebox" id="box"><canvas id="cv"></canvas></div>
-  <div class="hint">拖动转向加速 · 撞晕足够多对手过关</div>
+  <div class="hint">拖动转向冲撞 · 点底部「⚡氮气冲刺」强力撞晕对手</div>
 </div>
-<div class="overlay" id="startScr"><h1>🚗 碰碰车</h1><p>15 关竞技场：对手更多、更野，限时撞晕达标。<br>第 5/10/15 关巨型Boss车！可升级护盾、加速、撞击力。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始冲撞</button></div>
+<div class="overlay" id="startScr"><h1>🚗 碰碰车</h1><p>拖动加速冲撞对手，触发「⚡氮气冲刺」一击撞晕！<br>15 关霓虹竞技场，第 5/10/15 关巨型 Boss 车等你挑战。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始冲撞</button></div>
 <div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH">教程</h2><div id="tutPic"></div><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
 <div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><p id="pauseInfo"></p><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="restartBtn">重新开始</button><button class="btn ghost" id="menuBtn">选择关卡</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
@@ -2356,91 +2356,449 @@ const Kit=(function(){
 })();
 /* ===== 套件结束 ===== */
 
-const W=360,H=480;
+const W=360,H=480,ARENA_TOP=12,ARENA_BOT=H-66,ARENA_L=12,ARENA_R=W-12;
 const cv=$('cv'),ctx=cv.getContext('2d');if(FX)FX.hidpi(cv,ctx,W,H);else{cv.width=W;cv.height=H;}
 const LV=[
- {need:3,enemies:3,time:40,ai:.6},{need:4,enemies:3,time:42,ai:.65},{need:4,enemies:4,time:45,ai:.7},{need:5,enemies:4,time:48,ai:.75},
- {boss:{name:'铁甲巨轮',need:1,hp:5,time:50,ai:.8}},
- {need:5,enemies:4,time:45,ai:.8},{need:6,enemies:5,time:50,ai:.82},{need:6,enemies:5,time:48,ai:.85},{need:7,enemies:5,time:52,ai:.88},
- {boss:{name:'双头碰碰',need:1,hp:6,time:55,ai:.9}},
- {need:7,enemies:6,time:50,ai:.9},{need:8,enemies:6,time:55,ai:.92},{need:8,enemies:6,time:52,ai:.94},{need:9,enemies:7,time:58,ai:.95},
- {boss:{name:'终极碰碰王',need:1,hp:8,time:65,ai:.98}}
+ {need:3,enemies:3,time:45,ai:.58},{need:4,enemies:3,time:45,ai:.64},{need:4,enemies:4,time:48,ai:.68},{need:5,enemies:4,time:50,ai:.72},
+ {boss:{name:'铁甲巨轮',need:1,hp:5,time:55,ai:.78}},
+ {need:5,enemies:4,time:48,ai:.76},{need:6,enemies:5,time:52,ai:.8},{need:6,enemies:5,time:50,ai:.83},{need:7,enemies:5,time:54,ai:.86},
+ {boss:{name:'双头碰碰',need:1,hp:7,time:60,ai:.88}},
+ {need:7,enemies:5,time:52,ai:.88},{need:8,enemies:6,time:56,ai:.9},{need:8,enemies:6,time:54,ai:.92},{need:9,enemies:6,time:58,ai:.94},
+ {boss:{name:'终极碰碰王',need:1,hp:9,time:68,ai:.96}}
 ];
+const CAR_COLS=['#19d3f0','#ffe14d','#4ade80','#fb7185','#a78bfa','#fb923c'];
 let L,me,cars,hits,need,score,ended,raf=0,last=0,fast=1,timeLeft,tx,ty,sparks,boss,shield;
-function mkCar(x,y,col,bossHp){return {x,y,vx:0,vy:0,r:bossHp?28:18,col,stun:0,hp:bossHp||1,max:bossHp||1,boss:!!bossHp};}
-function start(i){L=LV[i];score=0;ended=false;hits=0;sparks=[];tx=W/2;ty=H/2;shield=Kit.up('shield');
-  const b=L.boss||L;need=b.need;timeLeft=(b.time||40)+Kit.up('time')*5;
-  me=mkCar(W/2,H*.7,'#ff4fa8');me.r=20+Kit.up('power');
+let boostT=0,boostCd=0,hitStop=0,wallFlash=0,combo=0,comboT=0,trails=[],pops=[],dragOn=false,elapsed=0;
+
+function rr(x,y,w,h,r){ctx.beginPath();if(ctx.roundRect)ctx.roundRect(x,y,w,h,r);else ctx.rect(x,y,w,h);}
+function mkCar(x,y,col,bossHp,idx){
+  const ang=Math.random()*Math.PI*2;
+  return {x,y,vx:0,vy:0,r:bossHp?28:18,col,stun:0,hp:bossHp||1,max:bossHp||1,boss:!!bossHp,
+    ang,inv:0,flash:0,aiState:'patrol',aiT:.7+(idx||0)*.55,wpX:W/2,wpY:H*.35,chargeDirX:0,chargeDirY:0,spin:0};
+}
+function pickWaypoint(c){
+  c.wpX=ARENA_L+36+Math.random()*(ARENA_R-ARENA_L-72);
+  c.wpY=ARENA_TOP+36+Math.random()*(ARENA_BOT-ARENA_TOP-72);
+}
+function addPop(x,y,txt,col,sz){pops.push({x,y,txt,col:col||'#fef08a',sz:sz||14,life:1});}
+
+function start(i){
+  L=LV[i];score=0;ended=false;hits=0;sparks=[];trails=[];pops=[];
+  tx=W/2;ty=H*.55;shield=Kit.up('shield');boostT=0;boostCd=0;hitStop=0;wallFlash=0;combo=0;comboT=0;dragOn=false;elapsed=0;
+  const b=L.boss||L;need=b.need;timeLeft=(b.time||45)+Kit.up('time')*5;
+  me=mkCar(W/2,ARENA_BOT-58,'#ff4fa8',0,0);me.r=20+Kit.up('power');me.ang=-Math.PI/2;
   cars=[];boss=null;
-  if(L.boss){boss={hp:L.boss.hp,max:L.boss.hp,name:L.boss.name};cars.push(mkCar(W/2,H*.3,'#7c4dff',L.boss.hp));}
-  else{for(let i=0;i<(L.enemies||3);i++)cars.push(mkCar(40+Math.random()*(W-80),40+Math.random()*(H*.45),['#19d3f0','#ffe14d','#66bb6a','#ef5350'][i%4]));}
-  hud();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);}
-cv.addEventListener('pointerdown',e=>{e.preventDefault();aim(e);});
-cv.addEventListener('pointermove',e=>{if(e.buttons||e.pressure)aim(e);});
-function aim(e){const r=cv.getBoundingClientRect();tx=(e.clientX-r.left)*W/r.width;ty=(e.clientY-r.top)*H/r.height;}
-function bounce(a,b){const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1,min=a.r+b.r;
-  if(d>=min)return false;const nx=dx/d,ny=dy/d,overlap=min-d;a.x-=nx*overlap/2;a.y-=ny*overlap/2;b.x+=nx*overlap/2;b.y+=ny*overlap/2;
-  const dvx=a.vx-b.vx,dvy=a.vy-b.vy,imp=dvx*nx+dvy*ny;if(imp>0)return true;
-  const p=2*imp/(2);a.vx-=p*nx;a.vy-=p*ny;b.vx+=p*nx;b.vy+=p*ny;return true;}
-function upd(dt){if(ended)return;timeLeft-=dt;if(timeLeft<=0)return endLv(false,'时间到');
-  const spd=220+Kit.up('spd')*40;const dx=tx-me.x,dy=ty-me.y,d=Math.hypot(dx,dy)||1;
-  me.vx+=(dx/d)*spd*dt*3;me.vy+=(dy/d)*spd*dt*3;me.vx*=.92;me.vy*=.92;
-  me.x+=me.vx*dt;me.y+=me.vy*dt;me.x=Math.max(me.r,Math.min(W-me.r,me.x));me.y=Math.max(me.r,Math.min(H-me.r,me.y));
+  if(L.boss){
+    boss={hp:L.boss.hp,max:L.boss.hp,name:L.boss.name};
+    const bc=mkCar(W/2,ARENA_TOP+66,'#9333ea',L.boss.hp,0);bc.ang=Math.PI/2;bc.aiT=1.1;cars.push(bc);
+  }else{
+    const n=L.enemies||3;
+    for(let k=0;k<n;k++){
+      const angle=(k/n)*Math.PI*2-Math.PI/2;
+      const cx=W/2+Math.cos(angle)*105,cy=ARENA_TOP+95+Math.sin(angle)*55;
+      const c=mkCar(Math.max(44,Math.min(W-44,cx)),Math.max(ARENA_TOP+32,Math.min(ARENA_BOT-120,cy)),CAR_COLS[k%CAR_COLS.length],0,k);
+      pickWaypoint(c);cars.push(c);
+    }
+  }
+  hud();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);
+}
+
+function triggerBoost(){
+  if(ended||Kit.state!=='play'||boostCd>0)return;
+  const cdMax=Math.max(1.6,2.6-Kit.up('spd')*.35);
+  boostT=.55;boostCd=cdMax;
+  const dx=tx-me.x,dy=ty-me.y,d=Math.hypot(dx,dy);
+  const a=d>6?Math.atan2(dy,dx):me.ang;
+  const surge=420+Kit.up('spd')*45;
+  me.vx=Math.cos(a)*surge;me.vy=Math.sin(a)*surge;me.ang=a;
+  Kit.sfx('combo',6);Kit.vibrate(25);
+  if(UI.juice)UI.juice.ring(me.x,me.y,34,'#38bdf8');
+  if(FX)FX.burst(sparks,me.x-Math.cos(a)*16,me.y-Math.sin(a)*16,'#38bdf8',8);
+  addPop(me.x,me.y-24,'⚡ 冲刺!','#38bdf8',13);
+}
+
+cv.addEventListener('pointerdown',e=>{
+  if(Kit.state!=='play'||ended)return;
+  e.preventDefault();
+  const r=cv.getBoundingClientRect();
+  const px=(e.clientX-r.left)*W/r.width,py=(e.clientY-r.top)*H/r.height;
+  if(py>=ARENA_BOT+6&&px>=58&&px<=W-58){triggerBoost();return;}
+  dragOn=true;cv.setPointerCapture&&cv.setPointerCapture(e.pointerId);
+  tx=Math.max(ARENA_L+16,Math.min(ARENA_R-16,px));
+  ty=Math.max(ARENA_TOP+16,Math.min(ARENA_BOT-16,py));
+});
+cv.addEventListener('pointermove',e=>{
+  if(!dragOn&&!(e.buttons||e.pressure))return;
+  if(Kit.state!=='play'||ended)return;
+  const r=cv.getBoundingClientRect();
+  const px=(e.clientX-r.left)*W/r.width,py=(e.clientY-r.top)*H/r.height;
+  if(py<ARENA_BOT+4){
+    tx=Math.max(ARENA_L+16,Math.min(ARENA_R-16,px));
+    ty=Math.max(ARENA_TOP+16,Math.min(ARENA_BOT-16,py));
+  }
+});
+['pointerup','pointercancel'].forEach(ev=>cv.addEventListener(ev,()=>{dragOn=false;}));
+document.addEventListener('keydown',e=>{if(Kit.state==='play'&&!ended&&e.key===' '){e.preventDefault();triggerBoost();}});
+
+// Elastic collision with proper approaching-velocity check + mass weighting
+function resolveCollision(a,b,restitution){
+  const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1,min=a.r+b.r;
+  if(d>=min)return null;
+  const nx=dx/d,ny=dy/d,overlap=min-d;
+  const ma=a.boss?2.2:1,mb=b.boss?2.2:1,invA=1/ma,invB=1/mb,invSum=invA+invB;
+  a.x-=nx*overlap*(invA/invSum);a.y-=ny*overlap*(invA/invSum);
+  b.x+=nx*overlap*(invB/invSum);b.y+=ny*overlap*(invB/invSum);
+  // Pre-impact metrics
+  const preASp=Math.hypot(a.vx,a.vy),preBSp=Math.hypot(b.vx,b.vy);
+  const rv=(a.vx-b.vx)*nx+(a.vy-b.vy)*ny; // > 0 means approaching!
+  if(rv>0){
+    const j=(1+(restitution||.85))*rv/invSum;
+    a.vx-=j*invA*nx;a.vy-=j*invA*ny;
+    b.vx+=j*invB*nx;b.vy+=j*invB*ny;
+  }
+  return {nx,ny,rv:Math.max(0,rv),preASp,preBSp,mx:(a.x+b.x)/2,my:(a.y+b.y)/2};
+}
+
+function clampArena(c){
+  let hit=false;
+  if(c.x<ARENA_L+c.r){c.x=ARENA_L+c.r;c.vx=Math.abs(c.vx)*.75;hit=true;}
+  if(c.x>ARENA_R-c.r){c.x=ARENA_R-c.r;c.vx=-Math.abs(c.vx)*.75;hit=true;}
+  if(c.y<ARENA_TOP+c.r){c.y=ARENA_TOP+c.r;c.vy=Math.abs(c.vy)*.75;hit=true;}
+  if(c.y>ARENA_BOT-c.r){c.y=ARENA_BOT-c.r;c.vy=-Math.abs(c.vy)*.75;hit=true;}
+  return hit;
+}
+
+function upd(dt){
+  if(ended)return;
+  elapsed+=dt;
+  if(hitStop>0){hitStop-=dt;if(UI.juice)UI.juice.step(dt);return;}
+  timeLeft-=dt;if(timeLeft<=0)return endLv(false,'时间到');
+  boostT=Math.max(0,boostT-dt);
+  boostCd=Math.max(0,boostCd-dt);
+  wallFlash=Math.max(0,wallFlash-dt*3);
+  if(comboT>0){comboT-=dt;if(comboT<=0)combo=0;}
+  if(me.inv>0)me.inv-=dt;
+  if(me.flash>0)me.flash-=dt;
+
+  // Frame-rate independent steering & acceleration for player
+  const maxSpd=(boostT>0?430:275)+Kit.up('spd')*36;
+  const accel=boostT>0?1800:1150;
+  const dx=tx-me.x,dy=ty-me.y,d=Math.hypot(dx,dy);
+  if(d>6){
+    const factor=Math.min(1,d/34);
+    me.vx+=(dx/d)*accel*factor*dt;
+    me.vy+=(dy/d)*accel*factor*dt;
+  }
+  const damp=Math.exp(-(boostT>0?2.2:4.1)*dt);
+  me.vx*=damp;me.vy*=damp;
+  const sp=Math.hypot(me.vx,me.vy);
+  if(sp>maxSpd){me.vx=me.vx/sp*maxSpd;me.vy=me.vy/sp*maxSpd;}
+  if(sp>12)me.ang=Math.atan2(me.vy,me.vx);
+  me.x+=me.vx*dt;me.y+=me.vy*dt;
+  if(clampArena(me)&&sp>160){wallFlash=1;Kit.sfx('tap');}
+  if(boostT>0||sp>200)trails.push({x:me.x,y:me.y,r:me.r*.7,col:boostT>0?'#38bdf8':'#ff4fa8',life:1});
+
+  // Fair staggered AI: at most 1 (or 2 on lv>=7) car charging at once
   const ai=L.boss?L.boss.ai:L.ai;
-  for(const c of cars){if(c.stun>0){c.stun-=dt;c.vx*=.9;c.vy*=.9;}
-    else{const tx2=me.x+(Math.random()-.5)*80,ty2=me.y+(Math.random()-.5)*80;
-      const ddx=tx2-c.x,ddy=ty2-c.y,dd=Math.hypot(ddx,ddy)||1;c.vx+=(ddx/dd)*180*ai*dt*3;c.vy+=(ddy/dd)*180*ai*dt*3;c.vx*=.9;c.vy*=.9;}
-    c.x+=c.vx*dt;c.y+=c.vy*dt;c.x=Math.max(c.r,Math.min(W-c.r,c.x));c.y=Math.max(c.r,Math.min(H-c.r,c.y));
-    if(bounce(me,c)){const mySp=Math.hypot(me.vx,me.vy);Kit.sfx('hit');if(UI.juice)UI.juice.shake(Math.min(8,mySp/30));
-      if(mySp>120+Kit.up('power')*20){if(c.boss){c.hp--;boss.hp=c.hp;score+=50;if(UI.juice){UI.juice.ring(c.x,c.y,36,'#a855f7');UI.juice.pop(c.x,c.y-16,'+50','#fef08a');}if(FX)FX.burst(sparks,c.x,c.y,'#7c4dff',10);
-        if(c.hp<=0){hits++;if(hits>=need)return endLv(true);}}
-        else if(c.stun<=0){c.stun=1.6;hits++;score+=80;Kit.sfx('good');if(UI.juice){UI.juice.ring(c.x,c.y,32,'#ff4fa8');UI.juice.pop(c.x,c.y-16,'撞晕 +80','#fef08a');}if(FX)FX.burst(sparks,c.x,c.y,'#ff4fa8',10);if(hits>=need)return endLv(true);}}
-      else if(mySp<80&&shield<=0){/* bump weak */}else if(mySp<60){if(shield>0){shield--;Kit.toast('护盾抵消');}else{/* no life drain for casual */}}}}
-  for(let i=0;i<cars.length;i++)for(let j=i+1;j<cars.length;j++)bounce(cars[i],cars[j]);
+  const maxChargers=L.boss?1:(Kit.lv>=6?2:1);
+  let activeChargers=cars.filter(c=>c.stun<=0&&(c.aiState==='windup'||c.aiState==='charge')).length;
+
+  for(const c of cars){
+    if(c.inv>0)c.inv-=dt;
+    if(c.flash>0)c.flash-=dt;
+    if(c.stun>0){
+      c.stun-=dt;c.spin+=dt*11;
+      const sd=Math.exp(-4.5*dt);c.vx*=sd;c.vy*=sd;
+    }else{
+      c.aiT-=dt;
+      if(c.aiState==='patrol'){
+        const pdx=c.wpX-c.x,pdy=c.wpY-c.y,pd=Math.hypot(pdx,pdy)||1;
+        if(pd<26)pickWaypoint(c);
+        const pSpd=(135+ai*55);
+        c.vx+=(pdx/pd)*pSpd*3.4*dt;c.vy+=(pdy/pd)*pSpd*3.4*dt;
+        const dm=Math.exp(-3.8*dt);c.vx*=dm;c.vy*=dm;
+        if(c.aiT<=0&&activeChargers<maxChargers){
+          c.aiState='windup';c.aiT=c.boss?.65:.55;activeChargers++;
+          const adx=me.x-c.x,ady=me.y-c.y,ad=Math.hypot(adx,ady)||1;
+          c.chargeDirX=adx/ad;c.chargeDirY=ady/ad;
+        }else if(c.aiT<=0){c.aiT=.7+Math.random()*.8;}
+      }else if(c.aiState==='windup'){
+        // Telegraph charge: brake & aim at player
+        const dm=Math.exp(-7*dt);c.vx*=dm;c.vy*=dm;
+        const adx=me.x-c.x,ady=me.y-c.y,ad=Math.hypot(adx,ady)||1;
+        c.chargeDirX=adx/ad;c.chargeDirY=ady/ad;c.ang=Math.atan2(c.chargeDirY,c.chargeDirX);
+        if(c.aiT<=0){
+          c.aiState='charge';c.aiT=c.boss?.72:.58;
+          const cSpd=(c.boss?290:245)*(.78+ai*.28);
+          c.vx=c.chargeDirX*cSpd;c.vy=c.chargeDirY*cSpd;
+        }
+      }else if(c.aiState==='charge'){
+        const dm=Math.exp(-1.5*dt);c.vx*=dm;c.vy*=dm;
+        if(c.aiT<=0){c.aiState='patrol';c.aiT=1.2+Math.random()*1.1;pickWaypoint(c);}
+      }
+      if(Math.hypot(c.vx,c.vy)>15&&c.aiState!=='windup')c.ang=Math.atan2(c.vy,c.vx);
+    }
+    c.x+=c.vx*dt;c.y+=c.vy*dt;
+    if(clampArena(c)&&c.stun>0){if(FX)FX.burst(sparks,c.x,c.y,'#fef08a',4);}
+
+    // Player vs Enemy collision
+    const hit=resolveCollision(me,c,.95);
+    if(hit){
+      const power=Kit.up('power');
+      // Lower threshold when power upgraded! Easy & intuitive to stun on any decent ram or boost
+      const stunThresh=Math.max(85,140-power*22);
+      const isRamming=boostT>0||hit.preASp>=stunThresh||hit.rv>=stunThresh+25||(hit.preASp>hit.preBSp*1.12&&hit.preASp>95);
+      Kit.sfx('hit');
+      if(isRamming&&c.inv<=0){
+        // Strong knockback on target!
+        const kb=(boostT>0?380:290)+power*45;
+        c.vx=hit.nx*kb;c.vy=hit.ny*kb;
+        me.vx*=.45;me.vy*=.45;
+        c.flash=.18;c.aiState='patrol';c.aiT=1.4+Math.random()*.8;
+        hitStop=.042;Kit.vibrate(30);
+        if(UI.juice)UI.juice.shake(boostT>0?9:6.5);
+        if(c.boss){
+          const dmg=boostT>0&&power>=1?2:1;
+          c.hp=Math.max(0,c.hp-dmg);boss.hp=c.hp;c.inv=.48;c.stun=.65;
+          const pts=60*dmg;score+=pts;
+          Kit.sfx('good');
+          if(UI.juice)UI.juice.ring(c.x,c.y,44,'#a855f7');
+          if(FX)FX.burst(sparks,hit.mx,hit.my,'#fde047',14);
+          addPop(c.x,c.y-30,(boostT>0?'⚡重击 ':'💥撞击 ')+'-'+dmg,'#fde047',15);
+          if(c.hp<=0){hits++;if(hits>=need)return endLv(true);}
+        }else if(c.stun<=0){
+          c.stun=2.4;c.inv=.35;hits++;combo++;comboT=3.2;
+          const pts=80+(combo>1?(combo-1)*25:0)+(boostT>0?30:0);
+          score+=pts;Kit.sfx('combo',Math.min(10,combo+2));
+          if(UI.juice)UI.juice.ring(c.x,c.y,38,'#ff4fa8');
+          if(FX)FX.burst(sparks,hit.mx,hit.my,'#fde047',14);
+          addPop(c.x,c.y-24,(combo>=2?'🔥'+combo+'连撞晕 +':'💥撞晕 +')+pts,'#fde047',15);
+          if(hits>=need)return endLv(true);
+        }else{
+          // Extra bash on already-stunned car!
+          c.inv=.25;score+=20;
+          if(FX)FX.burst(sparks,hit.mx,hit.my,'#38bdf8',6);
+          addPop(c.x,c.y-20,'追撞 +20','#7dd3fc',12);
+        }
+      }else if(!isRamming&&c.stun<=0&&c.aiState==='charge'&&me.inv<=0){
+        // Enemy got a clean charge hit on player
+        me.inv=.55;me.flash=.2;
+        if(shield>0){
+          shield--;Kit.toast('🛡️ 护盾抵消撞击！');Kit.sfx('good');
+          if(UI.juice)UI.juice.ring(me.x,me.y,34,'#38bdf8');
+        }else{
+          me.vx=-hit.nx*220;me.vy=-hit.ny*220;combo=0;
+          if(UI.juice)UI.juice.shake(5);
+          if(FX)FX.burst(sparks,hit.mx,hit.my,'#fb7185',8);
+          addPop(me.x,me.y-22,'被撞飞!','#fca5a5',13);
+        }
+      }
+    }
+  }
+  for(let i=0;i<cars.length;i++)for(let j=i+1;j<cars.length;j++)resolveCollision(cars[i],cars[j],.8);
+  for(let i=trails.length-1;i>=0;i--){trails[i].life-=dt*5;if(trails[i].life<=0)trails.splice(i,1);}
+  for(let i=pops.length-1;i>=0;i--){pops[i].y-=dt*38;pops[i].life-=dt*1.35;if(pops[i].life<=0)pops.splice(i,1);}
   if(UI.juice)UI.juice.step(dt);
-  hud();}
-function hud(){$('lvT').textContent=Kit.lv+1;$('hitT').textContent=hits+'/'+need;$('score').textContent=score;
-  $('goalLbl').textContent=boss?'👑 '+boss.name+' HP'+(boss.hp):'撞晕 '+hits+'/'+need;
-  $('progI').style.width=(boss?(1-boss.hp/boss.max)*100:hits/need*100)+'%';$('infoT').textContent=Math.ceil(timeLeft)+'s'+(shield?' 🛡'+shield:'');}
-function endLv(won,why){if(ended)return;ended=true;if(won){const st=timeLeft>15?3:timeLeft>5?2:1;setTimeout(()=>Kit.win(st,score,boss?'击败 '+boss.name:'撞晕 '+hits),300);}
-  else setTimeout(()=>Kit.lose(why,score),250);}
+  hud();
+}
+function hud(){
+  $('lvT').textContent=Kit.lv+1;$('hitT').textContent=hits+'/'+need;$('score').textContent=score;
+  $('goalLbl').textContent=boss?'👑 '+boss.name+' HP'+boss.hp:'撞晕 '+hits+'/'+need;
+  $('progI').style.width=(boss?(1-boss.hp/boss.max)*100:Math.min(100,hits/need*100))+'%';
+  $('infoT').textContent=Math.ceil(timeLeft)+'s'+(shield?' 🛡'+shield:'');
+}
+function endLv(won,why){
+  if(ended)return;ended=true;
+  if(won){const st=timeLeft>18?3:timeLeft>7?2:1;setTimeout(()=>Kit.win(st,score,boss?'击败 '+boss.name:'撞晕 '+hits+' 辆对手'),300);}
+  else setTimeout(()=>Kit.lose(why,score),250);
+}
 function frame(t){const dt=Math.min(.033,(t-last)/1000);last=t;if(Kit.state==='play'&&!ended)for(let k=0;k<fast;k++){if(!ended)upd(dt);}draw();raf=requestAnimationFrame(frame);}
 
-/* ART T2-2: cache neon stage + faint lab grid */
+/* ART T2-2: cache neon carnival arena floor */
 let labBg=null,labBgKey='';
-function ensureLabBg(top,bot){const k=W+'x'+H+top+bot;if(labBg&&labBgKey===k)return labBg;labBgKey=k;const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
+function ensureLabBg(top,bot){
+  const k=W+'x'+H+top+bot;if(labBg&&labBgKey===k)return labBg;labBgKey=k;
+  const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
   if(FX)FX.stage(g,W,H,top,bot);else{g.fillStyle=bot;g.fillRect(0,0,W,H);}
-  g.strokeStyle='rgba(255,255,255,.04)';g.lineWidth=1;for(let x=0;x<W;x+=24){g.beginPath();g.moveTo(x,0);g.lineTo(x,H);g.stroke();}for(let y=0;y<H;y+=24){g.beginPath();g.moveTo(0,y);g.lineTo(W,y);g.stroke();}
-  labBg=c;return labBg;}
+  // Arena floor radial spotlight
+  const cy=(ARENA_TOP+ARENA_BOT)/2;
+  const rg=g.createRadialGradient(W/2,cy,18,W/2,cy,210);
+  rg.addColorStop(0,'rgba(56,189,248,.13)');rg.addColorStop(.6,'rgba(99,102,241,.06)');rg.addColorStop(1,'rgba(0,0,0,0)');
+  g.fillStyle=rg;g.fillRect(ARENA_L,ARENA_TOP,ARENA_R-ARENA_L,ARENA_BOT-ARENA_TOP);
+  g.strokeStyle='rgba(255,255,255,.045)';g.lineWidth=1;
+  for(let x=ARENA_L;x<=ARENA_R;x+=24){g.beginPath();g.moveTo(x,ARENA_TOP);g.lineTo(x,ARENA_BOT);g.stroke();}
+  for(let y=ARENA_TOP;y<=ARENA_BOT;y+=24){g.beginPath();g.moveTo(ARENA_L,y);g.lineTo(ARENA_R,y);g.stroke();}
+  labBg=c;return labBg;
+}
+
+function drawBumperCar(c,isP){
+  const r=c.r;
+  ctx.save();
+  ctx.translate(c.x,c.y);
+  // Telegraph arrow when enemy is winding up a charge!
+  if(!isP&&c.aiState==='windup'&&c.stun<=0){
+    const pulse=.55+.45*Math.sin(elapsed*24);
+    ctx.save();
+    ctx.rotate(c.ang);
+    ctx.strokeStyle='rgba(251,113,133,'+pulse+')';ctx.lineWidth=3;
+    ctx.beginPath();ctx.moveTo(r+4,0);ctx.lineTo(r+34,0);ctx.stroke();
+    ctx.fillStyle='rgba(251,113,133,'+pulse+')';
+    ctx.beginPath();ctx.moveTo(r+42,0);ctx.lineTo(r+30,-7);ctx.lineTo(r+30,7);ctx.closePath();ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle='rgba(251,113,133,'+(pulse*.8)+')';ctx.lineWidth=2.5;
+    ctx.beginPath();ctx.arc(0,0,r+6+pulse*4,0,Math.PI*2);ctx.stroke();
+  }
+  // Ground drop shadow
+  ctx.fillStyle='rgba(0,0,0,.38)';ctx.beginPath();ctx.ellipse(2,5,r*1.06,r*.88,0,0,Math.PI*2);ctx.fill();
+
+  ctx.save();
+  ctx.rotate(c.stun>0?c.ang+c.spin:c.ang);
+  // Boost flame exhaust
+  if(isP&&boostT>0){
+    const fl=14+Math.random()*12;
+    const fg=ctx.createLinearGradient(-r,0,-r-fl,0);
+    fg.addColorStop(0,'#fff');fg.addColorStop(.4,'#38bdf8');fg.addColorStop(1,'rgba(56,189,248,0)');
+    ctx.fillStyle=fg;
+    ctx.beginPath();ctx.moveTo(-r+2,-8);ctx.lineTo(-r-fl,0);ctx.lineTo(-r+2,8);ctx.closePath();ctx.fill();
+  }
+  // Headlight cones
+  if(c.stun<=0){
+    const lg=ctx.createLinearGradient(r*.7,0,r+26,0);
+    lg.addColorStop(0,'rgba(254,240,138,.45)');lg.addColorStop(1,'rgba(254,240,138,0)');
+    ctx.fillStyle=lg;
+    ctx.beginPath();ctx.moveTo(r*.7,-r*.45);ctx.lineTo(r+24,-r*.95);ctx.lineTo(r+24,r*.95);ctx.lineTo(r*.7,r*.45);ctx.closePath();ctx.fill();
+  }
+  // Thick rubber bumper ring
+  ctx.fillStyle='#1e293b';ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle=c.stun>0?'#64748b':(isP&&boostT>0?'#38bdf8':(isP?'#ff80c0':'rgba(255,255,255,.45)'));
+  ctx.lineWidth=isP&&boostT>0?3.2:2.2;
+  ctx.beginPath();ctx.arc(0,0,r-1.5,0,Math.PI*2);ctx.stroke();
+
+  // Metallic painted car shell
+  const bodyCol=c.flash>0?'#ffffff':(c.stun>0?'#94a3b8':c.col);
+  const bg=ctx.createRadialGradient(-r*.25,-r*.25,2,0,0,r*.85);
+  bg.addColorStop(0,'#ffffff');bg.addColorStop(.28,bodyCol);bg.addColorStop(1,'#0f172a');
+  ctx.fillStyle=bg;ctx.beginPath();ctx.arc(0,0,r*.78,0,Math.PI*2);ctx.fill();
+
+  // Racing stripe
+  ctx.fillStyle='rgba(255,255,255,.35)';
+  ctx.fillRect(-r*.72,-r*.14,r*1.44,r*.28);
+
+  // Twin glowing headlights
+  ctx.fillStyle=c.stun>0?'#475569':'#fef08a';
+  ctx.beginPath();ctx.arc(r*.68,-r*.34,r*.14,0,Math.PI*2);ctx.arc(r*.68,r*.34,r*.14,0,Math.PI*2);ctx.fill();
+
+  // Cockpit seat & steering wheel
+  ctx.fillStyle='#0f172a';ctx.beginPath();ctx.arc(-r*.1,0,r*.42,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle='#94a3b8';ctx.lineWidth=1.6;
+  ctx.beginPath();ctx.arc(r*.22,0,r*.14,-1.2,1.2);ctx.stroke();
+
+  // Driver helmet + glossy visor
+  ctx.fillStyle=isP?'#fde047':(c.boss?'#f43f5e':'#f8fafc');
+  ctx.beginPath();ctx.arc(-r*.12,0,r*.27,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#0284c7';
+  ctx.beginPath();ctx.arc(-r*.01,0,r*.18,-.9,.9);ctx.fill();
+
+  // Roll cage bar behind driver
+  ctx.strokeStyle='#cbd5e1';ctx.lineWidth=2;
+  ctx.beginPath();ctx.arc(-r*.18,0,r*.46,Math.PI*.65,Math.PI*1.35);ctx.stroke();
+
+  // Boss spikes / crown emblem
+  if(c.boss){
+    ctx.fillStyle='#fde047';
+    for(let k=0;k<6;k++){
+      const a=k*Math.PI/3;
+      ctx.beginPath();ctx.moveTo(Math.cos(a)*(r-1),Math.sin(a)*(r-1));
+      ctx.lineTo(Math.cos(a+.14)*(r+6),Math.sin(a+.14)*(r+6));
+      ctx.lineTo(Math.cos(a-.14)*(r+6),Math.sin(a-.14)*(r+6));ctx.closePath();ctx.fill();
+    }
+  }
+  ctx.restore();
+
+  // Player shield bubble
+  if(isP&&shield>0){
+    ctx.strokeStyle='rgba(56,189,248,.65)';ctx.lineWidth=2;ctx.setLineDash([5,4]);
+    ctx.beginPath();ctx.arc(0,0,r+5,elapsed*2,elapsed*2+Math.PI*2);ctx.stroke();ctx.setLineDash([]);
+  }
+  // Orbiting dizzy stars when stunned!
+  if(c.stun>0){
+    ctx.strokeStyle='rgba(254,240,138,.7)';ctx.lineWidth=1.6;
+    ctx.beginPath();ctx.ellipse(0,-r-7,r*.65,5,0,0,Math.PI*2);ctx.stroke();
+    for(let k=0;k<3;k++){
+      const a=elapsed*6+k*Math.PI*2/3;
+      const sx=Math.cos(a)*r*.65,sy=-r-7+Math.sin(a)*5;
+      ctx.fillStyle='#fde047';ctx.beginPath();ctx.arc(sx,sy,3.2,0,Math.PI*2);ctx.fill();
+    }
+    ctx.fillStyle='#fde047';ctx.font='900 10px sans-serif';ctx.textAlign='center';
+    ctx.fillText('晕!',0,-r-15);
+  }
+  // Boss HP bar
+  if(c.boss){
+    ctx.fillStyle='rgba(0,0,0,.65)';rr(-26,-r-16,52,7,3.5);ctx.fill();
+    ctx.fillStyle='#ff4fa8';rr(-25,-r-15,50*(c.hp/c.max),5,2.5);ctx.fill();
+  }
+  ctx.restore();
+}
 
 function draw(){
-  const S=UI.sprites;
   ctx.save();if(UI.juice)UI.juice.begin(ctx);
-  ctx.drawImage(ensureLabBg('#334155','#0f172a'),0,0);
-  // Carnival arena center ring & corner bumpers
-  ctx.strokeStyle='rgba(250,204,21,.22)';ctx.lineWidth=3;ctx.beginPath();ctx.arc(W/2,H/2,76,0,7);ctx.stroke();
-  ctx.strokeStyle='rgba(56,189,248,.35)';ctx.lineWidth=4;ctx.strokeRect(8,8,W-16,H-16);
-  function car(c,isP){
-    const ang=Math.hypot(c.vx,c.vy)>5?Math.atan2(c.vy,c.vx):(isP?-Math.PI/2:Math.PI/2);
-    if(S)S.bumperCar(ctx,c.x,c.y,c.r,{color:c.col,ang,stun:c.stun>0,player:isP});
-    else{ctx.fillStyle=c.stun>0?'#90a4ae':c.col;ctx.beginPath();ctx.arc(c.x,c.y,c.r,0,7);ctx.fill();}
-    if(c.boss){ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(c.x-22,c.y-c.r-12,44,6);ctx.fillStyle='#ff5fa2';ctx.fillRect(c.x-22,c.y-c.r-12,44*(c.hp/c.max),6);}}
-  for(const c of cars)car(c,false);car(me,true);
+  ctx.drawImage(ensureLabBg('#26324d','#0b1120'),0,0);
+  // Carnival arena center ring & glowing bumper walls
+  const cy=(ARENA_TOP+ARENA_BOT)/2;
+  ctx.strokeStyle='rgba(250,204,21,.22)';ctx.lineWidth=3;ctx.beginPath();ctx.arc(W/2,cy,72,0,Math.PI*2);ctx.stroke();
+  ctx.strokeStyle='rgba(250,204,21,.1)';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(W/2,cy,124,0,Math.PI*2);ctx.stroke();
+  ctx.strokeStyle=wallFlash>0?'#fde047':'rgba(56,189,248,.48)';ctx.lineWidth=wallFlash>0?5:3.5;
+  rr(ARENA_L,ARENA_TOP,ARENA_R-ARENA_L,ARENA_BOT-ARENA_TOP,16);ctx.stroke();
+
+  // Motion trails
+  for(const tr of trails){
+    ctx.save();ctx.globalAlpha=tr.life*.32;ctx.fillStyle=tr.col;
+    ctx.beginPath();ctx.arc(tr.x,tr.y,tr.r*tr.life,0,Math.PI*2);ctx.fill();ctx.restore();
+  }
+  // Subtle target reticle when dragging
+  if(dragOn&&Kit.state==='play'){
+    ctx.strokeStyle='rgba(255,79,168,.45)';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.arc(tx,ty,10,0,Math.PI*2);ctx.stroke();
+  }
+  for(const c of cars)drawBumperCar(c,false);
+  drawBumperCar(me,true);
   if(FX)FX.drawBurst(ctx,sparks);
+  // Floating score/hit popups
+  for(const p of pops){
+    ctx.save();ctx.globalAlpha=Math.max(0,p.life);
+    ctx.font='900 '+p.sz+'px sans-serif';ctx.textAlign='center';
+    ctx.strokeStyle='rgba(15,23,42,.85)';ctx.lineWidth=3;ctx.strokeText(p.txt,p.x,p.y);
+    ctx.fillStyle=p.col;ctx.fillText(p.txt,p.x,p.y);ctx.restore();
+  }
+  // Bottom Turbo Boost button
+  const cdMax=Math.max(1.6,2.6-Kit.up('spd')*.35);
+  const ready=boostCd<=0;
+  const bx=58,by=ARENA_BOT+10,bw=W-116,bh=46;
+  ctx.fillStyle=ready?'#0ea5e9':'rgba(15,23,42,.88)';rr(bx,by,bw,bh,14);ctx.fill();
+  if(!ready){
+    ctx.fillStyle='rgba(56,189,248,.35)';
+    rr(bx+2,by+2,(bw-4)*(1-boostCd/cdMax),bh-4,12);ctx.fill();
+  }
+  ctx.strokeStyle=ready?'#fde047':'rgba(56,189,248,.45)';ctx.lineWidth=ready?2.4:1.2;
+  rr(bx,by,bw,bh,14);ctx.stroke();
+  ctx.fillStyle='#ffffff';ctx.font='900 14px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(ready?'⚡ 氮气冲刺 (一击撞晕!)':'氮气充能 '+boostCd.toFixed(1)+'s',W/2,by+bh/2+1);
+  ctx.textBaseline='alphabetic';
+
   if(UI.juice)UI.juice.draw(ctx,W,H);
   ctx.restore();
 }
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}
 addEventListener('resize',layout);layout();
 Kit.init({id:'bumpercar',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,start:start,stop:()=>{ended=true;},pause:()=>{},
-  note:()=>'加速撞击晕眩对手达到目标数',
-  tut:[['驾驶','拖动屏幕控制方向与加速。','🚗'],
-       ['撞击','高速撞上对手可晕眩并得分。','💥'],
-       ['Boss','巨型车要连续撞击扣血。','👑'],
-       ['升级','护盾、加速、撞击力可在选关页购买。','⬆️']],
-  ups:[{k:'spd',ic:'⚡',name:'加速',desc:'更快',max:2,cost:l=>30+l*35},
-       {k:'power',ic:'💪',name:'撞击',desc:'更易晕眩',max:2,cost:l=>35+l*40},
-       {k:'shield',ic:'🛡️',name:'护盾',desc:'抵挡弱撞',max:2,cost:l=>40+l*40,stars:5},
+  note:()=>'加速或点「⚡氮气冲刺」撞晕对手达标！',
+  tut:[['驾驶','拖动屏幕控制碰碰车转向与加速。','🚗'],
+       ['氮气冲刺','点底部「⚡氮气冲刺」爆发加速，一击撞晕对手！','⚡'],
+       ['躲避红箭','对手出现红色箭头时会蓄力冲撞，侧身躲开再反撞！','💥'],
+       ['Boss 车','巨型 Boss 车需要多次撞击扣血，升级撞击力更强！','👑']],
+  ups:[{k:'spd',ic:'⚡',name:'加速',desc:'极速更快、氮气冷却短',max:2,cost:l=>30+l*35},
+       {k:'power',ic:'💪',name:'撞击',desc:'更易撞晕、击退更猛',max:2,cost:l=>35+l*40},
+       {k:'shield',ic:'🛡️',name:'护盾',desc:'抵挡对手蓄力冲撞',max:2,cost:l=>40+l*40,stars:5},
        {k:'time',ic:'⏱️',name:'加时',desc:'+5 秒',max:2,cost:l=>25+l*30}]});
 window.__T.state=()=>({hits,need,ended,score,boss:boss&&{hp:boss.hp},me:{x:me.x,y:me.y},cars:cars.length});
 window.__T.fast=k=>{fast=k;};

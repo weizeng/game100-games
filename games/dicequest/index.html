@@ -2224,9 +2224,9 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
     </span>
   </div>
   <div class="stagebox"><canvas id="cv"></canvas></div>
-  <p class="hint" id="hint">点骰掷点 · 点牌打怪</p>
+  <p class="hint" id="hint">第1步：点掷星骰 → 第2步：点发光手牌攻击（同色连招加伤）</p>
 </div>
-<div class="overlay" id="startScr"><h1>🎲 星骰远征</h1><p>掷星骰抽牌闯地牢。<br>构筑伤害与护盾连招。<br>Boss：厚血需多段连击。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
+<div class="overlay" id="startScr"><h1>🎲 星骰远征</h1><p>第1步点「掷星骰」→ 第2步点亮起的手牌出击！<br>牌面点数 ≤ 骰子点数即可打出，同色连打触发连招加伤，击败地牢强敌与 Boss！</p><p id="bestLine"></p><button class="btn" id="startBtn">开始远征</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
@@ -2258,109 +2258,454 @@ let best=+UI.storageGet(HK)||0;$('best').textContent=best;$('bestLine').textCont
 const TOTAL=15;
 let state='menu',lvl=1,score=0,sparks=[],last=performance.now(),boss=false;
 
-const TUT=[["掷骰","点骰区掷出星点。"],["出牌","点手牌按点数打怪。"],["连招","同色连打加成。"],["Boss","Boss血厚，需连招清。"]];
-const SHOP=[{k:'diceLv',name:'星骰面数',max:3,cost(){return 40+(prog.diceLv|0)*30;},desc(){return '更高点数'}},{k:'handLv',name:'手牌上限',max:3,cost(){return 45+(prog.handLv|0)*30;},desc(){return '手牌+1'}},{k:'shieldLv',name:'护盾强化',max:3,cost(){return 50+(prog.shieldLv|0)*35;},desc(){return '护盾吸收+'}}];
-const COLORS=['#ff6b9d','#7df9ff','#ffe08a','#b26bff'];
-let hand=[],enemyHp=0,enemyMax=0,shield=0,rolls=0,rollLeft=0,combo=0,lastCol=-1,goalDmg=0,dealt=0,rng,diceVal=0,diceReady=false;
-function drawCard(){const maxV=4+(prog.diceLv|0);hand.push({v:1+(rng()*maxV|0),c:rng()*4|0});}
-function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];window.__dqLock=0;rng=mulberry32(n*7723+11);hand=[];combo=0;lastCol=-1;shield=0+(prog.shieldLv|0);dealt=0;enemyMax=30+lvl*8+(boss?40:0);enemyHp=enemyMax;goalDmg=enemyMax;rollLeft=6+(prog.handLv|0);rolls=0;diceVal=0;diceReady=false;const hs=3+(prog.handLv|0);for(let i=0;i<hs;i++)drawCard();show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent='点骰掷点 · 点牌打怪';}
-function win(){if(state!=='play')return;const stars=enemyHp<=0?(rollLeft>=3?3:rollLeft>=1?2:1):1;const gain=40+stars*15+(boss?55:0)+combo*2;finishWin(stars,gain,'地牢通关！');}
+const TUT=[
+  ["第1步：掷星骰","点击底部紫色「🎲 掷星骰」按钮或中间的立体星骰，掷出本回合星点。"],
+  ["第2步：点牌攻击","凡是牌面数字 ≤ 骰子点数的手牌都会发光弹起，点击即可挥剑攻击怪物！"],
+  ["同色连招","连续打出相同颜色的手牌会触发「🔥同色连招」，每次连击额外提升伤害！"],
+  ["护盾与 Boss","骰次耗尽时护盾会自动续命 +2 骰；第 5/10/15 关为厚血龙王 Boss，善用连招击败它！"]
+];
+const SHOP=[
+  {k:'diceLv',name:'星骰面数',max:3,cost(){return 40+(prog.diceLv|0)*30;},desc(){return '更高点数与卡牌基础伤害+'}},
+  {k:'handLv',name:'手牌上限',max:3,cost(){return 45+(prog.handLv|0)*30;},desc(){return '手牌+1、每关骰次+1'}},
+  {k:'shieldLv',name:'护盾强化',max:3,cost(){return 50+(prog.shieldLv|0)*35;},desc(){return '护盾续命次数 +1'}}
+];
+const COLORS=['#ff5e92','#38bdf8','#fbbf24','#a855f7'];
+const CARD_NAMES=['烈焰斩','冰霜刺','雷霆击','星穹爆'];
+const MON_META=[
+  {name:'哥布林巫师',c1:'#4ade80',c2:'#166534',eye:'#fde047',kind:'goblin'},
+  {name:'幽影石像鬼',c1:'#a78bfa',c2:'#4c1d95',eye:'#38bdf8',kind:'gargoyle'},
+  {name:'深渊魔眼',c1:'#fb7185',c2:'#881337',eye:'#fef08a',kind:'eye'},
+  {name:'暗黑龙王',c1:'#f43f5e',c2:'#4c0519',eye:'#fde047',kind:'dragon'}
+];
+
+let hand=[],enemyHp=0,enemyMax=0,enemyTrail=0,shield=0,rolls=0,rollLeft=0,combo=0,lastCol=-1,goalDmg=0,dealt=0,rng,diceVal=0,diceReady=false;
+let rollAnimT=0,rollShowVal=1,heroLunge=0,monRecoil=0,monFlash=0,elapsed=0,pops=[],slashFx=[];
+
+function addPop(x,y,txt,col,sz){pops.push({x,y,txt,col:col||'#fde047',sz:sz||15,life:1});}
+function monType(){return boss?MON_META[3]:MON_META[(lvl-1)%3];}
+
+function drawCard(){
+  const maxV=4+(prog.diceLv|0);
+  // Keep hand curve friendly so at least one low-cost card appears naturally
+  const hasLow=hand.some(c=>c.v<=2);
+  const v=hasLow?(1+(rng()*maxV|0)):(1+(rng()*Math.min(2,maxV)|0));
+  hand.push({v,c:rng()*4|0});
+}
+
+function startLevel(n){
+  lvl=n|0;boss=lvl%5===0;score=0;sparks=[];pops=[];slashFx=[];window.__dqLock=0;
+  rng=mulberry32(n*7723+11);hand=[];combo=0;lastCol=-1;
+  shield=1+(prog.shieldLv|0);dealt=0;
+  enemyMax=26+lvl*7+(boss?34:0);enemyHp=enemyMax;enemyTrail=enemyMax;goalDmg=enemyMax;
+  rollLeft=7+(prog.handLv|0)+(boss?2:0);rolls=0;diceVal=0;diceReady=false;
+  rollAnimT=0;rollShowVal=1;heroLunge=0;monRecoil=0;monFlash=0;elapsed=0;
+  const hs=3+(prog.handLv|0);for(let i=0;i<hs;i++)drawCard();
+  show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);show('tutScr',false);
+  state='play';last=performance.now();beep(660,.1);
+  $('score').textContent=0;
+  $('hint').textContent='👉 第1步：点下方「掷星骰」或中间星骰';
+}
+
+function win(){
+  if(state!=='play')return;
+  const stars=enemyHp<=0?(rollLeft>=3?3:rollLeft>=1?2:1):1;
+  const gain=40+stars*15+(boss?55:0)+combo*2;
+  finishWin(stars,gain,boss?'👑 斩落暗黑龙王！':'地牢通关！');
+}
 function lose(msg){if(state!=='play')return;finishLose(msg);}
-function update(dt){/* turn based */}
-cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault();const p=posOf(e);
-  if(p.y>H-70&&p.y<H-10){if(rollLeft<=0){toast('骰次用尽');return;}rollLeft--;diceVal=1+((rng()*(4+(prog.diceLv|0)))|0);diceReady=true;beep(520,.08);return;}
-  if(!diceReady){toast('先掷骰');return;}
-  const slotW=W/Math.max(1,hand.length);for(let i=0;i<hand.length;i++){if(p.x>i*slotW&&p.x<(i+1)*slotW&&p.y>H*0.55&&p.y<H-80){const c=hand[i];if(c.v>diceVal){toast('点数不足');return;}let dmg=c.v+1+(prog.diceLv|0);if(c.c===lastCol){combo++;dmg+=combo;}else{combo=1;lastCol=c.c;}enemyHp-=dmg;dealt+=dmg;score+=dmg*3;$('score').textContent=score;hand.splice(i,1);drawCard();diceReady=false;window.__dqLock=0;beep(780,.06);if(FX)FX.burst(sparks,W/2,160,'#ffe08a',8);if(enemyHp<=0)return win();if(rollLeft<=0&&hand.every(h=>h.v>diceVal||!diceReady)){/* check after */}return;}}
+
+function triggerRoll(){
+  if(state!=='play'||rollAnimT>0)return;
+  if(diceReady&&hand.some(c=>c.v<=diceVal)){
+    toast('已有可出亮牌！点发光手牌攻击');return;
+  }
+  if(rollLeft<=0){
+    checkOutOfRolls();return;
+  }
+  rollLeft--;rolls++;
+  const maxFace=Math.min(6,4+(prog.diceLv|0));
+  let v=1+((rng()*maxFace)|0);
+  // Zero-deadlock guarantee: if roll is lower than all cards in hand, Star Attunement bumps it to lowest card!
+  const minCard=hand.reduce((m,c)=>Math.min(m,c.v),6);
+  let attuned=false;
+  if(v<minCard){v=minCard;attuned=true;}
+  diceVal=v;diceReady=false;rollAnimT=.28;
+  beep(520,.08,'triangle');
+  if(attuned)setTimeout(()=>{if(state==='play')toast('✨ 星运调谐！骰点保底为 '+diceVal);},260);
+  $('hint').textContent='👉 第2步：点击发光手牌攻击怪物！';
+}
+
+function checkOutOfRolls(){
+  if(state!=='play'||enemyHp<=0||rollAnimT>0)return;
+  const hasPlayable=diceReady&&hand.some(c=>c.v<=diceVal);
+  if(rollLeft<=0&&!hasPlayable&&!window.__dqLock){
+    window.__dqLock=1;
+    if(shield>0){
+      shield--;rollLeft=2;diceReady=false;window.__dqLock=0;
+      toast('🛡️ 星光护盾发动！续命 +2 次掷骰');beep(620,.12,'sine');
+      addPop(88,136,'🛡️ 护盾+2骰','#38bdf8',14);
+      $('hint').textContent='🛡️ 护盾续命！点击「掷星骰」继续进攻';
+    }else{
+      lose('星骰耗尽，未能击败怪物');
+    }
+  }
+}
+
+function cardDamage(c){
+  let dmg=c.v+2+(prog.diceLv|0);
+  if(c.c===lastCol)dmg+=(combo+1);
+  return dmg;
+}
+
+function playCard(idx){
+  if(state!=='play'||rollAnimT>0)return;
+  if(!diceReady){toast('👈 请先点「掷星骰」掷出点数！');beep(260,.08,'sawtooth');return;}
+  const c=hand[idx];if(!c)return;
+  if(c.v>diceVal){toast('该牌需 ≥'+c.v+' 点，请点亮起的手牌');beep(240,.08,'sawtooth');return;}
+  const isCombo=(c.c===lastCol);
+  if(isCombo)combo++;else{combo=1;lastCol=c.c;}
+  const dmg=c.v+2+(prog.diceLv|0)+(isCombo?combo:0);
+  enemyHp=Math.max(0,enemyHp-dmg);dealt+=dmg;
+  score+=dmg*4+(isCombo?combo*5:0);$('score').textContent=score;
+  heroLunge=1;monRecoil=1;monFlash=.18;
+  slashFx.push({x:268,y:166,col:COLORS[c.c],life:1,big:isCombo});
+  addPop(268,128,(isCombo?'🔥'+combo+'连击 -':'⚔ -')+dmg,isCombo?'#fde047':'#fff',isCombo?18:15);
+  hand.splice(idx,1);drawCard();diceReady=false;window.__dqLock=0;
+  beep(isCombo?920:760,.08,'triangle');
+  if(FX)FX.burst(sparks,268,164,COLORS[c.c],isCombo?14:9);
+  if(enemyHp<=0)return setTimeout(()=>win(),220);
+  $('hint').textContent='👉 第1步：点「掷星骰」准备下一击';
+  checkOutOfRolls();
+}
+
+function update(dt){
+  elapsed+=dt;
+  if(heroLunge>0)heroLunge=Math.max(0,heroLunge-dt*4.5);
+  if(monRecoil>0)monRecoil=Math.max(0,monRecoil-dt*5);
+  if(monFlash>0)monFlash=Math.max(0,monFlash-dt);
+  if(enemyTrail>enemyHp)enemyTrail=Math.max(enemyHp,enemyTrail-(enemyMax*.55)*dt);
+  if(rollAnimT>0){
+    rollAnimT-=dt;
+    rollShowVal=1+((Math.floor(elapsed*36))%6);
+    if(rollAnimT<=0){
+      rollAnimT=0;diceReady=true;rollShowVal=diceVal;
+      beep(780,.07,'sine');
+      if(FX)FX.burst(sparks,W/2,262,'#fde047',10);
+      addPop(W/2,226,'🎲 '+diceVal+' 点!','#fde047',16);
+    }
+  }
+  for(let i=pops.length-1;i>=0;i--){pops[i].y-=dt*36;pops[i].life-=dt*1.25;if(pops[i].life<=0)pops.splice(i,1);}
+  for(let i=slashFx.length-1;i>=0;i--){slashFx[i].life-=dt*4.8;if(slashFx[i].life<=0)slashFx.splice(i,1);}
+  if(!diceReady&&rollAnimT<=0&&rollLeft<=0&&enemyHp>0)checkOutOfRolls();
+}
+
+cv.addEventListener('pointerdown',e=>{
+  if(state!=='play')return;e.preventDefault();
+  const p=posOf(e);
+  // Click bottom Roll button OR click the 3D Star Die in the center!
+  const hitBtn=(p.y>=H-62&&p.y<=H-6&&p.x>=W*.15&&p.x<=W*.85);
+  const hitDie=(Math.hypot(p.x-W/2,p.y-262)<=40);
+  if(hitBtn||hitDie){triggerRoll();return;}
+  // Click hand cards
+  const slotW=W/Math.max(1,hand.length);
+  if(p.y>=324&&p.y<=456){
+    const idx=Math.floor(p.x/slotW);
+    if(idx>=0&&idx<hand.length)playCard(idx);
+    return;
+  }
+  if(!diceReady)toast('👉 点底部「掷星骰」或中间星骰开始！');
 });
 
 function rrQ(x,y,w,h,r){ctx.beginPath();if(ctx.roundRect)ctx.roundRect(x,y,w,h,r);else ctx.rect(x,y,w,h);}
-function drawDungeonMonster(cx,cy,isBoss){
-  ctx.save();
-  const k=isBoss?1.25:1;
-  ctx.translate(cx,cy);ctx.scale(k,k);
-  // 地牢地面与光晕
-  const halo=ctx.createRadialGradient(0,0,10,0,0,70);halo.addColorStop(0,isBoss?'rgba(255,90,90,.35)':'rgba(178,107,255,.35)');halo.addColorStop(1,'rgba(0,0,0,0)');
-  ctx.fillStyle=halo;ctx.beginPath();ctx.arc(0,0,70,0,7);ctx.fill();
-  ctx.fillStyle='rgba(0,0,0,.4)';ctx.beginPath();ctx.ellipse(0,40,40,8,0,0,7);ctx.fill();
-  const main=isBoss?'#ff5a6e':'#9b5cf6',dark=isBoss?'#8f1230':'#4c1d95',lite=isBoss?'#ffb3bf':'#d8b4fe';
-  // 翅膀
-  for(const sx of [-1,1]){ctx.fillStyle=dark;ctx.beginPath();ctx.moveTo(sx*22,-6);ctx.quadraticCurveTo(sx*58,-34,sx*62,-2);ctx.quadraticCurveTo(sx*50,4,sx*44,14);ctx.quadraticCurveTo(sx*34,4,sx*22,10);ctx.closePath();ctx.fill();
-    ctx.strokeStyle=lite;ctx.lineWidth=1.5;ctx.stroke();}
-  // 身体
-  const bg=ctx.createRadialGradient(-12,-16,4,0,4,44);bg.addColorStop(0,lite);bg.addColorStop(.45,main);bg.addColorStop(1,dark);
-  ctx.fillStyle=bg;ctx.beginPath();ctx.ellipse(0,4,34,36,0,0,7);ctx.fill();ctx.strokeStyle='rgba(20,5,40,.7)';ctx.lineWidth=2;ctx.stroke();
-  // 肚皮
-  ctx.fillStyle='rgba(255,255,255,.22)';ctx.beginPath();ctx.ellipse(0,16,20,16,0,0,7);ctx.fill();
-  // 角
-  for(const sx of [-1,1]){ctx.fillStyle='#fef3c7';ctx.strokeStyle='#92400e';ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(sx*14,-26);ctx.quadraticCurveTo(sx*26,-40,sx*20,-52);ctx.quadraticCurveTo(sx*14,-40,sx*6,-32);ctx.closePath();ctx.fill();ctx.stroke();}
-  // 眼睛
-  for(const sx of [-1,1]){ctx.fillStyle='#fff';ctx.beginPath();ctx.ellipse(sx*12,-6,8,9,0,0,7);ctx.fill();
-    ctx.fillStyle=isBoss?'#facc15':'#22d3ee';ctx.beginPath();ctx.arc(sx*12,-5,5,0,7);ctx.fill();
-    ctx.fillStyle='#12071f';ctx.beginPath();ctx.ellipse(sx*12,-5,2.2,4.5,0,0,7);ctx.fill();
-    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(sx*12-1.5,-8,1.6,0,7);ctx.fill();}
-  // 眉
-  ctx.strokeStyle='rgba(20,5,40,.8)';ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(-20,-17);ctx.lineTo(-6,-13);ctx.moveTo(20,-17);ctx.lineTo(6,-13);ctx.stroke();
-  // 嘴和牙
-  ctx.fillStyle='#2a0a1a';ctx.beginPath();ctx.ellipse(0,12,12,7,0,0,Math.PI);ctx.fill();
-  ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(-8,12);ctx.lineTo(-5,18);ctx.lineTo(-2,12);ctx.fill();ctx.beginPath();ctx.moveTo(3,12);ctx.lineTo(6,18);ctx.lineTo(9,12);ctx.fill();
-  // 小手
-  for(const sx of [-1,1]){ctx.fillStyle=main;ctx.beginPath();ctx.arc(sx*34,14,7,0,7);ctx.fill();ctx.strokeStyle='rgba(20,5,40,.6)';ctx.lineWidth=1.2;ctx.stroke();}
-  if(isBoss){ctx.fillStyle='#fde68a';ctx.strokeStyle='#92400e';ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(-16,-40);ctx.lineTo(-10,-52);ctx.lineTo(-4,-42);ctx.lineTo(0,-56);ctx.lineTo(4,-42);ctx.lineTo(10,-52);ctx.lineTo(16,-40);ctx.closePath();ctx.fill();ctx.stroke();}
-  ctx.restore();
-}
-const PIP={1:[[0,0]],2:[[-1,-1],[1,1]],3:[[-1,-1],[0,0],[1,1]],4:[[-1,-1],[1,-1],[-1,1],[1,1]],5:[[-1,-1],[1,-1],[0,0],[-1,1],[1,1]],6:[[-1,-1],[1,-1],[-1,0],[1,0],[-1,1],[1,1]]};
-function drawStarDie(cx,cy,v,ready){
-  ctx.save();
-  const s=58,d=12;
-  ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.ellipse(cx+4,cy+s/2+8,s*.55,7,0,0,7);ctx.fill();
-  // 侧面（立体）
-  ctx.fillStyle=ready?'#c99a2e':'#5b4a7a';ctx.beginPath();ctx.moveTo(cx+s/2,cy-s/2);ctx.lineTo(cx+s/2+d,cy-s/2-d*.6);ctx.lineTo(cx+s/2+d,cy+s/2-d*.6);ctx.lineTo(cx+s/2,cy+s/2);ctx.closePath();ctx.fill();
-  ctx.fillStyle=ready?'#a87c1c':'#463a63';ctx.beginPath();ctx.moveTo(cx-s/2,cy+s/2);ctx.lineTo(cx-s/2+d,cy+s/2-d*.6);ctx.lineTo(cx+s/2+d,cy+s/2-d*.6);ctx.lineTo(cx+s/2,cy+s/2);ctx.closePath();ctx.fill();
-  const g=ctx.createLinearGradient(cx-s/2,cy-s/2,cx+s/2,cy+s/2);g.addColorStop(0,ready?'#fff8dc':'#8b7bb0');g.addColorStop(1,ready?'#ffd766':'#5e5086');
-  ctx.fillStyle=g;rrQ(cx-s/2,cy-s/2,s,s,12);ctx.fill();ctx.strokeStyle=ready?'#b8860b':'#c4b5fd';ctx.lineWidth=2.5;rrQ(cx-s/2,cy-s/2,s,s,12);ctx.stroke();
-  ctx.fillStyle='rgba(255,255,255,.45)';rrQ(cx-s/2+5,cy-s/2+4,s-10,s*.28,8);ctx.fill();
-  if(ready&&PIP[v]){
-    for(const [px,py] of PIP[v]){const x=cx+px*15,y=cy+py*15;const pg=ctx.createRadialGradient(x-2,y-2,1,x,y,6);pg.addColorStop(0,'#6b4a00');pg.addColorStop(1,'#2a1a00');ctx.fillStyle=pg;ctx.beginPath();ctx.arc(x,y,5.5,0,7);ctx.fill();}
-  }else{
-    ctx.fillStyle='#f5f0ff';ctx.font='bold 28px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('?',cx,cy+1);
-  }
-  ctx.restore();
-}
-function drawSpellCard(x,top,c){
-  const col=COLORS[c.c]||'#b26bff';
-  const w=60,h=80;
-  ctx.save();
-  ctx.fillStyle='rgba(0,0,0,.35)';rrQ(x-w/2+2,top+4,w,h,10);ctx.fill();
-  const g=ctx.createLinearGradient(x,top,x,top+h);g.addColorStop(0,'#fff');g.addColorStop(.12,col);g.addColorStop(1,shadeQ(col,-60));
-  ctx.fillStyle=g;rrQ(x-w/2,top,w,h,10);ctx.fill();
-  ctx.strokeStyle='rgba(255,255,255,.75)';ctx.lineWidth=2;rrQ(x-w/2+1,top+1,w-2,h-2,9);ctx.stroke();
-  ctx.fillStyle='rgba(20,8,40,.35)';rrQ(x-w/2+6,top+8,w-12,h-16,7);ctx.fill();
-  // 小星星徽记
-  ctx.fillStyle='rgba(255,255,255,.85)';ctx.beginPath();const r1=9,r2=4;for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?r2:r1;const px=x+Math.cos(a)*r,py=top+22+Math.sin(a)*r;i?ctx.lineTo(px,py):ctx.moveTo(px,py);}ctx.closePath();ctx.fill();
-  ctx.fillStyle='#fff';ctx.font='bold 26px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
-  ctx.shadowColor='rgba(0,0,0,.5)';ctx.shadowBlur=3;ctx.fillText(String(c.v),x,top+54);ctx.shadowBlur=0;
-  ctx.restore();
-}
 function shadeQ(hex,amt){const n=parseInt(hex.slice(1),16);const f=v=>Math.max(0,Math.min(255,v+amt));return '#'+((1<<24)|(f(n>>16)<<16)|(f((n>>8)&255)<<8)|f(n&255)).toString(16).slice(1);}
-function drawRollButton(){
-  const x=W*0.2,y=H-52,w=W*0.6,h=44;
-  ctx.save();
-  ctx.fillStyle='rgba(0,0,0,.35)';rrQ(x+2,y+4,w,h,14);ctx.fill();
-  const g=ctx.createLinearGradient(x,y,x,y+h);g.addColorStop(0,'#c4a6ff');g.addColorStop(.5,'#8b5cf6');g.addColorStop(1,'#5b21b6');
-  ctx.fillStyle=g;rrQ(x,y,w,h,14);ctx.fill();ctx.strokeStyle='rgba(255,255,255,.6)';ctx.lineWidth=2;rrQ(x+1,y+1,w-2,h-2,13);ctx.stroke();
-  ctx.fillStyle='#fff';ctx.font='bold 15px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('🎲 掷星骰 (剩'+rollLeft+')',W/2,y+h/2+1);
+
+function drawDungeonBg(){
+  if(FX)FX.stage(ctx,W,H,'#251346','#0e0720');else{ctx.fillStyle='#0e0720';ctx.fillRect(0,0,W,H);}
+  // Stone archway silhouette
+  ctx.fillStyle='rgba(15,8,34,.55)';
+  ctx.beginPath();ctx.arc(W/2,160,145,Math.PI,0);ctx.lineTo(W/2+145,235);ctx.lineTo(W/2-145,235);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='rgba(199,155,255,.14)';ctx.lineWidth=2;
+  ctx.beginPath();ctx.arc(W/2,160,145,Math.PI,0);ctx.stroke();
+  // Arena stone platform floor
+  const fg=ctx.createLinearGradient(0,192,0,240);fg.addColorStop(0,'rgba(76,29,149,.35)');fg.addColorStop(1,'rgba(14,7,32,0)');
+  ctx.fillStyle=fg;ctx.fillRect(14,194,W-28,46);
+  // Twin flickering dungeon torches
+  const flk=.85+.15*Math.sin(elapsed*14);
+  for(const tx of [34,W-34]){
+    const tg=ctx.createRadialGradient(tx,122,2,tx,122,34*flk);
+    tg.addColorStop(0,'rgba(253,224,71,.38)');tg.addColorStop(.5,'rgba(251,146,60,.14)');tg.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=tg;ctx.beginPath();ctx.arc(tx,122,34*flk,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#78350f';ctx.fillRect(tx-3,126,6,18);
+    ctx.fillStyle='#fbbf24';ctx.beginPath();ctx.ellipse(tx,122,4.5,7*flk,0,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#fffbeb';ctx.beginPath();ctx.ellipse(tx,123,2,3.5*flk,0,0,Math.PI*2);ctx.fill();
+  }
+}
+
+function drawHeroKnight(cx,cy){
+  const bob=Math.sin(elapsed*3.8)*2.2;
+  const lx=heroLunge*34;
+  ctx.save();ctx.translate(cx+lx,cy+bob);
+  // Ground shadow
+  ctx.fillStyle='rgba(0,0,0,.42)';ctx.beginPath();ctx.ellipse(0,34-bob,24,6,0,0,Math.PI*2);ctx.fill();
+  // Fluttering royal cloak
+  const cw=Math.sin(elapsed*5.5)*4;
+  ctx.fillStyle='#312e81';
+  ctx.beginPath();ctx.moveTo(-6,-14);ctx.quadraticCurveTo(-30,-2+cw,-28,28);ctx.lineTo(-4,24);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='#fbbf24';ctx.lineWidth=1.5;ctx.stroke();
+  // Armored boots & legs
+  ctx.fillStyle='#1e293b';rrQ(-9,14,7,18,3);ctx.fill();rrQ(3,14,7,18,3);ctx.fill();
+  ctx.fillStyle='#94a3b8';rrQ(-10,25,9,7,2.5);ctx.fill();rrQ(2,25,9,7,2.5);ctx.fill();
+  // Silver-blue breastplate & gold belt
+  const bg=ctx.createLinearGradient(-12,-14,12,16);bg.addColorStop(0,'#e2e8f0');bg.addColorStop(.5,'#64748b');bg.addColorStop(1,'#334155');
+  ctx.fillStyle=bg;rrQ(-12,-12,24,28,7);ctx.fill();
+  ctx.fillStyle='#fbbf24';ctx.fillRect(-12,10,24,4);
+  ctx.fillStyle='#38bdf8';ctx.beginPath();ctx.arc(0,-1,3.5,0,Math.PI*2);ctx.fill();
+  // Pauldrons
+  ctx.fillStyle='#cbd5e1';ctx.beginPath();ctx.arc(-12,-8,6,0,Math.PI*2);ctx.arc(12,-8,6,0,Math.PI*2);ctx.fill();
+  // Head, silver hair/hood & expressive glowing eyes
+  ctx.fillStyle='#fde68a';ctx.beginPath();ctx.arc(1,-22,10,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#3b82f6';ctx.beginPath();ctx.arc(0,-24,11,Math.PI*.92,Math.PI*2.08);ctx.fill();
+  ctx.strokeStyle='#fde047';ctx.lineWidth=1.4;ctx.beginPath();ctx.arc(0,-24,11,Math.PI*.95,Math.PI*2.05);ctx.stroke();
+  ctx.fillStyle='#0f172a';ctx.fillRect(-1,-24,3,3.5);ctx.fillRect(5,-24,3,3.5);
+  ctx.fillStyle='#38bdf8';ctx.fillRect(0,-23.5,1.8,2);ctx.fillRect(6,-23.5,1.8,2);
+  // Starlight Kite Shield on front arm
+  ctx.fillStyle='#1d4ed8';ctx.strokeStyle='#fde047';ctx.lineWidth=1.8;
+  ctx.beginPath();ctx.moveTo(-18,-2);ctx.lineTo(-4,-4);ctx.lineTo(-4,12);ctx.lineTo(-11,20);ctx.lineTo(-18,12);ctx.closePath();ctx.fill();ctx.stroke();
+  ctx.fillStyle='#fde047';ctx.beginPath();ctx.arc(-11,6,2.5,0,Math.PI*2);ctx.fill();
+  // Runic Broadsword (swings forward on attack!)
+  ctx.save();ctx.translate(12,-2);ctx.rotate(heroLunge>0?(.9-heroLunge*1.5):-.55);
+  ctx.fillStyle='#fbbf24';ctx.fillRect(-2,-5,4,10);
+  const sg=ctx.createLinearGradient(0,0,34,0);sg.addColorStop(0,'#ffffff');sg.addColorStop(.5,'#7dd3fc');sg.addColorStop(1,'#38bdf8');
+  ctx.fillStyle=sg;ctx.beginPath();ctx.moveTo(2,-3);ctx.lineTo(30,-2);ctx.lineTo(36,0);ctx.lineTo(30,2);ctx.lineTo(2,3);ctx.closePath();ctx.fill();
+  ctx.restore();
   ctx.restore();
 }
 
-function draw(){if(FX)FX.stage(ctx,W,H,'#2a1848','#120a24');else{ctx.fillStyle='#120a24';ctx.fillRect(0,0,W,H);}if(state!=='play'&&state!=='pause')return;
-  ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.textAlign='left';ctx.fillText('骰'+rollLeft+' 连'+combo+' 盾'+shield+(boss?' 👑':''),10,22);
-  const ew=Math.max(0,enemyHp/enemyMax)*(W-40);ctx.fillStyle='#ff6b6b';ctx.fillRect(20,50,ew,14);ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.textAlign='center';ctx.fillText('敌 '+(Math.max(0,enemyHp|0))+'/'+enemyMax+(boss?' Boss':''),W/2,57);
-  drawDungeonMonster(W/2,138,boss);
-  drawStarDie(W/2,236,diceReady?diceVal:0,diceReady);
-  const slotW=W/Math.max(1,hand.length);for(let i=0;i<hand.length;i++){const c=hand[i];const x=i*slotW+slotW/2;drawSpellCard(x,H*0.58,c);}
+function drawDungeonMonster(cx,cy,isBoss){
+  const m=monType();
+  const bob=Math.sin(elapsed*3.2+1.2)*3;
+  const rx=monRecoil*12;
+  ctx.save();
+  const k=isBoss?1.16:.96;
+  ctx.translate(cx+rx,cy+bob);ctx.scale(k,k);
+  if(monFlash>0)ctx.filter='brightness(2.2)';
+  const halo=ctx.createRadialGradient(0,0,8,0,0,64);
+  halo.addColorStop(0,isBoss?'rgba(244,63,94,.36)':'rgba(168,85,247,.28)');halo.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=halo;ctx.beginPath();ctx.arc(0,0,64,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='rgba(0,0,0,.42)';ctx.beginPath();ctx.ellipse(0,36-bob,34,7,0,0,Math.PI*2);ctx.fill();
+  // Wings for gargoyle / dragon boss
+  if(m.kind==='gargoyle'||m.kind==='dragon'){
+    for(const sx of [-1,1]){
+      ctx.fillStyle=m.c2;ctx.beginPath();ctx.moveTo(sx*18,-6);ctx.quadraticCurveTo(sx*54,-34,sx*56,-2);
+      ctx.quadraticCurveTo(sx*44,6,sx*38,16);ctx.quadraticCurveTo(sx*28,4,sx*18,10);ctx.closePath();ctx.fill();
+      ctx.strokeStyle=m.c1;ctx.lineWidth=1.4;ctx.stroke();
+    }
+  }
+  // Layered body
+  const bg=ctx.createRadialGradient(-10,-14,4,0,4,38);
+  bg.addColorStop(0,'#ffffff');bg.addColorStop(.22,m.c1);bg.addColorStop(1,m.c2);
+  ctx.fillStyle=bg;ctx.beginPath();ctx.ellipse(0,4,30,32,0,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle='rgba(15,6,30,.75)';ctx.lineWidth=2;ctx.stroke();
+  ctx.fillStyle='rgba(255,255,255,.18)';ctx.beginPath();ctx.ellipse(0,15,17,13,0,0,Math.PI*2);ctx.fill();
+  // Horns / Wizard Hat
+  if(m.kind==='goblin'){
+    ctx.fillStyle='#4c1d95';ctx.beginPath();ctx.moveTo(-22,-22);ctx.lineTo(0,-54);ctx.lineTo(22,-22);ctx.closePath();ctx.fill();
+    ctx.strokeStyle='#fde047';ctx.lineWidth=1.8;ctx.stroke();
+  }else{
+    for(const sx of [-1,1]){
+      ctx.fillStyle='#fef3c7';ctx.strokeStyle='#92400e';ctx.lineWidth=1.2;
+      ctx.beginPath();ctx.moveTo(sx*12,-22);ctx.quadraticCurveTo(sx*24,-36,sx*18,-48);ctx.quadraticCurveTo(sx*12,-36,sx*5,-28);ctx.closePath();ctx.fill();ctx.stroke();
+    }
+  }
+  // Eyes
+  if(m.kind==='eye'){
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(0,-4,14,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#f43f5e';ctx.beginPath();ctx.arc(-2,-4,8,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#0f172a';ctx.beginPath();ctx.ellipse(-2,-4,3,7,0,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(-5,-8,2.5,0,Math.PI*2);ctx.fill();
+  }else{
+    for(const sx of [-1,1]){
+      ctx.fillStyle='#fff';ctx.beginPath();ctx.ellipse(sx*10,-6,7,8,0,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle=m.eye;ctx.beginPath();ctx.arc(sx*10-1,-5,4.2,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#12071f';ctx.beginPath();ctx.ellipse(sx*10-1,-5,2,4,0,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(sx*10-2.5,-8,1.5,0,Math.PI*2);ctx.fill();
+    }
+    ctx.strokeStyle='rgba(20,5,40,.85)';ctx.lineWidth=2.4;
+    ctx.beginPath();ctx.moveTo(-18,-15);ctx.lineTo(-5,-11);ctx.moveTo(18,-15);ctx.lineTo(5,-11);ctx.stroke();
+  }
+  // Fanged mouth
+  ctx.fillStyle='#2a0a1a';ctx.beginPath();ctx.ellipse(0,11,11,6,0,0,Math.PI);ctx.fill();
+  ctx.fillStyle='#fff';
+  ctx.beginPath();ctx.moveTo(-7,11);ctx.lineTo(-4,16);ctx.lineTo(-1,11);ctx.fill();
+  ctx.beginPath();ctx.moveTo(2,11);ctx.lineTo(5,16);ctx.lineTo(8,11);ctx.fill();
+  if(isBoss){
+    ctx.fillStyle='#fde047';ctx.strokeStyle='#92400e';ctx.lineWidth=1.2;
+    ctx.beginPath();ctx.moveTo(-15,-34);ctx.lineTo(-9,-46);ctx.lineTo(-3,-36);ctx.lineTo(0,-50);ctx.lineTo(3,-36);ctx.lineTo(9,-46);ctx.lineTo(15,-34);ctx.closePath();ctx.fill();ctx.stroke();
+  }
+  ctx.restore();
+}
+
+const PIP={1:[[0,0]],2:[[-1,-1],[1,1]],3:[[-1,-1],[0,0],[1,1]],4:[[-1,-1],[1,-1],[-1,1],[1,1]],5:[[-1,-1],[1,-1],[0,0],[-1,1],[1,1]],6:[[-1,-1],[1,-1],[-1,0],[1,0],[-1,1],[1,1]]};
+function drawStarDie(cx,cy,v,ready){
+  const rolling=rollAnimT>0;
+  const needRoll=!ready&&!rolling;
+  const pulse=.5+.5*Math.sin(elapsed*7);
+  ctx.save();
+  ctx.translate(cx,cy+(rolling?-Math.sin(rollAnimT/.28*Math.PI)*18:0));
+  if(rolling)ctx.rotate(Math.sin(elapsed*42)*.35);
+  const s=56,d=10;
+  // Pulsing guide ring when player should roll!
+  if(needRoll){
+    ctx.strokeStyle='rgba(253,224,71,'+(.35+pulse*.55)+')';ctx.lineWidth=3;
+    rrQ(-s/2-7,-s/2-7,s+14,s+14,16);ctx.stroke();
+  }
+  ctx.fillStyle='rgba(0,0,0,.38)';ctx.beginPath();ctx.ellipse(4,s/2+8,s*.55,7,0,0,Math.PI*2);ctx.fill();
+  // 3D beveled sides
+  ctx.fillStyle=ready?'#c99a2e':'#5b4a7a';
+  ctx.beginPath();ctx.moveTo(s/2,-s/2);ctx.lineTo(s/2+d,-s/2-d*.55);ctx.lineTo(s/2+d,s/2-d*.55);ctx.lineTo(s/2,s/2);ctx.closePath();ctx.fill();
+  ctx.fillStyle=ready?'#a87c1c':'#463a63';
+  ctx.beginPath();ctx.moveTo(-s/2,s/2);ctx.lineTo(-s/2+d,s/2-d*.55);ctx.lineTo(s/2+d,s/2-d*.55);ctx.lineTo(s/2,s/2);ctx.closePath();ctx.fill();
+  // Front face
+  const g=ctx.createLinearGradient(-s/2,-s/2,s/2,s/2);
+  g.addColorStop(0,ready||rolling?'#fffbeb':'#9f8fd1');g.addColorStop(1,ready||rolling?'#fbbf24':'#5e5086');
+  ctx.fillStyle=g;rrQ(-s/2,-s/2,s,s,12);ctx.fill();
+  ctx.strokeStyle=ready?'#fde047':'#c4b5fd';ctx.lineWidth=2.5;rrQ(-s/2,-s/2,s,s,12);ctx.stroke();
+  ctx.fillStyle='rgba(255,255,255,.42)';rrQ(-s/2+5,-s/2+4,s-10,s*.26,8);ctx.fill();
+  const face=rolling?rollShowVal:v;
+  if((ready||rolling)&&PIP[face]){
+    for(const [px,py] of PIP[face]){
+      const x=px*14,y=py*14;
+      const pg=ctx.createRadialGradient(x-1.5,y-1.5,1,x,y,5.5);pg.addColorStop(0,'#78350f');pg.addColorStop(1,'#291500');
+      ctx.fillStyle=pg;ctx.beginPath();ctx.arc(x,y,5.2,0,Math.PI*2);ctx.fill();
+    }
+  }else{
+    ctx.fillStyle='#f5f0ff';ctx.font='900 14px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText('点我掷骰',0,1);
+  }
+  ctx.restore();
+}
+
+function drawSpellCard(x,top,c,playable,isCombo){
+  const col=COLORS[c.c]||'#a855f7';
+  const w=Math.min(72,Math.floor(W/Math.max(3,hand.length))-12),h=102;
+  const lift=playable?(-7-Math.sin(elapsed*6)*2.5):0;
+  const y=top+lift;
+  ctx.save();
+  if(diceReady&&!playable)ctx.globalAlpha=.46;
+  // Pulsing playable glow
+  if(playable){
+    ctx.shadowColor='#fde047';ctx.shadowBlur=14;
+  }
+  ctx.fillStyle='rgba(0,0,0,.42)';rrQ(x-w/2+2,y+5,w,h,12);ctx.fill();
+  const g=ctx.createLinearGradient(x,y,x,y+h);g.addColorStop(0,'#ffffff');g.addColorStop(.1,col);g.addColorStop(1,shadeQ(col,-65));
+  ctx.fillStyle=g;rrQ(x-w/2,y,w,h,12);ctx.fill();
+  ctx.shadowBlur=0;
+  ctx.strokeStyle=playable?'#fde047':'rgba(255,255,255,.55)';ctx.lineWidth=playable?2.6:1.6;
+  rrQ(x-w/2+1,y+1,w-2,h-2,11);ctx.stroke();
+  ctx.fillStyle='rgba(15,6,34,.42)';rrQ(x-w/2+5,y+24,w-10,h-48,8);ctx.fill();
+
+  // Top cost badge (required dice <= v)
+  ctx.fillStyle='rgba(15,6,34,.82)';rrQ(x-w/2+5,y+5,w-10,16,6);ctx.fill();
+  ctx.fillStyle=playable?'#fde047':'#e2e8f0';ctx.font='800 10.5px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText('需≤'+c.v+'点',x,y+13.5);
+
+  // Center big cost number + skill name
+  ctx.fillStyle='#ffffff';ctx.font='900 26px sans-serif';
+  ctx.fillText(String(c.v),x,y+45);
+  ctx.fillStyle='rgba(255,255,255,.9)';ctx.font='700 10px sans-serif';
+  ctx.fillText(CARD_NAMES[c.c],x,y+66);
+
+  // Bottom damage preview + combo indicator
+  const dmg=cardDamage(c);
+  ctx.fillStyle=isCombo&&playable?'#fde047':'#ffffff';ctx.font='900 11.5px sans-serif';
+  ctx.fillText((isCombo?'🔥':'⚔')+'伤'+dmg,x,y+h-12);
+  ctx.restore();
+}
+
+function drawRollButton(){
+  const needRoll=!diceReady&&rollAnimT<=0;
+  const pulse=.5+.5*Math.sin(elapsed*7);
+  const x=W*0.16,y=H-56,w=W*0.68,h=46;
+  ctx.save();
+  if(needRoll){
+    ctx.strokeStyle='rgba(253,224,71,'+(.4+pulse*.55)+')';ctx.lineWidth=3;
+    rrQ(x-4,y-4,w+8,h+8,16);ctx.stroke();
+  }
+  ctx.fillStyle='rgba(0,0,0,.38)';rrQ(x+2,y+4,w,h,14);ctx.fill();
+  const g=ctx.createLinearGradient(x,y,x,y+h);
+  if(needRoll){g.addColorStop(0,'#c4a6ff');g.addColorStop(.5,'#8b5cf6');g.addColorStop(1,'#5b21b6');}
+  else{g.addColorStop(0,'#334155');g.addColorStop(1,'#1e293b');}
+  ctx.fillStyle=g;rrQ(x,y,w,h,14);ctx.fill();
+  ctx.strokeStyle=needRoll?'#fde047':'rgba(255,255,255,.25)';ctx.lineWidth=needRoll?2.2:1.2;
+  rrQ(x+1,y+1,w-2,h-2,13);ctx.stroke();
+  ctx.fillStyle='#ffffff';ctx.font='900 15px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(needRoll?('🎲 掷星骰 (剩'+rollLeft+'次)'):(rollAnimT>0?'🎲 掷骰中...':'✅ 已掷 '+diceVal+' 点 · 请点发光手牌'),W/2,y+h/2+1);
+  ctx.restore();
+}
+
+function draw(){
+  drawDungeonBg();
+  if(state!=='play'&&state!=='pause')return;
+
+  // Top status bar
+  ctx.fillStyle='#f8fafc';ctx.font='800 12.5px sans-serif';ctx.textAlign='left';ctx.textBaseline='alphabetic';
+  ctx.fillText('🎲 剩'+rollLeft+'   🔥 连招'+combo+'   🛡️ 盾'+shield,12,22);
+  ctx.textAlign='right';ctx.fillStyle='#fde047';
+  ctx.fillText('第 '+lvl+' 关'+(boss?' 👑Boss':''),W-12,22);
+
+  // Live Step Prompt Banner (eliminates all confusion!)
+  const stepTxt=rollAnimT>0?'🎲 星骰旋转中...':(!diceReady?'👉 第1步：点下方「掷星骰」或星骰':'👉 第2步：点亮起的手牌出击（≤'+diceVal+'点）');
+  ctx.fillStyle='rgba(15,10,36,.82)';rrQ(16,32,W-32,26,13);ctx.fill();
+  ctx.strokeStyle=diceReady?'#fde047':'#c084fc';ctx.lineWidth=1.4;rrQ(16,32,W-32,26,13);ctx.stroke();
+  ctx.fillStyle=diceReady?'#fde047':'#f5f0ff';ctx.font='800 12px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(stepTxt,W/2,45);
+
+  // Monster HP bar with delayed damage trail
+  const m=monType();
+  ctx.fillStyle='rgba(15,10,34,.85)';rrQ(24,68,W-48,16,8);ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,.65)';rrQ(26,70,Math.max(0,(W-52)*(enemyTrail/enemyMax)),12,6);ctx.fill();
+  ctx.fillStyle=boss?'#f43f5e':'#fb7185';rrQ(26,70,Math.max(0,(W-52)*(enemyHp/enemyMax)),12,6);ctx.fill();
+  ctx.fillStyle='#ffffff';ctx.font='800 11px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText((boss?'👑 ':'')+m.name+'  HP '+Math.max(0,enemyHp|0)+' / '+enemyMax,W/2,76.5);
+
+  // Battle stage: Hero on left, Monster on right!
+  drawHeroKnight(86,166);
+  drawDungeonMonster(272,162,boss);
+
+  // Slash VFX on monster
+  for(const s of slashFx){
+    ctx.save();ctx.globalAlpha=Math.max(0,s.life);ctx.translate(s.x,s.y);
+    ctx.strokeStyle=s.col;ctx.lineWidth=(s.big?8:5)*s.life;ctx.lineCap='round';
+    ctx.beginPath();ctx.moveTo(-28,-22);ctx.lineTo(28,22);ctx.stroke();
+    ctx.strokeStyle='#ffffff';ctx.lineWidth=2.5*s.life;
+    ctx.beginPath();ctx.moveTo(-22,-18);ctx.lineTo(22,18);ctx.stroke();
+    ctx.restore();
+  }
+
+  // Center 3D Star Die
+  drawStarDie(W/2,262,diceReady?diceVal:0,diceReady);
+
+  // Hand of Spell Cards
+  const slotW=W/Math.max(1,hand.length);
+  for(let i=0;i<hand.length;i++){
+    const c=hand[i];
+    const x=i*slotW+slotW/2;
+    const playable=diceReady&&c.v<=diceVal;
+    const isCombo=(lastCol>=0&&c.c===lastCol);
+    drawSpellCard(x,340,c,playable,isCombo);
+  }
+
   drawRollButton();
-  if(rollLeft<=0&&enemyHp>0&&!diceReady&&!window.__dqLock){window.__dqLock=1;if(shield>0){shield--;rollLeft=2;window.__dqLock=0;toast('护盾续命');beep(400,.08);}else lose('星骰耗尽');}
-  if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);}
+
+  // Floating damage & event numbers
+  for(const p of pops){
+    ctx.save();ctx.globalAlpha=Math.max(0,p.life);
+    ctx.font='900 '+p.sz+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.strokeStyle='rgba(15,6,34,.9)';ctx.lineWidth=3.2;ctx.strokeText(p.txt,p.x,p.y);
+    ctx.fillStyle=p.col;ctx.fillText(p.txt,p.x,p.y);ctx.restore();
+  }
+  if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);
+}
 window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);enemyHp=0;win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,score,boss,enemyHp,rollLeft,combo}}};
 
 function finishWin(stars,gain,title){state='over';const prev=prog.stars[lvl]|0;if(stars>prev)prog.stars[lvl]=stars;prog.coins+=gain;if(lvl>=prog.unlock&&lvl<TOTAL)prog.unlock=lvl+1;saveProg(prog);if(score>best){best=score;UI.storageSet(HK,best);$('best').textContent=best;}$('overH').textContent=title||'过关！';$('finalScore').textContent='★'.repeat(stars);$('overText').textContent='关卡 '+lvl+' · +'+gain+'币';show('overScr',true);beep(880,.2);}

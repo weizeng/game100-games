@@ -2224,9 +2224,9 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
     </span>
   </div>
   <div class="stagebox"><canvas id="cv"></canvas></div>
-  <p class="hint" id="hint">拖动走位自动挥斩 · 点底部「无敌闪斩」穿弹幕破敌</p>
+  <p class="hint" id="hint">拖动走位发射剑气+近身连斩 · 擦弹触发暴击 · 点底部「无敌闪斩」</p>
 </div>
-<div class="overlay" id="startScr"><h1>⚔ 霸主连斩</h1><p>走位躲避扇形弹幕与红圈震波，贴身旋风连斩，看准时机释放「无敌闪斩」穿透弹幕重创霸主！<br>含 5 类霸主招式与无尽死斗场。</p><p id="bestLine"></p><button class="btn" id="startBtn">踏入死斗场</button></div>
+<div class="overlay" id="startScr"><h1>⚔ 霸主连斩</h1><p>走位自动发射剑气与近身三段连斩，擦弹躲震波触发「⚡破绽暴击」！<br>释放「无敌闪斩」穿弹幕斩落 5 类死斗场霸主。</p><p id="bestLine"></p><button class="btn" id="startBtn">踏入死斗场</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择讨伐关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="endlessBtn">♾ 无尽死斗</button><button class="btn ghost" id="shopBtn">战神军械</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>战神军械</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
@@ -2260,35 +2260,43 @@ if(!prog.stars)prog.stars={};if(prog.coins==null)prog.coins=0;if(prog.unlock==nu
 let best=+UI.storageGet(HK)||0;$('best').textContent=best;$('bestLine').textContent='解锁 '+prog.unlock+'/15 · 币 '+prog.coins;
 
 const TOTAL=15;
-const LORDS=['赤焰魔将','风暴战狂','暗影督军','星陨泰坦','深渊剑帝'];
+const LORDS=[
+  {name:'赤焰魔将',c1:'#fb7185',c2:'#9f1239',eye:'#fde047'},
+  {name:'风暴战狂',c1:'#38bdf8',c2:'#1e3a8a',eye:'#fef08a'},
+  {name:'暗影督军',c1:'#c084fc',c2:'#4c1d95',eye:'#f43f5e'},
+  {name:'星陨泰坦',c1:'#fbbf24',c2:'#92400e',eye:'#38bdf8'},
+  {name:'深渊剑帝',c1:'#f43f5e',c2:'#311042',eye:'#67e8f9'}
+];
 const TUT=[
-  ['走位连斩','按住屏幕任意位置<b>拖动英雄</b>，靠近敌人会自动挥出高频剑光连斩！'],
-  ['无敌闪斩','点击底部<b>「⚡无敌闪斩」</b>或空格键向最近强敌突进，途中<b>免疫一切弹幕</b>并造成巨额斩伤！'],
-  ['霸主招式','每关清完先锋后<b>霸主降临</b>，注意躲避红色预警震波与螺旋弹幕。'],
+  ['剑气与三段连斩','拖动英雄走位：中距离自动发射<b>剑气飞斩</b>，贴身触发高伤<b>三段重斩</b>，第三击劈出金光剑波！'],
+  ['擦弹破绽暴击','贴近弹幕或躲出红圈震波时触发<b>「⚡破绽反击」</b>，下次斩击/闪斩造成<b>2.2倍暴击</b>并缩短闪斩冷却！'],
+  ['无敌闪斩','点击底部<b>「⚡无敌闪斩」</b>或空格键向霸主突进，途中<b>免疫并清除弹幕</b>，打出毁灭斩伤！'],
   ['军械强化','升级刃锋、战甲与闪步冷却，挑战第 5/10/15 关帝王级霸主！']
 ];
 const SHOP=[
-  {k:'atkLv',name:'刃锋淬火',max:3,cost(){return 40+(prog.atkLv|0)*30;},desc(){return '近战剑光与闪斩伤害+'}},
+  {k:'atkLv',name:'刃锋淬火',max:3,cost(){return 40+(prog.atkLv|0)*30;},desc(){return '剑气、连斩与闪斩伤害大幅提升'}},
   {k:'hpLv',name:'泰坦战甲',max:3,cost(){return 45+(prog.hpLv|0)*30;},desc(){return '最大生命值 +20'}},
   {k:'dashLv',name:'疾电闪步',max:2,cost(){return 50+(prog.dashLv|0)*40;},desc(){return '移速加快、闪斩冷却缩短'}}
 ];
 
 let state='menu',lvl=1,endless=false,boss=false,bossOn=false,score=0,sparks=[],slashes=[],hazards=[],last=performance.now();
-let foes=[],shots=[],px=180,py=400,tx=180,ty=400,hp=50,hmax=50,killed=0,goal=8,bossCount=0;
-let spawnT=.4,slashCd=0,dashCd=0,invT=0,combo=0,dragId=null,rng=Math.random;
+let foes=[],shots=[],waves=[],pops=[],ghosts=[],px=180,py=400,tx=180,ty=400,hp=50,hmax=50,killed=0,goal=8,bossCount=0;
+let spawnT=.4,slashCd=0,qiCd=0,dashCd=0,invT=0,combo=0,hitStep=0,counterT=0,heroAng=-Math.PI/2,swingT=0,elapsed=0,dragId=null,rng=Math.random;
+
+function addPop(x,y,txt,col,sz){pops.push({x,y,txt,col:col||'#fff',sz:sz||13,life:1,vy:-42});}
 
 function startLevel(n,isEndless){
   endless=!!isEndless;lvl=endless?1:(n|0||1);boss=!endless&&lvl%5===0;
-  score=0;sparks=[];slashes=[];hazards=[];foes=[];shots=[];if(J)J.clear();
+  score=0;sparks=[];slashes=[];hazards=[];foes=[];shots=[];waves=[];pops=[];ghosts=[];if(J)J.clear();
   rng=mulberry32((endless?8191:(lvl*1193))+7);
-  px=W/2;py=H-130;tx=px;ty=py;dragId=null;
-  hmax=Math.round((48+(prog.hpLv|0)*20)*UI.pick(1,.82));hp=hmax;
-  killed=0;bossCount=0;goal=endless?6:(6+Math.min(8,lvl));
-  bossOn=false;spawnT=.35;slashCd=0;dashCd=0;invT=0;combo=0;
+  px=W/2;py=H-130;tx=px;ty=py;dragId=null;heroAng=-Math.PI/2;swingT=0;elapsed=0;
+  hmax=Math.round((56+(prog.hpLv|0)*20)*UI.pick(1,.85));hp=hmax;
+  killed=0;bossCount=0;goal=endless?6:(5+Math.min(7,lvl));
+  bossOn=false;spawnT=.35;slashCd=0;qiCd=0;dashCd=0;invT=0;combo=0;hitStep=0;counterT=0;
   ['lvlScr','shopScr','overScr','pauseOv','startScr','tutScr'].forEach(k=>show(k,false));
   state='play';last=performance.now();sfx('tap');
   $('score').textContent=0;
-  $('hint').textContent=endless?'♾ 无尽死斗 · 讨伐连绵霸主':'拖动走位连斩 · 点底部「无敌闪斩」穿弹幕';
+  $('hint').textContent=endless?'♾ 无尽死斗 · 擦弹暴击连斩霸主':'走位自动剑气+近身连斩 · 点底部「无敌闪斩」';
 }
 
 function spawnFoe(){
@@ -2297,73 +2305,93 @@ function spawnFoe(){
   const x=side===0?24:(side===1?W-24:40+rng()*(W-80));
   const y=side===2?44:(80+rng()*140);
   const elite=rng()<.32;
-  const mhp=14+eff*4+(elite?10:0);
-  foes.push({x,y,hp:mhp,max:mhp,spd:52+eff*3.5,cd:.8+rng()*.6,isBoss:false,elite,flash:0});
+  const mhp=18+eff*5+(elite?14:0);
+  foes.push({x,y,hp:mhp,max:mhp,trailHp:mhp,spd:52+eff*3.2,cd:.9+rng()*.6,isBoss:false,elite,flash:0,recoil:0});
 }
 
 function spawnBoss(){
   bossOn=true;
   const eff=endless?(2+bossCount*3):lvl;
-  const mhp=Math.round((95+eff*18+(boss?55:0))*UI.pick(1,1.2));
+  const mhp=Math.round((130+eff*24+(boss?75:0))*UI.pick(1,1.18));
   const pat=(eff-1)%5;
-  const name=LORDS[pat];
-  foes.push({x:W/2,y:115,hp:mhp,max:mhp,spd:42+eff*2,cd:1.0,slamCd:2.8,ang:0,pat,name,isBoss:true,flash:0});
-  sfx('boss');toast('👑 '+name+' 降临！');
-  if(J){J.shake(7);J.ring(W/2,115,'#f43f5e',64);}
+  const meta=LORDS[pat];
+  foes.push({x:W/2,y:118,hp:mhp,max:mhp,trailHp:mhp,spd:44+eff*1.8,cd:1.05,slamCd:2.6,ang:0,pat,name:meta.name,meta,isBoss:true,flash:0,recoil:0});
+  sfx('boss');toast('👑 '+meta.name+' 降临！');
+  if(J){J.shake(7);J.ring(W/2,118,meta.c1,68);}
+}
+
+function triggerCounter(x,y){
+  if(counterT>1.6)return;
+  counterT=2.6;
+  dashCd=Math.max(0,dashCd-1.0);
+  sfx('good');
+  if(J)J.ring(px,py,'#fde047',34);
+  addPop(x,y-22,'⚡破绽反击! 2.2×','#fde047',13);
 }
 
 function triggerDash(){
   if(state!=='play'||dashCd>0)return;
-  const maxCd=2.2-(prog.dashLv|0)*.4;
-  dashCd=maxCd;invT=.48;
-  // Dash toward nearest boss or foe, or upward if none
+  const maxCd=1.7-(prog.dashLv|0)*.3;
+  dashCd=maxCd;invT=.52;swingT=1;
   let target=foes.find(f=>f.isBoss)||foes[0];
-  let nx=px,ny=Math.max(60,py-110);
+  let nx=px,ny=Math.max(60,py-120);
   if(target){
     const dx=target.x-px,dy=target.y-py,d=Math.hypot(dx,dy)||1;
-    const step=Math.min(d+22,135);
+    heroAng=Math.atan2(dy,dx);
+    const step=Math.min(d+26,155);
     nx=Math.max(22,Math.min(W-22,px+dx/d*step));
     ny=Math.max(54,Math.min(H-84,py+dy/d*step));
   }
-  slashes.push({x:(px+nx)/2,y:(py+ny)/2,r:46,life:1,dash:true,x0:px,y0:py,x1:nx,y1:ny});
+  // Hero afterimage ghosts along dash
+  for(let k=0;k<4;k++){
+    const f=k/4;
+    ghosts.push({x:px+(nx-px)*f,y:py+(ny-py)*f,ang:heroAng,life:1-f*.25,col:counterT>0?'#fde047':'#38bdf8'});
+  }
+  const isCounter=counterT>0;
+  if(isCounter)counterT=0;
+  slashes.push({x:(px+nx)/2,y:(py+ny)/2,r:56,life:1,dash:true,gold:isCounter,x0:px,y0:py,x1:nx,y1:ny});
   // Clear bullets along dash path & deal heavy burst damage
-  const dmg=22+(prog.atkLv|0)*9;
+  const baseDmg=46+(prog.atkLv|0)*15;
+  const dmg=isCounter?Math.round(baseDmg*2.2):baseDmg;
   for(let i=shots.length-1;i>=0;i--){
-    if(Math.hypot(shots[i].x-(px+nx)/2,shots[i].y-(py+ny)/2)<52){shots.splice(i,1);score+=4;}
+    if(Math.hypot(shots[i].x-(px+nx)/2,shots[i].y-(py+ny)/2)<70||Math.hypot(shots[i].x-nx,shots[i].y-ny)<56){
+      shots.splice(i,1);score+=5;
+    }
   }
   for(let i=foes.length-1;i>=0;i--){
     const f=foes[i];
-    if(Math.hypot(f.x-nx,f.y-ny)<56||Math.hypot(f.x-(px+nx)/2,f.y-(py+ny)/2)<46){
-      damageFoe(f,i,dmg,true);
+    if(Math.hypot(f.x-nx,f.y-ny)<66||Math.hypot(f.x-(px+nx)/2,f.y-(py+ny)/2)<56){
+      damageFoe(f,i,dmg,true,isCounter?'💥破绽闪斩 ':'⚡闪斩 ');
     }
   }
   px=nx;py=ny;tx=nx;ty=ny;
-  sfx('combo',5);
-  if(J){J.freeze(.035);J.shake(6);J.pop(px,py-26,'⚡闪斩!','#fde047',14);}
+  sfx('combo',isCounter?9:6);
+  if(J){J.freeze(isCounter?.055:.035);J.shake(isCounter?9:6);}
 }
 
-function damageFoe(f,idx,dmg,crit){
-  f.hp-=dmg;f.flash=.12;
+function damageFoe(f,idx,dmg,crit,prefix){
+  f.hp-=dmg;f.flash=.14;f.recoil=crit?7:3.5;
   combo++;
-  score+=crit?12:4;$('score').textContent=score;
-  if(FX&&crit)FX.burst(sparks,f.x,f.y,'#fde047',10);
+  score+=crit?14:5;$('score').textContent=score;
+  if(FX)FX.burst(sparks,f.x,f.y,crit?'#fde047':'#38bdf8',crit?12:5);
+  addPop(f.x+(Math.random()-.5)*18,f.y-(f.isBoss?26:16),(prefix||'')+dmg+(crit?'!':''),crit?'#fde047':'#e0f2fe',crit?16:12);
   if(f.hp<=0){
     foes.splice(idx,1);
     killed++;
-    const bonus=f.isBoss?160:24;
+    const bonus=f.isBoss?180:26;
     score+=bonus;$('score').textContent=score;
     if(score>best){best=score;UI.storageSet(HK,best);$('best').textContent=best;}
     sfx(f.isBoss?'boom':'hit');
-    if(FX)FX.burst(sparks,f.x,f.y,f.isBoss?'#f43f5e':'#38bdf8',f.isBoss?28:12);
+    if(FX)FX.burst(sparks,f.x,f.y,f.isBoss?'#f43f5e':'#38bdf8',f.isBoss?32:14);
     if(J){
-      if(f.isBoss){J.freeze(.065);J.shake(11);J.flash('#fde047',.25);J.pop(f.x,f.y,'👑 斩落霸主 +'+bonus,'#fde047',16);}
-      else J.pop(f.x,f.y-16,'+'+bonus,'#7dd3fc',12);
+      if(f.isBoss){J.freeze(.07);J.shake(12);J.flash('#fde047',.28);addPop(f.x,f.y-10,'👑 斩落霸主 +'+bonus,'#fde047',17);}
+      else addPop(f.x,f.y-24,'+'+bonus,'#7dd3fc',12);
     }
     if(f.isBoss){
       shots.length=0;hazards.length=0;
       if(endless){
         bossCount++;bossOn=false;killed=0;goal=6+bossCount;
-        hp=Math.min(hmax,hp+12);toast('⚡ 击败第 '+bossCount+' 位霸主！生命 +12');
+        hp=Math.min(hmax,hp+14);toast('⚡ 击败第 '+bossCount+' 位霸主！生命 +14');
       }else if(foes.every(o=>!o.isBoss)){
         win();
       }
@@ -2381,17 +2409,18 @@ function lose(msg){if(state!=='play')return;finishLose(msg);}
 
 function hurtPlayer(dmg){
   if(invT>0||state!=='play')return;
-  hp-=dmg;invT=.55;combo=0;
+  hp-=dmg;invT=.6;combo=0;counterT=0;
   sfx('bad');
   if(FX)FX.burst(sparks,px,py,'#ef4444',10);
-  if(J){J.shake(6.5);J.flash('#ef4444',.22);J.pop(px,py-24,'-'+dmg,'#fca5a5',14);}
+  if(J){J.shake(6.5);J.flash('#ef4444',.22);}
+  addPop(px,py-24,'-'+dmg,'#fca5a5',15);
   if(hp<=0)lose(endless?'死斗落幕 · 斩落 '+bossCount+' 位霸主':'战甲碎裂，讨伐受挫');
 }
 
 cv.addEventListener('pointerdown',e=>{
   if(state!=='play')return;e.preventDefault();
   const p=posOf(e);
-  if(p.y>=H-68&&Math.abs(p.x-W/2)<=105){triggerDash();return;}
+  if(p.y>=H-68&&Math.abs(p.x-W/2)<=108){triggerDash();return;}
   cv.setPointerCapture&&cv.setPointerCapture(e.pointerId);
   dragId=e.pointerId;
   tx=Math.max(20,Math.min(W-20,p.x));ty=Math.max(52,Math.min(H-82,p.y));
@@ -2402,56 +2431,111 @@ cv.addEventListener('pointermove',e=>{
   tx=Math.max(20,Math.min(W-20,p.x));ty=Math.max(52,Math.min(H-82,p.y));
 });
 ['pointerup','pointercancel'].forEach(ev=>cv.addEventListener(ev,e=>{if(dragId===e.pointerId)dragId=null;}));
-document.addEventListener('keydown',e=>{if(state==='play'&&e.key===' ')triggerDash();});
+document.addEventListener('keydown',e=>{if(state==='play'&&e.key===' '){e.preventDefault();triggerDash();}});
+
+function nearestFoe(){
+  let bestF=null,bestD=1e9;
+  for(const f of foes){const d=Math.hypot(f.x-px,f.y-py);if(d<bestD){bestD=d;bestF=f;}}
+  return {f:bestF,d:bestD};
+}
 
 function update(dt){
   if(J){dt=J.step(dt);if(!dt)return;}
+  elapsed+=dt;
   slashCd=Math.max(0,slashCd-dt);
+  qiCd=Math.max(0,qiCd-dt);
   dashCd=Math.max(0,dashCd-dt);
   invT=Math.max(0,invT-dt);
+  counterT=Math.max(0,counterT-dt);
+  swingT=Math.max(0,swingT-dt*5.5);
 
-  // Smooth snappy hero movement toward finger target
-  const moveSpd=230+(prog.dashLv|0)*42;
+  const moveSpd=245+(prog.dashLv|0)*42;
   const mdx=tx-px,mdy=ty-py,md=Math.hypot(mdx,mdy);
   if(md>1){
     const step=Math.min(md,moveSpd*dt);
     px+=mdx/md*step;py+=mdy/md*step;
-    if(J&&Math.random()<.35)J.trail(px,py,4,'rgba(56,189,248,.35)');
+    if(J&&Math.random()<.3)J.trail(px,py,3.5,'rgba(56,189,248,.32)');
   }
 
-  for(let i=slashes.length-1;i>=0;i--){slashes[i].life-=dt*5;if(slashes[i].life<=0)slashes.splice(i,1);}
+  const nf=nearestFoe();
+  if(nf.f)heroAng=Math.atan2(nf.f.y-py,nf.f.x-px);
+
+  for(let i=slashes.length-1;i>=0;i--){slashes[i].life-=dt*5.2;if(slashes[i].life<=0)slashes.splice(i,1);}
+  for(let i=ghosts.length-1;i>=0;i--){ghosts[i].life-=dt*3.8;if(ghosts[i].life<=0)ghosts.splice(i,1);}
+  for(let i=pops.length-1;i>=0;i--){pops[i].y+=pops[i].vy*dt;pops[i].life-=dt*1.35;if(pops[i].life<=0)pops.splice(i,1);}
 
   if(!bossOn&&killed>=goal){spawnBoss();}
   if(!bossOn&&foes.length<6){
     spawnT-=dt;
-    if(spawnT<=0){spawnFoe();spawnT=Math.max(.38,.98-lvl*.035);}
+    if(spawnT<=0){spawnFoe();spawnT=Math.max(.38,.96-lvl*.035);}
   }
 
-  // Auto melee slash when any foe is within blade radius (56px)
+  // 1) High-impact Auto Melee 3-Hit Combo when within blade reach (74px / 88px boss)
   if(slashCd<=0){
-    const atk=8+(prog.atkLv|0)*4;
+    const baseAtk=16+(prog.atkLv|0)*6;
     let hitAny=false;
+    const isFinisher=(hitStep%3===2);
+    const isCounter=counterT>0;
+    const mult=(isFinisher?1.65:1)*(isCounter?2.2:1);
+    const atk=Math.round(baseAtk*mult);
     for(let i=foes.length-1;i>=0;i--){
       const f=foes[i];
-      if(Math.hypot(f.x-px,f.y-py)<(f.isBoss?64:52)){
+      if(Math.hypot(f.x-px,f.y-py)<(f.isBoss?88:74)){
         hitAny=true;
-        damageFoe(f,i,atk,false);
+        damageFoe(f,i,atk,isFinisher||isCounter,isCounter?'💥暴击 ':(isFinisher?'重斩 ':''));
       }
     }
     if(hitAny){
-      slashCd=.22;
-      slashes.push({x:px,y:py,r:50,life:1,dash:false});
-      sfx('tap');
+      hitStep++;if(isCounter)counterT=0;
+      slashCd=.21;swingT=1;
+      slashes.push({x:px,y:py,r:isFinisher?74:60,ang:heroAng,life:1,dash:false,gold:isFinisher||isCounter});
+      if(isFinisher){
+        // 3rd hit fires a wide golden sword wave that slices bullets too!
+        waves.push({x:px,y:py,vx:Math.cos(heroAng)*320,vy:Math.sin(heroAng)*320,ang:heroAng,r:26,dmg:Math.round(baseAtk*1.2),gold:true,life:.55,hits:new Set()});
+        sfx('combo',Math.min(8,combo));
+      }else sfx('tap');
     }
   }
 
-  const bSpdMul=UI.pick(1,1.18);
+  // 2) Ranged Sword Qi Crescent when kiting/dodging at mid-range (so player ALWAYS has offensive agency!)
+  if(qiCd<=0&&nf.f&&nf.d<=260){
+    qiCd=.40-(prog.dashLv|0)*.04;
+    const qiDmg=11+(prog.atkLv|0)*4;
+    const a=Math.atan2(nf.f.y-py,nf.f.x-px);
+    waves.push({x:px+Math.cos(a)*16,y:py+Math.sin(a)*16,vx:Math.cos(a)*340,vy:Math.sin(a)*340,ang:a,r:16,dmg:qiDmg,gold:false,life:.62,hits:new Set()});
+    swingT=Math.max(swingT,.55);
+  }
+
+  // Update player Sword Qi / Finisher Waves
+  for(let i=waves.length-1;i>=0;i--){
+    const w=waves[i];w.x+=w.vx*dt;w.y+=w.vy*dt;w.life-=dt;
+    if(w.life<=0||w.x<-20||w.x>W+20||w.y<24||w.y>H-60){waves.splice(i,1);continue;}
+    // Golden finisher wave cuts through enemy bullets!
+    if(w.gold){
+      for(let j=shots.length-1;j>=0;j--){
+        if(Math.hypot(shots[j].x-w.x,shots[j].y-w.y)<w.r+6){shots.splice(j,1);score+=2;}
+      }
+    }
+    let consumed=false;
+    for(let j=foes.length-1;j>=0;j--){
+      const f=foes[j];if(w.hits.has(f))continue;
+      if(Math.hypot(f.x-w.x,f.y-w.y)<w.r+(f.isBoss?26:14)){
+        w.hits.add(f);
+        damageFoe(f,j,w.dmg,w.gold);
+        if(!w.gold){consumed=true;break;}
+      }
+    }
+    if(consumed)waves.splice(i,1);
+  }
+
+  const bSpdMul=UI.pick(1,1.15);
   for(let i=foes.length-1;i>=0;i--){
     const f=foes[i];
     if(f.flash>0)f.flash-=dt;
+    if(f.recoil>0)f.recoil=Math.max(0,f.recoil-dt*28);
+    if(f.trailHp>f.hp)f.trailHp=Math.max(f.hp,f.trailHp-(f.max*.45)*dt);
     const dx=px-f.x,dy=py-f.y,d=Math.hypot(dx,dy)||1;
-    // Keep slight standoff on boss so it doesn't just sit on top of player
-    if(!f.isBoss||d>72){
+    if(!f.isBoss||d>78){
       f.x=Math.max(24,Math.min(W-24,f.x+dx/d*f.spd*dt));
       f.y=Math.max(54,Math.min(H-95,f.y+dy/d*f.spd*dt));
     }
@@ -2460,34 +2544,36 @@ function update(dt){
       f.ang+=dt*1.8;
       f.slamCd-=dt;
       if(f.slamCd<=0){
-        f.slamCd=Math.max(2.0,3.2-lvl*.06);
-        hazards.push({x:px,y:py,r:46,t:1.05,max:1.05});
+        f.slamCd=Math.max(2.2,3.3-lvl*.06);
+        hazards.push({x:px,y:py,r:46,t:1.08,max:1.08});
       }
       if(f.cd<=0){
-        f.cd=Math.max(.48,.88-lvl*.02);
+        f.cd=Math.max(.55,.94-lvl*.02);
         const arms=f.pat>=3?5:3;
         const baseA=Math.atan2(dy,dx);
         for(let k=0;k<arms;k++){
-          const a=baseA+(k-(arms-1)/2)*.36+(f.pat===1?Math.sin(f.ang)*.3:0);
-          const sp=(145+lvl*6)*bSpdMul;
-          shots.push({x:f.x,y:f.y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,boss:true});
+          const a=baseA+(k-(arms-1)/2)*.38+(f.pat===1?Math.sin(f.ang)*.3:0);
+          const sp=(138+lvl*5.5)*bSpdMul;
+          shots.push({x:f.x,y:f.y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,boss:true,grazed:false});
         }
         sfx('shoot');
       }
     }else if(f.cd<=0){
-      f.cd=1.35;
-      const a=Math.atan2(dy,dx),sp=(135+lvl*5)*bSpdMul;
-      shots.push({x:f.x,y:f.y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,boss:false});
+      f.cd=1.45;
+      const a=Math.atan2(dy,dx),sp=(130+lvl*4.8)*bSpdMul;
+      shots.push({x:f.x,y:f.y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,boss:false,grazed:false});
     }
   }
 
-  // Telegraphed ground shockwave hazards
+  // Telegraphed ground shockwave hazards + Counter trigger on clean dodge!
   for(let i=hazards.length-1;i>=0;i--){
     const hz=hazards[i];hz.t-=dt;
     if(hz.t<=0){
       if(FX)FX.burst(sparks,hz.x,hz.y,'#f43f5e',14);
       if(J)J.ring(hz.x,hz.y,'#f43f5e',hz.r);
-      if(Math.hypot(px-hz.x,py-hz.y)<hz.r-4)hurtPlayer(12);
+      const dist=Math.hypot(px-hz.x,py-hz.y);
+      if(dist<hz.r-4)hurtPlayer(12);
+      else if(dist<hz.r+36)triggerCounter(px,py);
       hazards.splice(i,1);
     }
   }
@@ -2495,110 +2581,201 @@ function update(dt){
   for(let i=shots.length-1;i>=0;i--){
     const s=shots[i];s.x+=s.vx*dt;s.y+=s.vy*dt;
     if(s.x<-15||s.x>W+15||s.y<30||s.y>H-65){shots.splice(i,1);continue;}
-    if(Math.hypot(s.x-px,s.y-py)<13){
-      shots.splice(i,1);hurtPlayer(s.boss?10:7);
+    const dist=Math.hypot(s.x-px,s.y-py);
+    if(dist<12){
+      shots.splice(i,1);hurtPlayer(s.boss?9:6);
+    }else if(!s.grazed&&dist<27&&invT<=0){
+      s.grazed=true;triggerCounter(px,py);
     }
   }
+}
+
+function drawHero(x,y,ang,swing,alpha){
+  ctx.save();ctx.translate(x,y);if(alpha!=null)ctx.globalAlpha=alpha;
+  // Ground shadow
+  if(alpha==null){ctx.fillStyle='rgba(0,0,0,.4)';ctx.beginPath();ctx.ellipse(0,15,15,5,0,0,Math.PI*2);ctx.fill();}
+  // Counter-ready golden battle aura!
+  if(alpha==null&&counterT>0){
+    const p=.5+.5*Math.sin(elapsed*18);
+    ctx.strokeStyle='rgba(253,224,71,'+(.5+p*.45)+')';ctx.lineWidth=2.6;
+    ctx.beginPath();ctx.arc(0,0,24+p*3,0,Math.PI*2);ctx.stroke();
+  }
+  if(alpha==null&&invT>0){
+    ctx.strokeStyle='#38bdf8';ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(0,0,22,0,Math.PI*2);ctx.stroke();
+  }
+  // Flowing energy cape
+  const wind=Math.sin(elapsed*9)*4;
+  ctx.fillStyle=counterT>0?'#f59e0b':'#e11d48';
+  ctx.beginPath();ctx.moveTo(-6,-8);ctx.quadraticCurveTo(-18,4+wind,-14,17);ctx.lineTo(6,13);ctx.closePath();ctx.fill();
+  // Armored legs & torso
+  ctx.fillStyle='#1e293b';rr(-8,4,6,11,3);ctx.fill();rr(2,4,6,11,3);ctx.fill();
+  const tg=ctx.createLinearGradient(0,-12,0,8);tg.addColorStop(0,'#38bdf8');tg.addColorStop(1,'#1e3a8a');
+  ctx.fillStyle=tg;rr(-10,-10,20,17,5);ctx.fill();
+  // Glowing chest core
+  ctx.fillStyle=counterT>0?'#fde047':'#67e8f9';ctx.beginPath();ctx.arc(0,-2,3.2,0,Math.PI*2);ctx.fill();
+  // Pauldrons
+  ctx.fillStyle='#94a3b8';rr(-13,-10,6,7,3);ctx.fill();rr(7,-10,6,7,3);ctx.fill();
+  // Knight helm + glowing visor eyes
+  ctx.fillStyle='#0f172a';ctx.beginPath();ctx.arc(0,-16,8.5,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle='#38bdf8';ctx.lineWidth=1.4;ctx.stroke();
+  ctx.fillStyle=counterT>0?'#fde047':'#38bdf8';
+  ctx.fillRect(-5,-18,4,2.5);ctx.fillRect(1,-18,4,2.5);
+  // Gleaming energy greatsword aimed toward target with swing animation
+  ctx.save();ctx.rotate(ang+(swing>0?(swing*1.4-.7):0));
+  ctx.fillStyle='#fde047';ctx.fillRect(6,-4,4,8);
+  const bg=ctx.createLinearGradient(10,0,38,0);
+  bg.addColorStop(0,'#ffffff');bg.addColorStop(.4,counterT>0?'#fde047':'#38bdf8');bg.addColorStop(1,'#0284c7');
+  ctx.fillStyle=bg;ctx.beginPath();ctx.moveTo(10,-3.5);ctx.lineTo(36,-1.5);ctx.lineTo(42,0);ctx.lineTo(36,1.5);ctx.lineTo(10,3.5);ctx.closePath();ctx.fill();
+  ctx.restore();
+  ctx.restore();
+}
+
+function drawBossSprite(f){
+  const m=f.meta||LORDS[0],tele=f.cd<.32;
+  ctx.save();ctx.translate(f.x,f.y+(f.recoil?-f.recoil:0));
+  if(f.flash>0)ctx.filter='brightness(2.3)';
+  // Shadow & ominous pulsing aura
+  ctx.fillStyle='rgba(0,0,0,.45)';ctx.beginPath();ctx.ellipse(0,28,28,7,0,0,Math.PI*2);ctx.fill();
+  const aura=ctx.createRadialGradient(0,0,8,0,0,46);
+  aura.addColorStop(0,tele?'rgba(253,224,71,.48)':'rgba(244,63,94,.26)');aura.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=aura;ctx.beginPath();ctx.arc(0,0,46,0,Math.PI*2);ctx.fill();
+  // Orbiting blades/runes
+  for(let k=0;k<3;k++){
+    const a=f.ang+k*Math.PI*2/3;
+    ctx.fillStyle=tele?'#fde047':m.c1;
+    ctx.beginPath();ctx.arc(Math.cos(a)*34,Math.sin(a)*14,4.2,0,Math.PI*2);ctx.fill();
+  }
+  // Horned armored silhouette
+  const bg=ctx.createLinearGradient(0,-26,0,26);bg.addColorStop(0,m.c1);bg.addColorStop(1,m.c2);
+  ctx.fillStyle=bg;
+  ctx.beginPath();ctx.moveTo(-24,18);ctx.lineTo(-28,-8);ctx.lineTo(-14,-22);ctx.lineTo(14,-22);ctx.lineTo(28,-8);ctx.lineTo(24,18);ctx.lineTo(0,26);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='rgba(255,255,255,.55)';ctx.lineWidth=2;ctx.stroke();
+  // Spiked crown / horns
+  ctx.fillStyle='#fde047';
+  ctx.beginPath();ctx.moveTo(-18,-20);ctx.lineTo(-26,-36);ctx.lineTo(-8,-24);ctx.lineTo(0,-38);ctx.lineTo(8,-24);ctx.lineTo(26,-36);ctx.lineTo(18,-20);ctx.closePath();ctx.fill();
+  // Glowing eyes + grimace
+  ctx.fillStyle='#0f172a';rr(-15,-10,30,13,4);ctx.fill();
+  ctx.fillStyle=tele?'#ffffff':m.eye;
+  ctx.beginPath();ctx.moveTo(-12,-6);ctx.lineTo(-3,-3);ctx.lineTo(-10,-1);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.moveTo(12,-6);ctx.lineTo(3,-3);ctx.lineTo(10,-1);ctx.closePath();ctx.fill();
+  ctx.restore();
+}
+
+function drawFoeSprite(f){
+  ctx.save();ctx.translate(f.x,f.y+(f.recoil?-f.recoil:0));
+  if(f.flash>0)ctx.filter='brightness(2.2)';
+  const r=f.elite?15:12;
+  ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.ellipse(0,r+2,r*.9,4,0,0,Math.PI*2);ctx.fill();
+  const g=ctx.createRadialGradient(-3,-4,2,0,0,r);
+  g.addColorStop(0,f.elite?'#f472b6':'#c084fc');g.addColorStop(1,f.elite?'#831843':'#3b0764');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle=f.elite?'#fde047':'rgba(255,255,255,.4)';ctx.lineWidth=1.6;ctx.stroke();
+  // Visor & glowing core eyes
+  ctx.fillStyle='#0f172a';rr(-r*.65,-4,r*1.3,6,2.5);ctx.fill();
+  ctx.fillStyle=f.elite?'#fde047':'#f43f5e';
+  ctx.beginPath();ctx.arc(-4,-1,2,0,Math.PI*2);ctx.arc(4,-1,2,0,Math.PI*2);ctx.fill();
+  ctx.restore();
 }
 
 function draw(){
   if(J)J.begin(ctx);
   if(FX)FX.stage(ctx,W,H,'#2b0f4c','#0a0618');else{ctx.fillStyle='#0a0618';ctx.fillRect(0,0,W,H);}
 
-  // Arena Octagon Floor Ring
-  ctx.strokeStyle='rgba(168,85,247,.18)';ctx.lineWidth=2;
-  ctx.beginPath();ctx.arc(W/2,H*.46,136,0,7);ctx.stroke();
-  ctx.beginPath();ctx.arc(W/2,H*.46,84,0,7);ctx.stroke();
+  ctx.strokeStyle='rgba(168,85,247,.2)';ctx.lineWidth=2;
+  ctx.beginPath();ctx.arc(W/2,H*.46,136,0,Math.PI*2);ctx.stroke();
+  ctx.beginPath();ctx.arc(W/2,H*.46,84,0,Math.PI*2);ctx.stroke();
 
   if(state==='play'||state==='pause'){
-    // Red Warning Telegraph Circles
     for(const hz of hazards){
       const p=1-hz.t/hz.max;
-      ctx.fillStyle='rgba(244,63,94,.16)';ctx.beginPath();ctx.arc(hz.x,hz.y,hz.r,0,7);ctx.fill();
-      ctx.strokeStyle='#f43f5e';ctx.lineWidth=2.2;ctx.beginPath();ctx.arc(hz.x,hz.y,hz.r,0,7);ctx.stroke();
-      ctx.fillStyle='rgba(244,63,94,.38)';ctx.beginPath();ctx.arc(hz.x,hz.y,hz.r*p,0,7);ctx.fill();
+      ctx.fillStyle='rgba(244,63,94,.16)';ctx.beginPath();ctx.arc(hz.x,hz.y,hz.r,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle='#f43f5e';ctx.lineWidth=2.2;ctx.beginPath();ctx.arc(hz.x,hz.y,hz.r,0,Math.PI*2);ctx.stroke();
+      ctx.fillStyle='rgba(244,63,94,.38)';ctx.beginPath();ctx.arc(hz.x,hz.y,hz.r*p,0,Math.PI*2);ctx.fill();
+    }
+
+    // Sword Qi & Finisher Waves
+    for(const w of waves){
+      ctx.save();ctx.translate(w.x,w.y);ctx.rotate(w.ang);
+      ctx.strokeStyle=w.gold?'#fde047':'#38bdf8';ctx.lineWidth=w.gold?5.5:3.8;ctx.lineCap='round';
+      ctx.beginPath();ctx.arc(-6,0,w.r,-.95,.95);ctx.stroke();
+      ctx.strokeStyle='#ffffff';ctx.lineWidth=1.8;
+      ctx.beginPath();ctx.arc(-4,0,w.r,-.65,.65);ctx.stroke();
+      ctx.restore();
     }
 
     // Melee & Dash Slash Visuals
     for(const s of slashes){
       ctx.save();ctx.globalAlpha=Math.max(0,s.life);
       if(s.dash){
-        ctx.strokeStyle='#fde047';ctx.lineWidth=10*s.life;ctx.lineCap='round';
+        ctx.strokeStyle=s.gold?'#fde047':'#38bdf8';ctx.lineWidth=14*s.life;ctx.lineCap='round';
+        ctx.beginPath();ctx.moveTo(s.x0,s.y0);ctx.lineTo(s.x1,s.y1);ctx.stroke();
+        ctx.strokeStyle='#ffffff';ctx.lineWidth=5*s.life;
         ctx.beginPath();ctx.moveTo(s.x0,s.y0);ctx.lineTo(s.x1,s.y1);ctx.stroke();
       }else{
-        ctx.strokeStyle='#38bdf8';ctx.lineWidth=4*s.life;
-        ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,7);ctx.stroke();
+        ctx.translate(s.x,s.y);ctx.rotate(s.ang||0);
+        ctx.strokeStyle=s.gold?'#fde047':'#38bdf8';ctx.lineWidth=(s.gold?7:5)*s.life;ctx.lineCap='round';
+        ctx.beginPath();ctx.arc(0,0,s.r,-1.3,1.3);ctx.stroke();
+        ctx.strokeStyle='#ffffff';ctx.lineWidth=2*s.life;
+        ctx.beginPath();ctx.arc(0,0,s.r,-.9,.9);ctx.stroke();
       }
       ctx.restore();
     }
 
     // Foes & Boss
     for(const f of foes){
-      ctx.save();if(f.flash>0)ctx.filter='brightness(2.2)';
-      if(f.isBoss&&UI.sprites&&UI.sprites.monster){
-        if(FX)FX.shadow(ctx,f.x,f.y+24,24,6,.4);
-        UI.sprites.monster(ctx,f.x,f.y,26,{color:'#f43f5e'});
-        // Crown
-        if(UI.sprites.crown)UI.sprites.crown(ctx,f.x,f.y-28,11);
-      }else if(UI.sprites&&UI.sprites.robot){
-        UI.sprites.robot(ctx,f.x,f.y,f.elite?15:12);
-      }else if(FX){
-        FX.orb(ctx,f.x,f.y,f.isBoss?24:12,f.isBoss?'#f43f5e':'#a855f7');
-      }
-      ctx.restore();
+      if(f.isBoss)drawBossSprite(f);else drawFoeSprite(f);
       if(f.isBoss){
-        ctx.fillStyle='rgba(15,23,42,.82)';rr(40,42,W-80,12,6);ctx.fill();
-        ctx.fillStyle='#f43f5e';rr(42,44,Math.max(0,(W-84)*(f.hp/f.max)),8,4);ctx.fill();
+        ctx.fillStyle='rgba(15,23,42,.86)';rr(36,44,W-72,13,6.5);ctx.fill();
+        ctx.fillStyle='rgba(255,255,255,.7)';rr(38,46,Math.max(0,(W-76)*(f.trailHp/f.max)),9,4.5);ctx.fill();
+        ctx.fillStyle='#f43f5e';rr(38,46,Math.max(0,(W-76)*(f.hp/f.max)),9,4.5);ctx.fill();
         ctx.fillStyle='#fde047';ctx.font='800 11.5px sans-serif';ctx.textAlign='center';
-        ctx.fillText('👑 '+f.name+' '+Math.max(0,f.hp|0)+'/'+f.max,W/2,37);
+        ctx.fillText('👑 '+f.name+' '+Math.max(0,f.hp|0)+'/'+f.max,W/2,38);
       }else if(f.hp<f.max){
-        ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(f.x-12,f.y-20,24,3.5);
-        ctx.fillStyle='#fb7185';ctx.fillRect(f.x-12,f.y-20,24*(f.hp/f.max),3.5);
+        ctx.fillStyle='rgba(0,0,0,.65)';ctx.fillRect(f.x-14,f.y-22,28,4);
+        ctx.fillStyle='#fb7185';ctx.fillRect(f.x-14,f.y-22,28*(f.hp/f.max),4);
       }
     }
 
-    // Hero (Cyber Blade Knight)
-    ctx.save();
-    if(invT>0){
-      ctx.strokeStyle='#fde047';ctx.lineWidth=2.5;
-      ctx.beginPath();ctx.arc(px,py,22,0,7);ctx.stroke();
-    }
-    if(UI.sprites&&UI.sprites.runner){
-      UI.sprites.runner(ctx,px-12,py-18,24,34,{dash:invT>0,vx:Math.abs(tx-px)*20});
-    }else if(FX){
-      FX.orb(ctx,px,py,14,'#38bdf8');
-    }
-    // Subtle auto-slash range halo
-    ctx.strokeStyle='rgba(56,189,248,.22)';ctx.lineWidth=1.2;
-    ctx.beginPath();ctx.arc(px,py,50,0,7);ctx.stroke();
-    ctx.restore();
+    // Dash afterimages & Hero
+    for(const g of ghosts)drawHero(g.x,g.y,g.ang,1,g.life*.35);
+    ctx.strokeStyle='rgba(56,189,248,.16)';ctx.lineWidth=1.2;
+    ctx.beginPath();ctx.arc(px,py,72,0,Math.PI*2);ctx.stroke();
+    drawHero(px,py,heroAng,swingT,null);
 
     // Enemy Projectiles
     for(const s of shots){
       ctx.fillStyle=s.boss?'#f43f5e':'#facc15';
-      ctx.beginPath();ctx.arc(s.x,s.y,s.boss?5.5:4.2,0,7);ctx.fill();
-      ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(s.x,s.y,2,0,7);ctx.fill();
+      ctx.beginPath();ctx.arc(s.x,s.y,s.boss?5.5:4.2,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(s.x,s.y,2,0,Math.PI*2);ctx.fill();
+    }
+
+    // Floating Damage Numbers
+    for(const p of pops){
+      ctx.save();ctx.globalAlpha=Math.max(0,p.life);
+      ctx.font='900 '+p.sz+'px sans-serif';ctx.textAlign='center';
+      ctx.strokeStyle='rgba(10,6,24,.88)';ctx.lineWidth=3;ctx.strokeText(p.txt,p.x,p.y);
+      ctx.fillStyle=p.col;ctx.fillText(p.txt,p.x,p.y);ctx.restore();
     }
 
     // Top HUD & HP Bar
     ctx.textAlign='left';ctx.font='800 12.5px sans-serif';ctx.fillStyle='#f8fafc';
-    ctx.fillText('❤ '+Math.max(0,hp|0)+'/'+hmax+'   '+(bossOn?'迎战霸主!':('清波 '+Math.min(killed,goal)+'/'+goal)),14,23);
-    ctx.fillStyle='rgba(15,23,42,.75)';rr(W-108,11,94,10,5);ctx.fill();
-    ctx.fillStyle=hp>hmax*.35?'#34d399':'#f43f5e';rr(W-106,13,Math.max(0,90*(hp/hmax)),6,3);ctx.fill();
+    ctx.fillText('❤ '+Math.max(0,hp|0)+'/'+hmax+'  '+(bossOn?'迎战霸主!':('清波 '+Math.min(killed,goal)+'/'+goal))+(counterT>0?' ⚡暴击就绪':''),12,23);
+    ctx.fillStyle='rgba(15,23,42,.75)';rr(W-104,11,92,10,5);ctx.fill();
+    ctx.fillStyle=hp>hmax*.35?'#34d399':'#f43f5e';rr(W-102,13,Math.max(0,88*(hp/hmax)),6,3);ctx.fill();
 
     // Bottom Dash-Strike Skill Button
     const ready=dashCd<=0;
-    const maxCd=2.2-(prog.dashLv|0)*.4;
-    ctx.fillStyle=ready?'#0ea5e9':'rgba(15,23,42,.86)';
-    rr(78,H-62,W-156,46,14);ctx.fill();
+    const maxCd=1.7-(prog.dashLv|0)*.3;
+    ctx.fillStyle=ready?(counterT>0?'#f59e0b':'#0ea5e9'):'rgba(15,23,42,.86)';
+    rr(72,H-62,W-144,46,14);ctx.fill();
     if(!ready){
-      ctx.fillStyle='rgba(56,189,248,.32)';
-      rr(80,H-60,(W-160)*(1-dashCd/maxCd),42,12);ctx.fill();
+      ctx.fillStyle='rgba(56,189,248,.34)';
+      rr(74,H-60,(W-148)*(1-dashCd/maxCd),42,12);ctx.fill();
     }
-    ctx.strokeStyle=ready?'#fde047':'rgba(56,189,248,.45)';ctx.lineWidth=ready?2:1.2;
-    rr(78,H-62,W-156,46,14);ctx.stroke();
-    ctx.fillStyle='#ffffff';ctx.font='900 14px sans-serif';ctx.textAlign='center';
-    ctx.fillText(ready?'⚡ 释放无敌闪斩':'闪斩充能 '+dashCd.toFixed(1)+'s',W/2,H-34);
+    ctx.strokeStyle=ready?'#fde047':'rgba(56,189,248,.45)';ctx.lineWidth=ready?2.4:1.2;
+    rr(72,H-62,W-144,46,14);ctx.stroke();
+    ctx.fillStyle=ready&&counterT>0?'#1e1b4b':'#ffffff';ctx.font='900 14px sans-serif';ctx.textAlign='center';
+    ctx.fillText(ready?(counterT>0?'💥 破绽闪斩 (2.2×暴击!)':'⚡ 释放无敌闪斩'):'闪斩充能 '+dashCd.toFixed(1)+'s',W/2,H-34);
   }
   if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);
   if(J){J.draw(ctx,W,H);J.end(ctx);}
