@@ -2290,10 +2290,10 @@ const C=[
 const UPS=[{k:'heat',n:'🌡 恒温器',d:'水温漂移 -30%',c:60,max:2},{k:'filter',n:'🌀 过滤器',d:'水质下降 -25%',c:60,max:2},{k:'auto',n:'🤖 自动喂食',d:'缓慢补充饱食',c:80,max:2},{k:'cash',n:'🫧 启动资金',d:'开局 +15 珍珠',c:50,max:3}];
 C.forEach((c,i)=>{c.k=1+i*.05;if(c.goal.pearls&&i>4)c.goal.pearls=Math.round(c.goal.pearls*1.25);});
 let save=Store.get('save',{stars:[],pearls:0,up:{heat:0,filter:0,auto:0,cash:0},tut:0});
-let state='menu',ci=0,L=null,fish=[],food=70,water=80,temp=23,pearls=0,earned=0,time=0,t=0,evT=0,ev=null,octo=null,octoT=0,lost=0,bubbles=[],floats=[],sparks=[],FAST=false,drift=0;
+let state='menu',ci=0,L=null,fish=[],food=70,water=80,temp=23,pearls=0,earned=0,time=0,t=0,evT=0,ev=null,octo=null,octoT=0,lost=0,bubbles=[],floats=[],sparks=[],FAST=false,drift=0,pellets=[],nibbles=[],feedT=0,fed=0;
 const R=(a,b)=>a+Math.random()*(b-a);
 function addFish(k,adult){fish.push({k,x:R(40,W-40),y:R(80,H-60),dir:Math.random()<.5?1:-1,ph:Math.random()*6,age:adult?1:.15,hp:100,sick:false,mood:1});}
-function startLevel(i){ci=i;L=C[i];fish=[];for(const k of L.start)addFish(k,false);food=70;water=85;temp=23;pearls=10+save.up.cash*15;earned=0;time=L.time;t=0;evT=12;ev=null;octo=null;octoT=L.boss?L.boss.every:0;lost=0;drift=0;floats=[];
+function startLevel(i){ci=i;L=C[i];fish=[];for(const k of L.start)addFish(k,false);food=70;water=85;temp=23;pearls=10+save.up.cash*15;earned=0;time=L.time;t=0;evT=12;ev=null;octo=null;octoT=L.boss?L.boss.every:0;lost=0;drift=0;floats=[];pellets=[];nibbles=[];feedT=0;fed=0;
  bubbles=[];for(let k=0;k<24;k++)bubbles.push({x:Math.random()*W,y:Math.random()*H,r:R(1.5,4),s:R(15,40)});state='play';['lvlScr','overScr','pauseOv','startScr','buyScr'].forEach(k=>show(k,false));fit();hud();if(!FAST)toast('委托：'+goalTxt(),2000);}
 function goalTxt(){const g=L.goal;return g.pearls?'赚取 '+g.pearls+' 🫧':g.adults?'养大 '+g.adults+' 条成鱼':'同时养活 '+g.species+' 种鱼';}
 function progress(){const g=L.goal;if(g.pearls)return[earned,g.pearls];if(g.adults)return[fish.filter(f=>f.age>=1).length,g.adults];return[new Set(fish.map(f=>f.k)).size,g.species];}
@@ -2303,9 +2303,14 @@ function hud(){$('lvT').textContent=ci+1;$('pearlT').textContent=Math.floor(pear
 function range(){if(!fish.length)return null;let lo=0,hi=99;for(const f of fish){lo=Math.max(lo,SP[f.k].lo);hi=Math.min(hi,SP[f.k].hi);}return[lo,hi];}
 function float(x,y,s,c){floats.push({x,y,s,c,l:1});}
 function act(a){if(state!=='play')return;audio();
- if(a==='feed'){food=Math.min(110,food+16);tone(500,.06,'sine',.05,700);for(let k=0;k<6;k++)sparks.push({x:R(100,260),y:10,vx:R(-.3,.3),vy:R(.5,1),life:1,color:'#ffab40'});}
+ if(a==='feed'){food=Math.min(110,food+16);tone(500,.06,'sine',.05,700);dropFood(Math.min(16,9+fish.length));}
+
  if(a==='water'){if(pearls<2){toast('换水需要 2 🫧');return;}pearls-=2;water=Math.min(100,water+28);temp+=(22-temp)*.15;tone(300,.25,'triangle',.05,600);}
  if(a==='hot'){temp=Math.min(35,temp+1);tone(700,.05,'square',.03);}if(a==='cold'){temp=Math.max(10,temp-1);tone(400,.05,'square',.03);}hud();}
+// 投喂表现：饲料从水面撒下，缓缓下沉漂浮；鱼会游过去抢食
+function dropFood(n){feedT=6;const cx=R(110,W-110);for(let k=0;k<n;k++){if(pellets.length>=40)break;pellets.push({x:Math.max(24,Math.min(W-24,cx+R(-70,70))),y:R(34,50),vx:R(-8,8),vy:R(8,20),ph:R(0,6),r:R(2.4,3.8),life:9,c:['#ffab40','#ffd166','#ff8a65','#ffe0b2'][k%4]});}
+ for(let k=0;k<5;k++)nibbles.push({x:cx+R(-60,60),y:R(40,52),r:2,m:R(10,20),a:.8,ring:1});
+ for(const f of fish){f.eatT=0;f.dash=R(0,.35);}}
 function buy(k){const s=SP[k];if(pearls<s.cost)return false;pearls-=s.cost;addFish(k,false);tone(880,.1,'triangle');float(W/2,H/2,'+'+s.n,'#fff');hud();return true;}
 function openBuy(){if(state!=='play')return;state='buy';const g=$('buyList');g.innerHTML='';const r=range();$('buyInfo').textContent='🫧'+Math.floor(pearls)+(r?' · 当前全员舒适水温 '+r[0]+'–'+r[1]+'°':'');
  for(const k of L.sp){const s=SP[k];const b=document.createElement('button');b.className='ghost';b.disabled=pearls<s.cost;const fit2=!r||Math.max(r[0],s.lo)<=Math.min(r[1],s.hi);b.innerHTML=s.e+' '+s.n+' 🫧'+s.cost+'<br><small>'+s.lo+'–'+s.hi+'° · 产珠×'+s.val+(s.clean?' · 需水质'+s.clean:'')+(fit2?'':' ⚠水温冲突')+'</small>';b.onclick=()=>{buy(k);closeBuy();};g.appendChild(b);}show('buyScr',true);}
@@ -2325,7 +2330,22 @@ function tick(dt){if(state!=='play')return;t+=dt;time-=dt;
  for(const f of fish){const s=SP[f.k];const okT=temp>=s.lo&&temp<=s.hi,okF=food>=25&&food<=90,okW=water>=(s.clean||45);const good=okT&&okF&&okW&&!f.sick;f.mood=good?1:0;
   if(good){f.hp=Math.min(100,f.hp+dt*6);f.age=Math.min(1,f.age+dt*s.grow);const g=dt*s.val*(f.age>=1?1:.45)*.6;pearls+=g;earned+=g;}
   else{let dmg=(okT?0:(Math.min(Math.abs(temp-s.lo),Math.abs(temp-s.hi))>2?6:3))+(food<8?4:food<25?1.5:food>100?2:0)+(okW?0:water<25?5:2)+(f.sick?3:0);f.hp-=dmg*dt;}
-  f.ph+=dt*2;f.x+=Math.cos(f.ph*.7)*dt*30*f.dir*(f.mood?1:.4);f.y+=Math.sin(f.ph)*dt*12;if(f.x<30)f.dir=1;if(f.x>W-30)f.dir=-1;f.y=clamp(f.y,60,H-40);}
+  f.ph+=dt*2;f.eatT=Math.max(0,(f.eatT||0)-dt);
+  let tgt=null;if(pellets.length&&!f.sick){let bd=1e9;for(const q of pellets){const d=Math.hypot(q.x-f.x,q.y-f.y)+(q.y<f.y?-12:0);if(d<bd){bd=d;tgt=q;}}}
+  if(tgt){ // 抢食：朝最近的饲料加速游去，边游边摆尾
+   const dx=tgt.x-f.x,dy=tgt.y-f.y,dd=Math.hypot(dx,dy)||1;const sp=(f.dash>0?40:78+f.age*20)*(f.mood?1:.75);f.dash=Math.max(0,(f.dash||0)-dt);
+   if(Math.abs(dx)>3)f.dir=dx>0?1:-1;
+   f.x+=dx/dd*sp*dt;f.y+=dy/dd*sp*dt+Math.sin(f.ph*3)*dt*6;
+   if(dd<14+f.age*6){pellets.splice(pellets.indexOf(tgt),1);f.eatT=.35;fed++;tone(1200,.04,'sine',.025,1600);
+    for(let k=0;k<4;k++)nibbles.push({x:tgt.x+R(-3,3),y:tgt.y+R(-3,3),vx:R(-30,30),vy:R(-40,-10),a:.9,r:R(1.2,2.4)});
+    if(fed%3===0)float(f.x,f.y-18,'😋','#ffe066');}
+  }else{f.x+=Math.cos(f.ph*.7)*dt*30*f.dir*(f.mood?1:.4);f.y+=Math.sin(f.ph)*dt*12;}
+  if(f.x<30){f.x=30;f.dir=1;}if(f.x>W-30){f.x=W-30;f.dir=-1;}f.y=clamp(f.y,56,H-40);}
+ // 饲料下沉、左右漂动，落到底部后慢慢被吃完/消失
+ feedT=Math.max(0,feedT-dt);
+ for(let i=pellets.length-1;i>=0;i--){const q=pellets[i];q.ph+=dt*3;q.vy=Math.min(q.vy+18*dt,26);q.y+=q.vy*dt;q.x+=q.vx*dt+Math.sin(q.ph)*dt*10;q.vx*=.98;q.life-=dt;
+  if(q.x<18)q.x=18;if(q.x>W-18)q.x=W-18;if(q.y>H-34){q.y=H-34;q.vy=0;q.life-=dt*1.5;}if(q.life<=0)pellets.splice(i,1);}
+ for(let i=nibbles.length-1;i>=0;i--){const n=nibbles[i];if(n.ring){n.r+=(n.m-n.r)*dt*6;n.a-=dt*1.6;}else{n.x+=n.vx*dt;n.y+=n.vy*dt;n.vy+=60*dt;n.a-=dt*2.2;}if(n.a<=0)nibbles.splice(i,1);}
  const dead=fish.filter(f=>f.hp<=0);if(dead.length){for(const f of dead){float(f.x,f.y,'💀 '+SP[f.k].n+'翻肚了','#ff4d6e');lost++;}noise(.25,.12,300);fish=fish.filter(f=>f.hp>0);}
  if(L.boss){if(!octo){octoT-=dt;if(octoT<=0&&fish.length){const v=fish[Math.random()*fish.length|0];octo={x:v.x<W/2?W+30:-30,y:v.y,tg:v,hp:L.boss.hp,grab:0};toast('🐙 章鱼大盗来偷鱼了！快点它 '+L.boss.hp+' 下');}}
   else{const tg=octo.tg;if(!fish.includes(tg)){octo.tg=fish[0];if(!octo.tg){octo=null;}}else{const dx=tg.x-octo.x,dy=tg.y-octo.y,dd=Math.hypot(dx,dy);const sp=(55+ci*2)*dt;if(dd>14){octo.x+=dx/dd*sp;octo.y+=dy/dd*sp;}else{octo.grab+=dt;if(octo.grab>1.2){fish.splice(fish.indexOf(tg),1);lost++;float(octo.x,octo.y,'🐙 偷走了'+SP[tg.k].n,'#ff4d6e');noise(.3,.12,400);octo=null;octoT=L.boss.every;}}}}}
@@ -2345,9 +2365,11 @@ function draw(){if(FX)FX.stage(ctx,W,H,'#1d6fa8','#0a2a4a');else{ctx.fillStyle='
  for(const b of bubbles){ctx.strokeStyle='rgba(255,255,255,.35)';ctx.lineWidth=1;ctx.beginPath();ctx.arc(b.x,b.y,b.r,0,7);ctx.stroke();}
  if(!L){txt(ctx,'🐠',W/2,H/2,80);return;}
  if(water<45){ctx.fillStyle='rgba(60,120,30,'+(.45-water/100)+')';ctx.fillRect(0,0,W,H);}
- for(const f of fish){const s=SP[f.k],sz=22+f.age*16;if(FX)FX.shadow(ctx,f.x,H-22,sz*.6,3,.15);ctx.save();ctx.translate(f.x,f.y);ctx.scale(-f.dir,1);if(f.mood&&FX)FX.glow(ctx,s.c,14);txt(ctx,s.e,0,0,sz);if(FX)FX.noGlow(ctx);ctx.restore();
+ for(const q of pellets){ctx.save();ctx.globalAlpha=clamp(q.life/1.5,0,1);if(FX){FX.glow(ctx,q.c,6);FX.orb(ctx,q.x,q.y,q.r,q.c);FX.noGlow(ctx);}else{ctx.fillStyle=q.c;ctx.beginPath();ctx.arc(q.x,q.y,q.r,0,7);ctx.fill();}ctx.restore();}
+ for(const n of nibbles){ctx.save();ctx.globalAlpha=clamp(n.a,0,1);ctx.strokeStyle='#fff3d6';ctx.fillStyle='#ffe0b2';if(n.ring){ctx.lineWidth=1.5;ctx.beginPath();ctx.ellipse(n.x,n.y,n.r,n.r*.4,0,0,7);ctx.stroke();}else{ctx.beginPath();ctx.arc(n.x,n.y,n.r,0,7);ctx.fill();}ctx.restore();}
+ for(const f of fish){const s=SP[f.k],sz=(22+f.age*16)*(f.eatT>0?1+f.eatT*.5:1);if(FX)FX.shadow(ctx,f.x,H-22,sz*.6,3,.15);ctx.save();ctx.translate(f.x,f.y);ctx.scale(-f.dir,1);if(f.mood&&FX)FX.glow(ctx,s.c,14);txt(ctx,s.e,0,0,sz);if(FX)FX.noGlow(ctx);ctx.restore();
   ctx.fillStyle='rgba(0,0,0,.35)';rr(ctx,f.x-14,f.y+sz*.6,28,4,2);ctx.fill();ctx.fillStyle=f.hp>50?'#2ee6a0':'#ff4d6e';rr(ctx,f.x-14,f.y+sz*.6,28*f.hp/100,4,2);ctx.fill();
-  if(f.sick)txt(ctx,'🦠',f.x+12,f.y-12,13);else if(!f.mood)txt(ctx,'💢',f.x+12,f.y-12,11);if(f.age<1)txt(ctx,'🌱',f.x-12,f.y-12,9);}
+  if(f.sick)txt(ctx,'🦠',f.x+12,f.y-12,13);else if(!f.mood)txt(ctx,'💢',f.x+12,f.y-12,11);if(f.eatT>0)txt(ctx,'✨',f.x+f.dir*sz*.55,f.y+2,10);if(f.age<1)txt(ctx,'🌱',f.x-12,f.y-12,9);}
  if(octo){txt(ctx,'🐙',octo.x,octo.y,40);otxt(ctx,'×'+octo.hp,octo.x,octo.y-28,13,'#fff');}
  if(FX)FX.drawBurst(ctx,sparks);for(const f of floats){ctx.globalAlpha=clamp(f.l,0,1);otxt(ctx,f.s,f.x,f.y,13,f.c);}ctx.globalAlpha=1;
  const [p,g]=progress();ctx.fillStyle='rgba(0,0,0,.3)';rr(ctx,10,8,W-20,22,11);ctx.fill();ctx.fillStyle='#ffe066';rr(ctx,12,10,(W-24)*clamp(p/g,0,1),18,9);ctx.fill();txt(ctx,goalTxt()+' · '+Math.floor(p)+'/'+g,W/2,19,11,'#123');

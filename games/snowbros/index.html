@@ -2225,9 +2225,9 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
     </span>
   </div>
   <div class="stagebox"><canvas id="cv"></canvas></div>
-  <p class="hint" id="hint">点方向移动 · 点雪球射击</p>
+  <p class="hint" id="hint">按住 ◀▶ 移动 · ⤒ 跳跃 · ❄ 雪球</p>
 </div>
-<div class="overlay" id="startScr"><h1>⛄ 雪人兄弟</h1><p>左右移动并喷射雪球，把敌人冻成雪球后撞碎。<br>收集道具增强火力。<br>第 5/10/15 关迎战雪怪王！</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
+<div class="overlay" id="startScr"><h1>⛄ 雪人兄弟</h1><p>按住 ◀▶ 移动，⤒ 跳上平台，❄ 喷射雪球把怪兽冻成雪球后撞碎。<br>怪兽会从平台边缘跳下来追你，也能跳上高层。<br>第 5/10/15 关迎战雪怪王！</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
@@ -2261,30 +2261,108 @@ let best=+UI.storageGet(HK)||0;$('best').textContent=best;$('bestLine').textCont
 const TOTAL=15;
 let state='menu',lvl=1,score=0,sparks=[],last=performance.now(),boss=false;
 
-const TUT=[['移动射击','点左/右移动，点❄喷射雪球。','⛄'],['冻结','雪球打中敌人会逐渐冻结。','❄️'],['撞碎','走近冻住的雪球可撞碎得分。','💥'],['Boss','雪怪王血更厚，需多次冻结。','👑']];
+const TUT=[['移动跳跃','按住 ◀▶ 移动，按 ⤒ 或向上滑跳跃，可一层层跳上平台。','⛄'],['冻结','点❄喷射雪球，打中怪兽会逐渐冻结。','❄️'],['撞碎','走近冻住的雪球可撞碎得分；再射雪球能把它推着滚，撞倒其他怪兽。','💥'],['追击','怪兽会从平台边缘跳下来追你，也会跳上高层，别站着不动。','👾'],['Boss','雪怪王要更多雪球才能冻住。','👑']];
 const SHOP=[{k:'snowLv',name:'雪球强化',max:3,cost(){return 35+(prog.snowLv|0)*28;},desc(){return '冻结更快'}},{k:'spdLv',name:'移速',max:3,cost(){return 40+(prog.spdLv|0)*30;},desc(){return '移动加速'}},{k:'lifeLv',name:'额外命',max:2,cost(){return 45+(prog.lifeLv|0)*35;},desc(){return '生命+1'}}];
 let player,enemies=[],shots=[],platforms=[],lives=3,dir=1,rng,groundY=0,shootCd=0,killed=0,goal=0;
-function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];lives=3+(prog.lifeLv|0);killed=0;shootCd=0;rng=mulberry32(n*7103+6);groundY=H-80;platforms=[{x:0,y:groundY,w:W},{x:40,y:H*0.55,w:120},{x:W-160,y:H*0.55,w:120},{x:W/2-70,y:H*0.35,w:140}];
-  player={x:W/2,y:groundY-20,vy:0,on:true};shots=[];enemies=[];const nE=3+Math.min(5,(lvl/2)|0)+(boss?1:0);goal=nE;
-  for(let i=0;i<nE;i++){const plat=platforms[1+(i%3)];enemies.push({x:plat.x+20+rng()*(plat.w-40),y:plat.y-18,vx:(rng()>0.5?1:-1)*(40+lvl*3),freeze:0,hp:boss&&i===0?5:2,king:boss&&i===0,alive:true});}
-  show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent=boss?'👑 雪怪王':'移动并喷射雪球';dir=1;}
-function shoot(){if(shootCd>0)return;shootCd=0.28-(prog.snowLv|0)*0.04;shots.push({x:player.x+dir*16,y:player.y,vx:dir*(260+(prog.snowLv|0)*30),life:1.2});beep(700,.05);}
+const GRAV=1500,JUMP_V=-780,EH=16,EJUMP=-820; // 跳跃最高约 203px，足够从地面跳上中层（约158px）、从中层跳上顶层（约113px）
+let holdL=false,holdR=false,invT=0,lvlT=0,pid=null,pStart=null,pSwiped=false,keyL=false,keyR=false;
+function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];lives=3+(prog.lifeLv|0);killed=0;shootCd=0;rng=mulberry32(n*7103+6);groundY=H-80;
+  // 平台布局：地面 / 中层左右 / 顶层。左右两侧各留一条竖直通道，怪兽会从边缘跳下或跳上换层
+  platforms=[{x:0,y:groundY,w:W,g:1},{x:46,y:H*0.56,w:112},{x:W-158,y:H*0.56,w:112},{x:W/2-78,y:H*0.35,w:156}];
+  player={x:W/2,y:groundY,vy:0,vx:0,on:true,coy:0,buf:0};shots=[];enemies=[];invT=1.2;lvlT=0;holdL=holdR=false;
+  const nE=3+Math.min(5,(lvl/2)|0)+(boss?1:0);goal=nE;
+  for(let i=0;i<nE;i++){const pi=1+(i%3),plat=platforms[pi];enemies.push({x:plat.x+20+rng()*(plat.w-40),y:plat.y-EH,vx:(rng()>0.5?1:-1)*(46+lvl*3),vy:0,on:true,plat:pi,freeze:0,hp:boss&&i===0?5:2,king:boss&&i===0,alive:true,frozen:false,roll:0,hopT:1.6+rng()*2.2,mode:'',tx:0,stun:0});}
+  show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent=boss?'👑 雪怪王 · 按住 ◀▶ 移动 · ⤒ 跳跃 · ❄ 雪球':'按住 ◀▶ 移动 · ⤒ 跳跃上平台 · ❄ 雪球冻住怪兽';dir=1;}
+function shoot(){if(shootCd>0)return;shootCd=0.28-(prog.snowLv|0)*0.04;shots.push({x:player.x+dir*16,y:player.y-15,vx:dir*(260+(prog.snowLv|0)*30),life:1.2});beep(700,.05);}
+function jump(){if(state!=='play')return;if(player.on||player.coy>0){player.vy=JUMP_V;player.on=false;player.coy=0;player.buf=0;beep(520,.07,'triangle');}else player.buf=0.12;}
 function win(){if(state!=='play')return;const stars=lives>=3?3:lives>=2?2:1;finishWin(stars,50+stars*12+(boss?55:0),'雪球清场！');}
 function lose(msg){if(state!=='play')return;finishLose(msg);}
-function onPlat(x,y){for(const p of platforms){if(x>p.x&&x<p.x+p.w&&y>=p.y-4&&y<=p.y+8)return p;}return null;}
-function update(dt){shootCd=Math.max(0,shootCd-dt);const spd=140+(prog.spdLv|0)*25; // move via lastDir held? use tap zones each frame if holding - simplify: nudge
-  player.vy+=900*dt;player.y+=player.vy*dt;const p=onPlat(player.x,player.y);if(p&&player.vy>=0){player.y=p.y;player.vy=0;player.on=true;}else player.on=false;
-  if(player.x<16)player.x=16;if(player.x>W-16)player.x=W-16;if(player.y>H+40){lives--;player.x=W/2;player.y=groundY-20;player.vy=0;if(lives<=0)return lose('掉落深渊');}
+function platIdx(x,y){for(let i=0;i<platforms.length;i++){const p=platforms[i];if(x>p.x-2&&x<p.x+p.w+2&&Math.abs(y-p.y)<6)return i;}return -1;}
+// 从 from 平台往下/往上找可落脚的平台
+function lowerPlat(from,x){let best=-1;for(let i=0;i<platforms.length;i++){const p=platforms[i];if(p.y>platforms[from].y+20&&x>p.x+6&&x<p.x+p.w-6&&(best<0||p.y<platforms[best].y))best=i;}return best;}
+function upperPlat(from,x){let best=-1;for(let i=0;i<platforms.length;i++){const p=platforms[i];if(p.y<platforms[from].y-20&&x>p.x+6&&x<p.x+p.w-6&&(best<0||p.y>platforms[best].y))best=i;}return best;}
+function hurt(){if(invT>0)return false;lives--;beep(180,.2,'sawtooth');invT=1.6;player.x=W/2;player.y=groundY;player.vy=0;player.vx=0;player.on=true;if(lives<=0){lose('被雪怪撞到');return true;}return false;}
+function smash(e){e.alive=false;killed++;score+=150+(e.king?250:0);$('score').textContent=score;beep(300,.15,'square');if(FX)FX.burst(sparks,e.x,e.y,'#e1f5fe',12);if(killed>=goal){win();return true;}return false;}
+function update(dt){shootCd=Math.max(0,shootCd-dt);invT=Math.max(0,invT-dt);lvlT+=dt;const spd=150+(prog.spdLv|0)*25;
+  // ---- 玩家：按住方向键持续移动，空中可转向 ----
+  const mv=(holdR||keyR?1:0)-(holdL||keyL?1:0);if(mv){dir=mv;player.vx=mv*spd;}else player.vx*=player.on?0.6:0.92;
+  player.x+=player.vx*dt;if(player.x<16){player.x=16;}if(player.x>W-16){player.x=W-16;}
+  player.buf=Math.max(0,player.buf-dt);
+  const py0=player.y;player.vy+=GRAV*dt;player.y+=player.vy*dt;
+  let landed=false;
+  if(player.vy>=0){for(const p of platforms){if(player.x>p.x-4&&player.x<p.x+p.w+4&&py0<=p.y+0.5&&player.y>=p.y){player.y=p.y;player.vy=0;landed=true;break;}}}
+  player.on=landed;player.coy=landed?0.1:Math.max(0,player.coy-dt);
+  if(landed&&player.buf>0){player.vy=JUMP_V;player.on=false;player.buf=0;beep(520,.07,'triangle');}
+  if(player.y>H+40){player.y=groundY;player.vy=0;}
+  // ---- 雪球 ----
   for(let i=shots.length-1;i>=0;i--){const s=shots[i];s.x+=s.vx*dt;s.life-=dt;if(s.life<=0||s.x<-20||s.x>W+20){shots.splice(i,1);continue;}
-    for(const e of enemies){if(!e.alive)continue;if(Math.hypot(s.x-e.x,s.y-e.y)<20){e.freeze=Math.min(1,e.freeze+0.34+(prog.snowLv|0)*0.12);shots.splice(i,1);beep(880,.05);score+=10;$('score').textContent=score;break;}}}
-  for(const e of enemies){if(!e.alive)continue;if(e.freeze>=1){ // frozen ball — check bump
-      if(Math.hypot(e.x-player.x,e.y-player.y)<28){e.alive=false;killed++;score+=150+(e.king?250:0);$('score').textContent=score;beep(300,.15,'square');if(FX)FX.burst(sparks,e.x,e.y,'#e1f5fe',12);if(killed>=goal)return win();}
+    let hit=false;
+    for(const e of enemies){if(!e.alive)continue;if(Math.abs(s.x-e.x)<20&&Math.abs(s.y-e.y)<22){shots.splice(i,1);hit=true;beep(880,.05);score+=10;$('score').textContent=score;
+      if(e.frozen){ // 雪球推动冻住的雪球滚向一侧
+        e.roll=(s.vx>0?1:-1)*(230+(prog.snowLv|0)*20);}
+      else{e.freeze=Math.min(1,e.freeze+(e.king?0.2:0.34)+(prog.snowLv|0)*0.1);if(e.freeze>=1){e.frozen=true;e.roll=0;e.mode='';e.ft=7;}}
+      break;}}
+    if(hit)continue;}
+  // ---- 怪兽 ----
+  for(const e of enemies){if(!e.alive)continue;
+    if(e.frozen){ // 冻成雪球：可被推动，滚下平台，撞到其他怪兽一并消灭
+      e.ft-=dt;if(e.ft<=0&&!e.roll){e.frozen=false;e.freeze=0.5;}
+      const wasOn=e.on;e.vy+=GRAV*dt;const ey0=e.y+EH;e.y+=e.vy*dt;e.x+=e.roll*dt;e.roll*=e.on?0.985:1;
+      if(e.x<14){e.x=14;e.roll=Math.abs(e.roll)*0.8;}if(e.x>W-14){e.x=W-14;e.roll=-Math.abs(e.roll)*0.8;}
+      e.on=false;if(e.vy>=0){for(const p of platforms){if(e.x>p.x-2&&e.x<p.x+p.w+2&&ey0<=p.y+0.5&&e.y+EH>=p.y){e.y=p.y-EH;e.vy=0;e.on=true;break;}}}
+      if(e.on&&Math.abs(e.roll)<18)e.roll=0;
+      if(Math.abs(e.roll)>60){for(const o of enemies){if(o===e||!o.alive)continue;if(Math.hypot(o.x-e.x,o.y-e.y)<30){if(smash(o))return;}}}
+      if(Math.hypot(e.x-player.x,(e.y+EH)-(player.y-14))<30){if(smash(e))return;}
       continue;}
-    e.x+=e.vx*dt;const ep=onPlat(e.x,e.y+8);if(!ep||e.x<ep.x+8||e.x>ep.x+ep.w-8)e.vx*=-1;
-    if(e.freeze>0)e.freeze=Math.max(0,e.freeze-dt*0.15);
-    if(Math.hypot(e.x-player.x,e.y-player.y)<22&&e.freeze<1){lives--;beep(180,.2,'sawtooth');player.x=W/2;player.y=groundY-20;e.vx*=-1;if(lives<=0)return lose('被雪怪撞到');}}}
-cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault();const p=posOf(e);if(p.y>H-64){if(p.x<W*0.33){dir=-1;player.x-=18+(prog.spdLv|0)*4;}else if(p.x>W*0.66){dir=1;player.x+=18+(prog.spdLv|0)*4;}else shoot();return;}
-  if(p.x<player.x-10){dir=-1;player.x-=22+(prog.spdLv|0)*5;}else if(p.x>player.x+10){dir=1;player.x+=22+(prog.spdLv|0)*5;}else shoot();});
+    // 未冻结：平台巡逻 + 定时换层（往玩家所在层靠近：向下从边缘跳落，向上起跳）
+    if(e.stun>0)e.stun-=dt;
+    if(e.on){e.plat=platIdx(e.x,e.y+EH);
+      if(e.plat<0){if(Math.abs(e.y+EH-groundY)<6){e.x=Math.max(16,Math.min(W-16,e.x));e.vx=-Math.sign(e.x-W/2||1)*Math.abs(e.vx||50);e.mode='';e.plat=0;}else{e.on=false;e.vy=20;e.mode='fall';e.dropFrom=e.y+EH;}}
+      if(e.mode==='exit'){ // 走向边缘跳下
+        e.x+=e.vx*dt;const p=platforms[e.plat]||platforms[0];
+        if(e.plat>0&&(e.x<p.x+2||e.x>p.x+p.w-2)){e.on=false;e.vy=30;e.mode='fall';e.dropFrom=p.y;}
+        else if(e.plat<=0){e.mode='';}
+      }else if(e.mode==='jump'){e.vy=EJUMP;e.on=false;e.vx=e.jx;e.mode='rise';}
+      else{e.x+=e.vx*dt;const p=platforms[e.plat];
+        if(p){const lo=p.g?16:p.x+8,hi=p.g?W-16:p.x+p.w-8;if(e.x<lo){e.x=lo;e.vx=Math.abs(e.vx);}if(e.x>hi){e.x=hi;e.vx=-Math.abs(e.vx);}}
+        e.hopT-=dt*(1+lvl*0.04);
+        if(e.hopT<=0&&e.stun<=0&&e.plat>=0){e.hopT=2.6+rng()*2.6-(boss?0.6:0);
+          const ef=e.y+EH,down=player.y>ef+40,up=player.y<ef-40;
+          const canDown=e.plat>0,ups=[];for(let k=0;k<platforms.length;k++){if(platforms[k].y<ef-20)ups.push(k);}
+          let act=null;if(down&&canDown)act=rng()<0.85?'down':null;else if(up&&ups.length)act=rng()<0.6?'up':(canDown&&rng()<0.3?'down':null);else if(canDown&&rng()<0.3)act='down';else if(ups.length&&rng()<0.25)act='up';
+          if(act==='down'){e.mode='exit';const p2=platforms[e.plat];e.vx=(e.x-p2.x<p2.x+p2.w-e.x?-1:1)*Math.abs(e.vx||50);}
+          else if(act==='up'){ // 找上方平台，朝其方向跳
+            let tgt=-1,bd=1e9;for(const k of ups){const q=platforms[k];const cx=Math.max(q.x+10,Math.min(q.x+q.w-10,e.x));const d=Math.abs(cx-e.x)+(ef-q.y)*0.3;if(d<bd){bd=d;tgt=k;}}
+            if(tgt>=0){const q=platforms[tgt];const cx=Math.max(q.x+14,Math.min(q.x+q.w-14,e.x+(player.x-e.x)*0.3));const air=2*Math.abs(EJUMP)/GRAV;e.jx=Math.max(-150,Math.min(150,(cx-e.x)/(air*0.8)));e.mode='jump';}}
+        }
+      }
+    }else{
+      e.vy+=GRAV*dt;const ey0=e.y+EH;e.y+=e.vy*dt;
+      if(e.mode==='rise'||e.mode==='fall')e.x+=e.vx*dt;
+      if(e.x<14){e.x=14;e.vx=Math.abs(e.vx);}if(e.x>W-14){e.x=W-14;e.vx=-Math.abs(e.vx);}
+      if(e.vy>=0){for(const p of platforms){if(e.mode==='fall'&&p.y<=e.dropFrom+4)continue;if(e.x>p.x-2&&e.x<p.x+p.w+2&&ey0<=p.y+0.5&&e.y+EH>=p.y){e.y=p.y-EH;e.vy=0;e.on=true;e.mode='';const dirx=e.vx>=0?1:-1;e.vx=dirx*(46+lvl*3);break;}}}
+      if(e.y>H+60){e.y=platforms[3].y-EH;e.x=W/2;e.vy=0;e.on=true;e.mode='';}
+    }
+    if(e.freeze>0)e.freeze=Math.max(0,e.freeze-dt*0.12);
+    if(invT<=0&&Math.hypot(e.x-player.x,e.y-(player.y-14))<24){if(hurt())return;e.vx*=-1;}}
+}
+function zone(p){if(p.y<=H-66)return 'field';if(p.x<W*0.25)return 'L';if(p.x<W*0.5)return 'J';if(p.x<W*0.75)return 'S';return 'R';}
+cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault();const p=posOf(e);const z=zone(p);
+  if(z==='L'){holdL=true;try{cv.setPointerCapture(e.pointerId);}catch(_){} }
+  else if(z==='R'){holdR=true;try{cv.setPointerCapture(e.pointerId);}catch(_){} }
+  else if(z==='J')jump();
+  else if(z==='S')shoot();
+  else{pid=e.pointerId;pStart=p;pSwiped=false;}});
+cv.addEventListener('pointermove',e=>{if(state!=='play'||pid!==e.pointerId||!pStart||pSwiped)return;const p=posOf(e);if(pStart.y-p.y>36&&Math.abs(p.x-pStart.x)<60){pSwiped=true;jump();}});
+function endPtr(e){if(pid===e.pointerId&&pStart){const p=posOf(e);
+    if(!pSwiped&&state==='play'){if(p.y<player.y-70&&Math.abs(p.x-player.x)<50)jump();else if(p.x<player.x-10){dir=-1;player.vx=-spd0();}else if(p.x>player.x+10){dir=1;player.vx=spd0();}else shoot();}
+    pid=null;pStart=null;}
+  holdL=false;holdR=false;}
+function spd0(){return 150+(prog.spdLv|0)*25;}
+cv.addEventListener('pointerup',endPtr);cv.addEventListener('pointercancel',e=>{pid=null;pStart=null;holdL=false;holdR=false;});
+cv.addEventListener('lostpointercapture',()=>{holdL=false;holdR=false;});
+addEventListener('keydown',e=>{if(state!=='play')return;if(e.key==='ArrowLeft'||e.key==='a')keyL=true;else if(e.key==='ArrowRight'||e.key==='d')keyR=true;else if(e.key==='ArrowUp'||e.key==='w'||e.key===' '){e.preventDefault();if(!e.repeat)jump();}else if(e.key==='x'||e.key==='j'||e.key==='Enter'){if(!e.repeat)shoot();}});
+addEventListener('keyup',e=>{if(e.key==='ArrowLeft'||e.key==='a')keyL=false;else if(e.key==='ArrowRight'||e.key==='d')keyR=false;});
 function draw(){if(FX)FX.stage(ctx,W,H,'#4fc3f7','#01579b');else{ctx.fillStyle='#01579b';ctx.fillRect(0,0,W,H);}if(state!=='play'&&state!=='pause')return;
   // snow
   ctx.fillStyle='#fff8';for(let i=0;i<30;i++)ctx.fillRect((i*73)%W,(i*97)%H,2,2);
@@ -2296,7 +2374,7 @@ function draw(){if(FX)FX.stage(ctx,W,H,'#4fc3f7','#01579b');else{ctx.fillStyle='
     const r=15+(e.king?5:0),bob=Math.sin(st+ei)*1.5;
     ctx.save();ctx.translate(e.x,e.y+bob);
     if(FX)FX.shadow(ctx,0,r,r*0.8,4,.28);
-    if(e.freeze>=1){
+    if(e.frozen){
       // Sparkling giant rolled snowball
       const sg=ctx.createRadialGradient(-r*0.35,-r*0.35,2,0,0,r+2);sg.addColorStop(0,'#ffffff');sg.addColorStop(0.65,'#e0f2fe');sg.addColorStop(1,'#7dd3fc');
       ctx.fillStyle=sg;ctx.beginPath();ctx.arc(0,0,r+2,0,7);ctx.fill();
@@ -2321,7 +2399,7 @@ function draw(){if(FX)FX.stage(ctx,W,H,'#4fc3f7','#01579b');else{ctx.fillStyle='
     ctx.restore();
   });
   // Adorable cozy Snow Bro hero with beanie, red scarf & carrot nose
-  ctx.save();ctx.translate(player.x,player.y-4);ctx.scale(dir,1);
+  ctx.save();if(invT>0&&Math.floor(invT*10)%2===0)ctx.globalAlpha=0.45;ctx.translate(player.x,player.y-4);ctx.scale(dir,1);
   if(FX)FX.shadow(ctx,0,18,13,4,.3);
   // Snowball body + head
   const sb=ctx.createRadialGradient(-4,2,2,0,6,14);sb.addColorStop(0,'#ffffff');sb.addColorStop(1,'#bae6fd');
@@ -2341,11 +2419,11 @@ function draw(){if(FX)FX.stage(ctx,W,H,'#4fc3f7','#01579b');else{ctx.fillStyle='
   ctx.fillStyle='#f97316';ctx.beginPath();ctx.moveTo(4,-6);ctx.lineTo(12,-4.8);ctx.lineTo(4,-3.5);ctx.closePath();ctx.fill();
   ctx.fillStyle='rgba(244,63,94,.42)';ctx.beginPath();ctx.ellipse(0,-4.2,2.4,1.3,0,0,7);ctx.fill();
   ctx.restore();
-  // Sleek rounded touch controls
-  if(FX){FX.tile(ctx,10,H-56,W*0.28,44,'#0284c7',12);FX.tile(ctx,W*0.36,H-56,W*0.28,44,'#38bdf8',12);FX.tile(ctx,W*0.72,H-56,W*0.26,44,'#0284c7',12);}
-  else{ctx.fillStyle='rgba(0,0,0,.35)';ctx.fillRect(10,H-56,W*0.28,44);ctx.fillRect(W*0.36,H-56,W*0.28,44);ctx.fillRect(W*0.72,H-56,W*0.26,44);}
-  ctx.fillStyle='#fff';ctx.font='bold 16px sans-serif';ctx.textAlign='center';ctx.fillText('◀',10+W*0.14,H-28);ctx.fillText('❄ 雪球',W*0.5,H-28);ctx.fillText('▶',W*0.72+W*0.13,H-28);
-  ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.textAlign='left';ctx.fillText('❤'+lives+' 灭'+killed+'/'+goal+(boss?' 👑':''),10,22);
+  // Sleek rounded touch controls: ◀ ⤒跳跃 ❄雪球 ▶
+  const CB=[[6,W*0.25-10,'#0284c7'],[W*0.25+2,W*0.25-4,'#7c4dff'],[W*0.5+2,W*0.25-4,'#38bdf8'],[W*0.75+2,W*0.25-8,'#0284c7']];
+  CB.forEach(b=>{if(FX)FX.tile(ctx,b[0],H-56,b[1],44,b[2],12);else{ctx.fillStyle='rgba(0,0,0,.35)';ctx.fillRect(b[0],H-56,b[1],44);}});
+  ctx.fillStyle='#fff';ctx.font='bold 16px sans-serif';ctx.textAlign='center';
+  ctx.fillText('◀',CB[0][0]+CB[0][1]/2,H-28);ctx.fillText('⤒ 跳',CB[1][0]+CB[1][1]/2,H-28);ctx.fillText('❄ 雪球',CB[2][0]+CB[2][1]/2,H-28);ctx.fillText('▶',CB[3][0]+CB[3][1]/2,H-28);
   if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);}
 window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);killed=goal;enemies.forEach(e=>e.alive=false);win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,score,boss,killed,goal,lives}}};
 
