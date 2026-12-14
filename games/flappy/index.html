@@ -2238,7 +2238,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="stagebox" id="box"><canvas id="cv"></canvas></div>
   <div class="hint">点按跃起穿过水管 · 别撞管壁</div>
 </div>
-<div class="overlay" id="startScr"><h1>🐤 笨鸟先飞</h1><p>15 关晴空、落日、星夜空域穿越：拾取管隙金币叠连击加分，第 5/10/15 关迎战移动管口首领！</p><p id="bestLine"></p><button class="btn" id="startBtn">开始飞行</button></div>
+<div class="overlay" id="startScr"><h1>🐤 笨鸟先飞</h1><p>轻点振翅，松手下落，穿过管道间隙。<br>沿途收集金币，连续穿管挑战更高分。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始经典模式</button><button class="btn ghost" id="levelsBtn">闯关挑战</button></div>
 <div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH">教程</h2><div id="tutPic"></div><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
 <div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><p id="pauseInfo"></p><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="restartBtn">重新开始</button><button class="btn ghost" id="menuBtn">选择关卡</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
@@ -2260,7 +2260,27 @@ const Kit=(function(){
   function save(){try{UI.storageSet(key('prog'),JSON.stringify(P));}catch(e){}}
   K.save=save;
   K.prog=()=>P;
-  K.up=k=>P.up[k]||0;
+  K.up=k=>K.classic?0:P.up[k]||0;
+  const recordKey=()=>key(UI.expert?'classic_expert':'classic');
+  const record=()=>Number(UI.storageGet(recordKey()))||0;
+  function showBest(){$('bestLine').textContent='经典最佳 · '+record()+' 分';}
+  function home(){
+    cfg.stop&&cfg.stop();K.state='menu';K.classic=false;
+    ['lvlScr','pauseOv','overScr'].forEach(id=>show(id,false));
+    showBest();show('startScr',true);
+  }
+  K.finishClassic=function(reason,points,won=false){
+    if(K.state!=='play')return;
+    K.state='over';cfg.stop&&cfg.stop();
+    const old=record(),best=Math.max(old,points);
+    if(best>old)UI.storageSet(recordKey(),best);
+    $('overH').textContent=won?'填满棋盘！':points>old?'新纪录！':'本局结束';
+    $('overStars').textContent=reason;
+    $('finalScore').textContent=points;
+    $('overText').textContent='经典最佳 · '+best+' 分';
+    $('nextBtn').classList.add('hidden');show('overScr',true);
+    K.sfx(won||points>old?'win':'lose');
+  };
   K.totalStars=()=>P.stars.reduce((a,b)=>a+(b||0),0);
   K.hs=()=>+UI.storageGet(key('hs'))||0;
   // ---- 音效 ----
@@ -2287,7 +2307,7 @@ const Kit=(function(){
   K.vibrate=function(ms){try{if(window.NativeBridge&&window.NativeBridge.vibrate)window.NativeBridge.vibrate(ms);else if(navigator.vibrate)navigator.vibrate(ms);}catch(e){}};
   // ---- 选关 ----
   K.isBoss=i=>(cfg.boss||[]).includes(i+1);
-  K.unlocked=i=>i===0||(P.stars[i-1]||0)>0||(cfg.endless&&i===cfg.levels-1&&false);
+  K.unlocked=i=>i===0||(P.stars[i-1]||0)>0;
   function stars(n){return '★★★'.slice(0,n)+'☆☆☆'.slice(0,3-n);}
   K.starStr=stars;
   function renderLevels(){
@@ -2307,8 +2327,12 @@ const Kit=(function(){
       s.appendChild(b);});
     s.classList.toggle('hidden',!(cfg.ups||[]).length);
   }
-  K.menu=function(){K.state='menu';cfg.stop&&cfg.stop();['startScr','overScr','pauseOv','tutScr'].forEach(i=>show(i,false));renderLevels();show('lvlScr',true);};
-  function go(i){K.lv=i;['startScr','overScr','pauseOv','lvlScr','tutScr'].forEach(x=>show(x,false));K.state='play';
+  K.menu=function(){K.classic=false;K.state='menu';cfg.stop&&cfg.stop();['startScr','overScr','pauseOv','tutScr'].forEach(i=>show(i,false));renderLevels();show('lvlScr',true);};
+  function go(i,classic=false){
+    K.classic=classic;K.lv=i;
+    ['menuBtn','menu2Btn'].forEach(id=>$(id).textContent=classic?'返回首页':'选择关卡');
+    $('progI').parentElement.style.display=classic?'none':'';
+    ['startScr','overScr','pauseOv','lvlScr','tutScr'].forEach(x=>show(x,false));K.state='play';
     if(K.isBoss(i))setTimeout(()=>{K.sfx('boss');K.toast('👑 首领关：'+(cfg.bossName?cfg.bossName(i):'强敌来袭'),1800);},60);
     else K.sfx('tap');cfg.start(i);}
   K.go=go;
@@ -2317,7 +2341,7 @@ const Kit=(function(){
   K.tutorial=function(then){tutI=0;tutThen=then;['startScr','lvlScr'].forEach(x=>show(x,false));tutShow();show('tutScr',true);};
   function tutEnd(){show('tutScr',false);P.tut=1;save();(tutThen||K.menu)();}
   // ---- 暂停 ----
-  K.pause=function(){if(K.state!=='play')return;K.state='pause';cfg.pause&&cfg.pause();$('pauseInfo').textContent=(cfg.label?'第 '+cfg.label(K.lv):'第 '+(K.lv+1))+' 关'+(K.isBoss(K.lv)?' · 首领关':'');show('pauseOv',true);};
+  K.pause=function(){if(K.state!=='play')return;K.state='pause';cfg.pause&&cfg.pause();$('pauseInfo').textContent=K.classic?'经典模式 · '+$('score').textContent+' 分':(cfg.label?'第 '+cfg.label(K.lv):'第 '+(K.lv+1))+' 关'+(K.isBoss(K.lv)?' · 首领关':'');show('pauseOv',true);};
   K.resume=function(){if(K.state!=='pause')return;K.state='play';show('pauseOv',false);cfg.resume&&cfg.resume();};
   // ---- 结算 ----
   K.win=function(st,score,text){if(K.state!=='play')return;K.state='over';lastWin=true;st=Math.max(1,Math.min(3,st|0));const i=K.lv;
@@ -2334,19 +2358,20 @@ const Kit=(function(){
     $('nextBtn').classList.add('hidden');show('overScr',true);K.sfx('lose');K.vibrate(120);cfg.stop&&cfg.stop();};
   K.init=function(c){cfg=c;load();setMute(UI.storageGet('g100_mute')==='1');
     document.querySelectorAll('.muteBtn,#muteBtn').forEach(b=>b.addEventListener('click',()=>{setMute(!muted);if(!muted)K.sfx('tap');}));
-    $('startBtn').addEventListener('click',()=>{K.sfx('tap');if(!P.tut)K.tutorial(K.menu);else K.menu();});
+    $('startBtn').addEventListener('click',()=>go(0,true));
+    $('levelsBtn').addEventListener('click',()=>P.tut?K.menu():K.tutorial(K.menu));
     $('tutNext').addEventListener('click',()=>{K.sfx('tap');if(tutI<cfg.tut.length-1){tutI++;tutShow();}else tutEnd();});
     $('tutSkip').addEventListener('click',tutEnd);
     $('howBtn').addEventListener('click',()=>K.tutorial(K.menu));
-    $('homeBtn').addEventListener('click',()=>{show('lvlScr',false);show('startScr',true);K.state='menu';});
+    $('homeBtn').addEventListener('click',home);
     $('pauseBtn').addEventListener('click',()=>K.state==='play'?K.pause():K.resume());
     $('resumeBtn').addEventListener('click',K.resume);
-    $('restartBtn').addEventListener('click',()=>go(K.lv));
-    $('menuBtn').addEventListener('click',K.menu);$('menu2Btn').addEventListener('click',K.menu);
-    $('againBtn').addEventListener('click',()=>go(K.lv));
+    $('restartBtn').addEventListener('click',()=>go(K.lv,K.classic));
+    for(const id of ['menuBtn','menu2Btn'])$(id).addEventListener('click',()=>K.classic?home():K.menu());
+    $('againBtn').addEventListener('click',()=>go(K.lv,K.classic));
     $('nextBtn').addEventListener('click',()=>go(Math.min(cfg.levels-1,K.lv+1)));
     document.addEventListener('visibilitychange',()=>{if(document.hidden)K.pause();});
-    const bl=$('bestLine');if(bl)bl.textContent=P.stars.length?('进度 ⭐'+K.totalStars()+'/'+cfg.levels*3+(K.hs()?' · 🏆 '+K.hs():'')):'首次游玩会有简短教程';
+    showBest();
     window.__T=window.__T||{};window.__T.kit=K;};
   return K;
 })();
@@ -2369,14 +2394,16 @@ const SKIES=[
 ];
 let L,bird,pipes,lives,score,ended,raf=0,last=0,fast=1,need,passed,sparks,boss,shield,grav,clouds,rings,coins,combo=0,gOff=0,sky;
 const J=UI.juice&&UI.juice.create?UI.juice.create():null;
-function start(i){L=LV[i];score=0;ended=false;pipes=[];sparks=[];rings=[];coins=[];passed=0;combo=0;lives=3+Kit.up('life');shield=Kit.up('shield');if(J)J.clear();
+function start(i){L=LV[i];score=0;ended=false;pipes=[];sparks=[];rings=[];coins=[];passed=0;combo=0;lives=Kit.classic?1:3+Kit.up('life');shield=Kit.up('shield');if(J)J.clear();
   sky=SKIES[Math.min(2,Math.floor(i/5))];
   clouds=Array.from({length:6},(_,k)=>({x:k*72+Math.random()*30,y:26+Math.random()*130,r:16+Math.random()*16,s:14+Math.random()*16}));
   const b=L.boss||L;need=b.need;grav=980*(1-Kit.up('float')*.12);
   bird={x:80,y:H/2,vy:0,r:14,wing:0};boss=L.boss?{name:L.boss.name}:null;
   for(let k=0;k<3;k++)spawnPipe(W+40+k*((b.space||180)));
   hud();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);}
-function spawnPipe(x){const b=L.boss||L;const gap=b.gap;const top=60+Math.random()*(H-gap-140);
+function spawnPipe(x){const b=L.boss||L;const gap=Kit.classic?140-Math.min(26,passed*.65)-UI.pick(0,16):b.gap;
+  let top=60+Math.random()*(H-gap-140);
+  if(Kit.classic&&pipes.length){const prev=pipes[pipes.length-1].top;top=Math.max(prev-80,Math.min(prev+80,top));}
   pipes.push({x,top,gap,w:52,passed:false,dy:b.move?(Math.random()<.5?-1:1)*40:0});
   if(Math.random()<.65)coins.push({x:x+26,y:top+gap/2+(Math.random()-.5)*gap*.28,r:9,got:false,p:Math.random()*6});}
 function flap(){if(Kit.state!=='play'||ended)return;bird.vy=-280*(1+Kit.up('float')*.1);bird.wing=1;Kit.sfx('jump');
@@ -2384,7 +2411,7 @@ function flap(){if(Kit.state!=='play'||ended)return;bird.vy=-280*(1+Kit.up('floa
   if(FX)FX.burst(sparks,bird.x-8,bird.y+4,'#fff59d',4);}
 cv.addEventListener('pointerdown',e=>{e.preventDefault();flap();});
 document.addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();flap();}});
-function upd(dt){if(ended)return;if(J){dt=J.step(dt);if(!dt)return;}const b=L.boss||L;
+function upd(dt){if(ended)return;if(J){dt=J.step(dt);if(!dt)return;}const b=Kit.classic?{spd:120+Math.min(52,passed*1.5),space:200}:L.boss||L;
   bird.vy+=grav*dt;bird.y+=bird.vy*dt;bird.wing=Math.max(0,bird.wing-dt*4);gOff=(gOff+b.spd*dt)%28;
   for(const c of clouds){c.x-=c.s*dt;if(c.x<-40)c.x=W+40;}
   for(let i=rings.length-1;i>=0;i--){rings[i].r+=75*dt;rings[i].a-=1.9*dt;if(rings[i].a<=0)rings.splice(i,1);}
@@ -2394,7 +2421,7 @@ function upd(dt){if(ended)return;if(J){dt=J.step(dt);if(!dt)return;}const b=L.bo
     if(Math.hypot(bird.x-c.x,bird.y-c.y)<bird.r+c.r){c.got=true;score+=15;combo++;Kit.sfx('coin',combo);rings.push({x:c.x,y:c.y,r:8,a:1,col:'#ffd54f'});if(J)J.pop(c.x,c.y-8,'+15 ★','#fde047',14);if(FX)FX.burst(sparks,c.x,c.y,'#ffd54f',8);}}
   coins=coins.filter(c=>!c.got&&c.x>-30);
   for(const p of pipes){p.x-=b.spd*dt;if(p.dy){p.top+=p.dy*dt;if(p.top<40||p.top+p.gap>H-52)p.dy*=-1;}
-    if(!p.passed&&p.x+p.w<bird.x){p.passed=true;passed++;const pts=10+Math.min(10,combo*2);score+=pts;Kit.sfx(combo>=3?'combo':'good',combo);rings.push({x:bird.x,y:bird.y,r:12,a:.85,col:'#a5d6a7'});if(J)J.pop(bird.x+10,bird.y-18,'+'+pts,'#a7f3d0',13);if(passed>=need)return endLv(true);}
+    if(!p.passed&&p.x+p.w<bird.x){p.passed=true;passed++;const pts=10+Math.min(10,combo*2);score+=pts;Kit.sfx(combo>=3?'combo':'good',combo);rings.push({x:bird.x,y:bird.y,r:12,a:.85,col:'#a5d6a7'});if(J)J.pop(bird.x+10,bird.y-18,'+'+pts,'#a7f3d0',13);if(!Kit.classic&&passed>=need)return endLv(true);}
     const inX=bird.x+bird.r>p.x&&bird.x-bird.r<p.x+p.w;
     if(inX&&(bird.y-bird.r<p.top||bird.y+bird.r>p.top+p.gap)){
       if(shield>0){shield--;combo=0;p.x=-99;Kit.toast('🛡️ 护盾破管！');Kit.sfx('shield');if(J){J.shake(7);J.flash('#38bdf8',.26);J.freeze(.04);}if(FX)FX.burst(sparks,bird.x,bird.y,'#80deea',12);}
@@ -2402,13 +2429,14 @@ function upd(dt){if(ended)return;if(J){dt=J.step(dt);if(!dt)return;}const b=L.bo
   }
   pipes=pipes.filter(p=>p.x>-60);while(pipes.length<3){const last=pipes[pipes.length-1];spawnPipe((last?last.x:W)+(b.space||180));}
   hud();}
-function hud(){$('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('hitT').textContent=passed+'/'+need;$('score').textContent=score;
-  $('goalLbl').textContent=boss?'👑 '+boss.name:'穿越 '+passed+'/'+need;$('progI').style.width=Math.min(100,passed/need*100)+'%';
-  $('infoT').textContent='盾'+shield;}
+function hud(){$('lvT').textContent=Kit.classic?'∞':Kit.lv+1;$('lifeT').textContent=lives;$('hitT').textContent=Kit.classic?passed:passed+'/'+need;$('score').textContent=score;
+  $('goalLbl').textContent=Kit.classic?'连击 ×'+combo:boss?'👑 '+boss.name:'穿越 '+passed+'/'+need;$('progI').style.width=Math.min(100,passed/need*100)+'%';
+  $('infoT').textContent=Kit.classic?'金币 +15':'盾'+shield;}
 function endLv(won,why){if(ended)return;ended=true;
+  if(Kit.classic){hud();return Kit.finishClassic((why||'飞行结束')+' · '+'穿过 '+passed+' 根管道',score,won);}
   if(won){const st=lives>=3&&passed>=need?3:lives>=2?2:1;setTimeout(()=>Kit.win(st,score,boss?'击败 '+boss.name:'穿越 '+passed),300);}
   else{lives=0;setTimeout(()=>Kit.lose(why,score),250);}}
-function frame(t){const dt=Math.min(.033,(t-last)/1000);last=t;if(Kit.state==='play'&&!ended)for(let k=0;k<fast;k++){if(!ended)upd(dt);}draw();raf=requestAnimationFrame(frame);}
+function frame(t){const dt=Math.max(0,Math.min(.033,(t-last)/1000));last=t;if(Kit.state==='play'&&!ended)for(let k=0;k<fast;k++){if(!ended)upd(dt);}draw();raf=requestAnimationFrame(frame);}
 function draw(){
   const sk=sky||SKIES[0];
   if(J)J.begin(ctx);

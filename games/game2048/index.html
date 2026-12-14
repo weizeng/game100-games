@@ -2246,7 +2246,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="stagebox" id="box"><div id="board"></div></div>
   <div class="aids"><button class="ghost" id="aidUndo">↩ 撤回 <b id="undoN">0</b></button><button class="ghost" id="aidHammer">🔨 敲碎 <b id="hamN">0</b></button></div>
 </div>
-<div class="overlay" id="startScr"><h1>🔢 2048</h1><p>滑动棋盘，相同数字相撞合并。<br>15 关目标：128 → 1024，有步数限制、石块、万能星。<br>首领会冰冻你的方块、把格子石化！</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
+<div class="overlay" id="startScr"><h1>🔢 2048</h1><p>上下左右滑动，合并相同数字。<br>不限步数，合成 2048 后继续挑战更大的数字，直到无路可走。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始经典模式</button><button class="btn ghost" id="levelsBtn">闯关挑战</button></div>
 <div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH">教程</h2><div id="tutPic"></div><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
 <div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><p id="pauseInfo"></p><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="restartBtn">重新开始</button><button class="btn ghost" id="menuBtn">选择关卡</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
@@ -2268,7 +2268,27 @@ const Kit=(function(){
   function save(){try{UI.storageSet(key('prog'),JSON.stringify(P));}catch(e){}}
   K.save=save;
   K.prog=()=>P;
-  K.up=k=>P.up[k]||0;
+  K.up=k=>K.classic?0:P.up[k]||0;
+  const recordKey=()=>key(UI.expert?'classic_expert':'classic');
+  const record=()=>Number(UI.storageGet(recordKey()))||0;
+  function showBest(){$('bestLine').textContent='经典最佳 · '+record()+' 分';}
+  function home(){
+    cfg.stop&&cfg.stop();K.state='menu';K.classic=false;
+    ['lvlScr','pauseOv','overScr'].forEach(id=>show(id,false));
+    showBest();show('startScr',true);
+  }
+  K.finishClassic=function(reason,points,won=false){
+    if(K.state!=='play')return;
+    K.state='over';cfg.stop&&cfg.stop();
+    const old=record(),best=Math.max(old,points);
+    if(best>old)UI.storageSet(recordKey(),best);
+    $('overH').textContent=won?'填满棋盘！':points>old?'新纪录！':'本局结束';
+    $('overStars').textContent=reason;
+    $('finalScore').textContent=points;
+    $('overText').textContent='经典最佳 · '+best+' 分';
+    $('nextBtn').classList.add('hidden');show('overScr',true);
+    K.sfx(won||points>old?'win':'lose');
+  };
   K.totalStars=()=>P.stars.reduce((a,b)=>a+(b||0),0);
   K.hs=()=>+UI.storageGet(key('hs'))||0;
   // ---- 音效 ----
@@ -2295,7 +2315,7 @@ const Kit=(function(){
   K.vibrate=function(ms){try{if(window.NativeBridge&&window.NativeBridge.vibrate)window.NativeBridge.vibrate(ms);else if(navigator.vibrate)navigator.vibrate(ms);}catch(e){}};
   // ---- 选关 ----
   K.isBoss=i=>(cfg.boss||[]).includes(i+1);
-  K.unlocked=i=>i===0||(P.stars[i-1]||0)>0||(cfg.endless&&i===cfg.levels-1&&false);
+  K.unlocked=i=>i===0||(P.stars[i-1]||0)>0;
   function stars(n){return '★★★'.slice(0,n)+'☆☆☆'.slice(0,3-n);}
   K.starStr=stars;
   function renderLevels(){
@@ -2315,8 +2335,12 @@ const Kit=(function(){
       s.appendChild(b);});
     s.classList.toggle('hidden',!(cfg.ups||[]).length);
   }
-  K.menu=function(){K.state='menu';cfg.stop&&cfg.stop();['startScr','overScr','pauseOv','tutScr'].forEach(i=>show(i,false));renderLevels();show('lvlScr',true);};
-  function go(i){K.lv=i;['startScr','overScr','pauseOv','lvlScr','tutScr'].forEach(x=>show(x,false));K.state='play';
+  K.menu=function(){K.classic=false;K.state='menu';cfg.stop&&cfg.stop();['startScr','overScr','pauseOv','tutScr'].forEach(i=>show(i,false));renderLevels();show('lvlScr',true);};
+  function go(i,classic=false){
+    K.classic=classic;K.lv=i;
+    ['menuBtn','menu2Btn'].forEach(id=>$(id).textContent=classic?'返回首页':'选择关卡');
+    $('progI').parentElement.style.display=classic?'none':'';
+    ['startScr','overScr','pauseOv','lvlScr','tutScr'].forEach(x=>show(x,false));K.state='play';
     if(K.isBoss(i))setTimeout(()=>{K.sfx('boss');K.toast('👑 首领关：'+(cfg.bossName?cfg.bossName(i):'强敌来袭'),1800);},60);
     else K.sfx('tap');cfg.start(i);}
   K.go=go;
@@ -2325,7 +2349,7 @@ const Kit=(function(){
   K.tutorial=function(then){tutI=0;tutThen=then;['startScr','lvlScr'].forEach(x=>show(x,false));tutShow();show('tutScr',true);};
   function tutEnd(){show('tutScr',false);P.tut=1;save();(tutThen||K.menu)();}
   // ---- 暂停 ----
-  K.pause=function(){if(K.state!=='play')return;K.state='pause';cfg.pause&&cfg.pause();$('pauseInfo').textContent=(cfg.label?'第 '+cfg.label(K.lv):'第 '+(K.lv+1))+' 关'+(K.isBoss(K.lv)?' · 首领关':'');show('pauseOv',true);};
+  K.pause=function(){if(K.state!=='play')return;K.state='pause';cfg.pause&&cfg.pause();$('pauseInfo').textContent=K.classic?'经典模式 · '+$('score').textContent+' 分':(cfg.label?'第 '+cfg.label(K.lv):'第 '+(K.lv+1))+' 关'+(K.isBoss(K.lv)?' · 首领关':'');show('pauseOv',true);};
   K.resume=function(){if(K.state!=='pause')return;K.state='play';show('pauseOv',false);cfg.resume&&cfg.resume();};
   // ---- 结算 ----
   K.win=function(st,score,text){if(K.state!=='play')return;K.state='over';lastWin=true;st=Math.max(1,Math.min(3,st|0));const i=K.lv;
@@ -2342,19 +2366,20 @@ const Kit=(function(){
     $('nextBtn').classList.add('hidden');show('overScr',true);K.sfx('lose');K.vibrate(120);cfg.stop&&cfg.stop();};
   K.init=function(c){cfg=c;load();setMute(UI.storageGet('g100_mute')==='1');
     document.querySelectorAll('.muteBtn,#muteBtn').forEach(b=>b.addEventListener('click',()=>{setMute(!muted);if(!muted)K.sfx('tap');}));
-    $('startBtn').addEventListener('click',()=>{K.sfx('tap');if(!P.tut)K.tutorial(K.menu);else K.menu();});
+    $('startBtn').addEventListener('click',()=>go(0,true));
+    $('levelsBtn').addEventListener('click',()=>P.tut?K.menu():K.tutorial(K.menu));
     $('tutNext').addEventListener('click',()=>{K.sfx('tap');if(tutI<cfg.tut.length-1){tutI++;tutShow();}else tutEnd();});
     $('tutSkip').addEventListener('click',tutEnd);
     $('howBtn').addEventListener('click',()=>K.tutorial(K.menu));
-    $('homeBtn').addEventListener('click',()=>{show('lvlScr',false);show('startScr',true);K.state='menu';});
+    $('homeBtn').addEventListener('click',home);
     $('pauseBtn').addEventListener('click',()=>K.state==='play'?K.pause():K.resume());
     $('resumeBtn').addEventListener('click',K.resume);
-    $('restartBtn').addEventListener('click',()=>go(K.lv));
-    $('menuBtn').addEventListener('click',K.menu);$('menu2Btn').addEventListener('click',K.menu);
-    $('againBtn').addEventListener('click',()=>go(K.lv));
+    $('restartBtn').addEventListener('click',()=>go(K.lv,K.classic));
+    for(const id of ['menuBtn','menu2Btn'])$(id).addEventListener('click',()=>K.classic?home():K.menu());
+    $('againBtn').addEventListener('click',()=>go(K.lv,K.classic));
     $('nextBtn').addEventListener('click',()=>go(Math.min(cfg.levels-1,K.lv+1)));
     document.addEventListener('visibilitychange',()=>{if(document.hidden)K.pause();});
-    const bl=$('bestLine');if(bl)bl.textContent=P.stars.length?('进度 ⭐'+K.totalStars()+'/'+cfg.levels*3+(K.hs()?' · 🏆 '+K.hs():'')):'首次游玩会有简短教程';
+    showBest();
     window.__T=window.__T||{};window.__T.kit=K;};
   return K;
 })();
@@ -2374,7 +2399,7 @@ const isNum=t=>t&&typeof t.v==='number';
 function empty(){const o=[];for(let k=0;k<N*N;k++)if(!B[k])o.push(k);return o;}
 function spawn(){const e=empty();if(!e.length)return;const k=e[(Math.random()*e.length)|0];B[k]=Math.random()<L.wild?{v:'W'}:{v:Math.random()<L.p4?4:2};newSet.add(k);}
 function start(i){L=lvParam(i);B=Array(N*N).fill(null);for(let r=0;r<(L.rock||0);r++){const e=empty().filter(k=>k!==0&&k!==3&&k!==12&&k!==15);B[e[(Math.random()*e.length)|0]]={rock:1};}
-  moves=0;score=0;ended=false;undo=[];undoN=1+Kit.up('undo');hamN=Kit.up('hammer')+(i<3?1:0);hammer=false;newSet=new Set();mgSet=new Set();spawn();spawn();
+  moves=0;score=0;ended=false;undo=[];undoN=1+Kit.up('undo');hamN=Kit.classic?0:Kit.up('hammer')+(i<3?1:0);$('aidHammer').style.display=Kit.classic?'none':'';hammer=false;newSet=new Set();mgSet=new Set();spawn();spawn();
   if(Kit.up('lucky')){const e=empty();if(e.length)B[e[0]]={v:8};}render();hud();if(i===0)setTimeout(()=>Kit.toast('上下左右滑动棋盘'),200);}
 const blocker=t=>t&&(t.rock||t.fz>0||t.pt>0);
 function slideLine(idx){// idx: 4 个格子下标，从“前进方向”开始
@@ -2400,11 +2425,11 @@ function tryMove(dir,dry){let moved=false,gain=0;const nb=B.slice();const mg=new
   if(gain)Kit.sfx(gain>=128?'combo':'good',Math.log2(gain));else Kit.sfx('tap');
   render();hud();check();return true;}
 function maxTile(){let m=0;B.forEach(t=>{if(isNum(t)&&t.v>m)m=t.v;});return m;}
-function check(){if(maxTile()>=L.g)return finish();if(L.m&&moves>=L.m)return fail('步数用完');if(!['L','R','U','D'].some(d=>tryMove(d,true))&&!hamN)return fail('无路可走');
+function check(){if(!Kit.classic&&maxTile()>=L.g)return finish();if(L.m&&moves>=L.m)return fail('步数用完');if(!['L','R','U','D'].some(d=>tryMove(d,true))&&!hamN)return fail('无路可走');
   if(!['L','R','U','D'].some(d=>tryMove(d,true)))Kit.toast('无路可走！用 🔨 敲碎一块',1800);}
 function finish(){ended=true;const r=L.m?moves/L.m:moves/(L.g/2.2);const st=r<=.62?3:r<=.8?2:1;score+=Kit.lv*100+(L.m?(L.m-moves)*5:0);hud();
   setTimeout(()=>Kit.win(st,score,'合成 '+L.g+'，用了 '+moves+' 步'+(L.m?'（上限 '+L.m+'）':'')+'<br>三星：≤ '+Math.round((L.m||L.g/2.2)*.62)+' 步'),500);}
-function fail(why){ended=true;hud();setTimeout(()=>Kit.lose(why+'：最大方块 '+maxTile()+' / 目标 '+L.g,score),400);}
+function fail(why){ended=true;hud();if(Kit.classic)return Kit.finishClassic(why+' · 最大数字 '+maxTile(),score);setTimeout(()=>Kit.lose(why+'：最大方块 '+maxTile()+' / 目标 '+L.g,score),400);}
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.floor(Math.min(b.width,b.height,460));const g=$('board');g.style.width=g.style.height=s+'px';const t=(s-16-24)/4;
   g.style.gridTemplateColumns='repeat(4,1fr)';g.style.gridTemplateRows='repeat(4,1fr)';g.style.fontSize=Math.round(t*.36)+'px';}
 addEventListener('resize',layout);layout();
@@ -2414,7 +2439,7 @@ function render(){const g=$('board');if(g.children.length!==N*N){g.innerHTML='';
       if(newSet.has(k))cls+=' new';if(mgSet.has(k))cls+=' mg';if(hammer&&isNum(t))cls+=' hammerable';}
     d.className=cls;d.dataset.v=dv;d.innerHTML=txt+(t&&t.fz>0?'<span class="cnt">❄'+t.fz+'</span>':t&&t.pt>0?'<span class="cnt">'+t.pt+'</span>':'');
     d.style.fontSize=t&&isNum(t)&&t.v>=1000?'.8em':t&&isNum(t)&&t.v>=100?'.92em':'';}}
-function hud(){$('lvT').textContent=Kit.lv+1;$('mvT').textContent=L.m?moves+'/'+L.m:moves;$('score').textContent=score;$('goalT').textContent='目标 '+L.g;
+function hud(){$('lvT').textContent=Kit.classic?'∞':Kit.lv+1;$('mvT').textContent=L.m?moves+'/'+L.m:moves;$('score').textContent=score;$('goalT').textContent=Kit.classic?'最大数字 '+maxTile():'目标 '+L.g;
   $('progI').style.width=Math.min(100,Math.log2(Math.max(2,maxTile()))/Math.log2(L.g)*100)+'%';$('bossT').textContent=L.boss?'👑 '+L.boss:'';
   $('undoN').textContent=undoN;$('hamN').textContent=hamN;$('aidUndo').disabled=!undoN||!undo.length;$('aidHammer').disabled=!hamN;}
 function input(dir){if(Kit.state!=='play'||ended||hammer)return;tryMove(dir,false);}

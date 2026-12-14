@@ -2237,7 +2237,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="stagebox" id="box"><canvas id="cv"></canvas></div>
   <div class="hint">滑屏转向 · 吃到目标长度 · 别撞墙和自己</div>
 </div>
-<div class="overlay" id="startScr"><h1>🐍 贪吃蛇</h1><p>经典贪吃蛇 15 关挑战：林地、沙海、遗迹三大棋盘，快速连吃触发连击加分与限时金果。<br>第 5/10/15 关迎战敌蛇首领！可升级慢速、穿墙与额外命。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始贪吃</button></div>
+<div class="overlay" id="startScr"><h1>🐍 贪吃蛇</h1><p>滑动或轻点方向转弯，吃红果长大，金果加分。<br>蛇越长，速度越快。避开墙壁和自己的身体。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始经典模式</button><button class="btn ghost" id="levelsBtn">闯关挑战</button></div>
 <div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH">教程</h2><div id="tutPic"></div><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
 <div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><p id="pauseInfo"></p><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="restartBtn">重新开始</button><button class="btn ghost" id="menuBtn">选择关卡</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
@@ -2259,7 +2259,27 @@ const Kit=(function(){
   function save(){try{UI.storageSet(key('prog'),JSON.stringify(P));}catch(e){}}
   K.save=save;
   K.prog=()=>P;
-  K.up=k=>P.up[k]||0;
+  K.up=k=>K.classic?0:P.up[k]||0;
+  const recordKey=()=>key(UI.expert?'classic_expert':'classic');
+  const record=()=>Number(UI.storageGet(recordKey()))||0;
+  function showBest(){$('bestLine').textContent='经典最佳 · '+record()+' 分';}
+  function home(){
+    cfg.stop&&cfg.stop();K.state='menu';K.classic=false;
+    ['lvlScr','pauseOv','overScr'].forEach(id=>show(id,false));
+    showBest();show('startScr',true);
+  }
+  K.finishClassic=function(reason,points,won=false){
+    if(K.state!=='play')return;
+    K.state='over';cfg.stop&&cfg.stop();
+    const old=record(),best=Math.max(old,points);
+    if(best>old)UI.storageSet(recordKey(),best);
+    $('overH').textContent=won?'填满棋盘！':points>old?'新纪录！':'本局结束';
+    $('overStars').textContent=reason;
+    $('finalScore').textContent=points;
+    $('overText').textContent='经典最佳 · '+best+' 分';
+    $('nextBtn').classList.add('hidden');show('overScr',true);
+    K.sfx(won||points>old?'win':'lose');
+  };
   K.totalStars=()=>P.stars.reduce((a,b)=>a+(b||0),0);
   K.hs=()=>+UI.storageGet(key('hs'))||0;
   // ---- 音效 ----
@@ -2286,7 +2306,7 @@ const Kit=(function(){
   K.vibrate=function(ms){try{if(window.NativeBridge&&window.NativeBridge.vibrate)window.NativeBridge.vibrate(ms);else if(navigator.vibrate)navigator.vibrate(ms);}catch(e){}};
   // ---- 选关 ----
   K.isBoss=i=>(cfg.boss||[]).includes(i+1);
-  K.unlocked=i=>i===0||(P.stars[i-1]||0)>0||(cfg.endless&&i===cfg.levels-1&&false);
+  K.unlocked=i=>i===0||(P.stars[i-1]||0)>0;
   function stars(n){return '★★★'.slice(0,n)+'☆☆☆'.slice(0,3-n);}
   K.starStr=stars;
   function renderLevels(){
@@ -2306,8 +2326,12 @@ const Kit=(function(){
       s.appendChild(b);});
     s.classList.toggle('hidden',!(cfg.ups||[]).length);
   }
-  K.menu=function(){K.state='menu';cfg.stop&&cfg.stop();['startScr','overScr','pauseOv','tutScr'].forEach(i=>show(i,false));renderLevels();show('lvlScr',true);};
-  function go(i){K.lv=i;['startScr','overScr','pauseOv','lvlScr','tutScr'].forEach(x=>show(x,false));K.state='play';
+  K.menu=function(){K.classic=false;K.state='menu';cfg.stop&&cfg.stop();['startScr','overScr','pauseOv','tutScr'].forEach(i=>show(i,false));renderLevels();show('lvlScr',true);};
+  function go(i,classic=false){
+    K.classic=classic;K.lv=i;
+    ['menuBtn','menu2Btn'].forEach(id=>$(id).textContent=classic?'返回首页':'选择关卡');
+    $('progI').parentElement.style.display=classic?'none':'';
+    ['startScr','overScr','pauseOv','lvlScr','tutScr'].forEach(x=>show(x,false));K.state='play';
     if(K.isBoss(i))setTimeout(()=>{K.sfx('boss');K.toast('👑 首领关：'+(cfg.bossName?cfg.bossName(i):'强敌来袭'),1800);},60);
     else K.sfx('tap');cfg.start(i);}
   K.go=go;
@@ -2316,7 +2340,7 @@ const Kit=(function(){
   K.tutorial=function(then){tutI=0;tutThen=then;['startScr','lvlScr'].forEach(x=>show(x,false));tutShow();show('tutScr',true);};
   function tutEnd(){show('tutScr',false);P.tut=1;save();(tutThen||K.menu)();}
   // ---- 暂停 ----
-  K.pause=function(){if(K.state!=='play')return;K.state='pause';cfg.pause&&cfg.pause();$('pauseInfo').textContent=(cfg.label?'第 '+cfg.label(K.lv):'第 '+(K.lv+1))+' 关'+(K.isBoss(K.lv)?' · 首领关':'');show('pauseOv',true);};
+  K.pause=function(){if(K.state!=='play')return;K.state='pause';cfg.pause&&cfg.pause();$('pauseInfo').textContent=K.classic?'经典模式 · '+$('score').textContent+' 分':(cfg.label?'第 '+cfg.label(K.lv):'第 '+(K.lv+1))+' 关'+(K.isBoss(K.lv)?' · 首领关':'');show('pauseOv',true);};
   K.resume=function(){if(K.state!=='pause')return;K.state='play';show('pauseOv',false);cfg.resume&&cfg.resume();};
   // ---- 结算 ----
   K.win=function(st,score,text){if(K.state!=='play')return;K.state='over';lastWin=true;st=Math.max(1,Math.min(3,st|0));const i=K.lv;
@@ -2333,19 +2357,20 @@ const Kit=(function(){
     $('nextBtn').classList.add('hidden');show('overScr',true);K.sfx('lose');K.vibrate(120);cfg.stop&&cfg.stop();};
   K.init=function(c){cfg=c;load();setMute(UI.storageGet('g100_mute')==='1');
     document.querySelectorAll('.muteBtn,#muteBtn').forEach(b=>b.addEventListener('click',()=>{setMute(!muted);if(!muted)K.sfx('tap');}));
-    $('startBtn').addEventListener('click',()=>{K.sfx('tap');if(!P.tut)K.tutorial(K.menu);else K.menu();});
+    $('startBtn').addEventListener('click',()=>go(0,true));
+    $('levelsBtn').addEventListener('click',()=>P.tut?K.menu():K.tutorial(K.menu));
     $('tutNext').addEventListener('click',()=>{K.sfx('tap');if(tutI<cfg.tut.length-1){tutI++;tutShow();}else tutEnd();});
     $('tutSkip').addEventListener('click',tutEnd);
     $('howBtn').addEventListener('click',()=>K.tutorial(K.menu));
-    $('homeBtn').addEventListener('click',()=>{show('lvlScr',false);show('startScr',true);K.state='menu';});
+    $('homeBtn').addEventListener('click',home);
     $('pauseBtn').addEventListener('click',()=>K.state==='play'?K.pause():K.resume());
     $('resumeBtn').addEventListener('click',K.resume);
-    $('restartBtn').addEventListener('click',()=>go(K.lv));
-    $('menuBtn').addEventListener('click',K.menu);$('menu2Btn').addEventListener('click',K.menu);
-    $('againBtn').addEventListener('click',()=>go(K.lv));
+    $('restartBtn').addEventListener('click',()=>go(K.lv,K.classic));
+    for(const id of ['menuBtn','menu2Btn'])$(id).addEventListener('click',()=>K.classic?home():K.menu());
+    $('againBtn').addEventListener('click',()=>go(K.lv,K.classic));
     $('nextBtn').addEventListener('click',()=>go(Math.min(cfg.levels-1,K.lv+1)));
     document.addEventListener('visibilitychange',()=>{if(document.hidden)K.pause();});
-    const bl=$('bestLine');if(bl)bl.textContent=P.stars.length?('进度 ⭐'+K.totalStars()+'/'+cfg.levels*3+(K.hs()?' · 🏆 '+K.hs():'')):'首次游玩会有简短教程';
+    showBest();
     window.__T=window.__T||{};window.__T.kit=K;};
   return K;
 })();
@@ -2368,13 +2393,24 @@ const ARENAS=[
 ];
 let L,snake,dir,nextDir,food,bonus,obs,enemy,lives,score,ended,raf=0,last=0,fast=1,acc,phase,boss,bossT,ghost,slowMul,sparks,rings,arena,animT=0,streak=0,streakT=0;
 const J=UI.juice&&UI.juice.create?UI.juice.create():null;
-function placeFood(){for(let t=0;t<200;t++){const x=1+Math.floor(Math.random()*(N-2)),y=1+Math.floor(Math.random()*(N-2));
+function placeFood(){
+  if(Kit.classic){
+    const used=new Set([...snake,...obs].map(p=>p.y*N+p.x));
+    const free=[];
+    for(let k=0;k<N*N;k++)if(!used.has(k))free.push(k);
+    if(!free.length){food=null;return endLv(true);}
+    const k=free[Math.floor(Math.random()*free.length)];
+    food={x:k%N,y:Math.floor(k/N)};
+    if(bonus&&bonus.x===food.x&&bonus.y===food.y)bonus=null;
+    return;
+  }
+  for(let t=0;t<200;t++){const x=1+Math.floor(Math.random()*(N-2)),y=1+Math.floor(Math.random()*(N-2));
   if(snake.some(s=>s.x===x&&s.y===y))continue;if(obs.some(o=>o.x===x&&o.y===y))continue;if(enemy&&enemy.some(e=>e.x===x&&e.y===y))continue;
   food={x,y};return;}food={x:8,y:8};}
 function placeBonus(){for(let t=0;t<120;t++){const x=1+Math.floor(Math.random()*(N-2)),y=1+Math.floor(Math.random()*(N-2));
   if(snake.some(s=>s.x===x&&s.y===y)||obs.some(o=>o.x===x&&o.y===y)||(food&&food.x===x&&food.y===y))continue;
   bonus={x,y,t:7};return;}}
-function mkObs(n){obs=[];for(let i=0;i<n;i++){let x,y;do{x=Math.floor(Math.random()*N);y=Math.floor(Math.random()*N);}while((x===8&&y>=6&&y<=10)||obs.some(o=>o.x===x&&o.y===y));obs.push({x,y});}}
+function mkObs(n){obs=[];for(let i=0;i<n;i++){let x,y;do{x=Math.floor(Math.random()*N);y=Math.floor(Math.random()*N);}while((y===8&&x>=6&&x<=11)||obs.some(o=>o.x===x&&o.y===y));obs.push({x,y});}}
 function start(i){L=LV[i];score=0;ended=false;lives=1+Kit.up('life');snake=[{x:8,y:8},{x:7,y:8},{x:6,y:8}];dir={x:1,y:0};nextDir={x:1,y:0};acc=0;phase='play';sparks=[];rings=[];bonus=null;streak=0;streakT=0;if(J)J.clear();
   arena=ARENAS[Math.min(2,Math.floor(i/5))];
   ghost=Kit.up('ghost');slowMul=1-Kit.up('slow')*.15;
@@ -2398,13 +2434,13 @@ function die(why){if(ghost>0){ghost--;Kit.toast('穿墙一次！',700);Kit.sfx('
 function step(){dir=nextDir;const h=snake[0];let nx=h.x+dir.x,ny=h.y+dir.y;
   if(nx<0||ny<0||nx>=N||ny>=N){die('撞墙');return;}
   if(obs.some(o=>o.x===nx&&o.y===ny)){die('撞障碍');return;}
-  if(snake.some(s=>s.x===nx&&s.y===ny)){die('咬到自己');return;}
+  if(snake.some((s,i)=>i<snake.length-1&&s.x===nx&&s.y===ny)){die('咬到自己');return;}
   snake.unshift({x:nx,y:ny});
   if(bonus&&nx===bonus.x&&ny===bonus.y){score+=30;Kit.sfx('coin');Kit.toast('🌟 金果 +30！',900);rings.push({x:nx*CELL+11,y:ny*CELL+11,r:6,a:1,col:'#ffd54f'});if(J){J.pop(nx*CELL+11,ny*CELL,'+30 ★','#fde047',15);J.flash('#fde047',.16);J.shake(3.5);}if(FX)FX.burst(sparks,nx*CELL+11,ny*CELL+11,'#ffd54f',14);bonus=null;}
   if(food&&nx===food.x&&ny===food.y){streak=streakT>0?Math.min(8,streak+1):1;streakT=4.2;const pts=10+(streak>1?streak*5:0);score+=pts;Kit.sfx(streak>=3?'combo':'good',streak);rings.push({x:nx*CELL+11,y:ny*CELL+11,r:6,a:1,col:'#ff5252'});if(J){J.pop(nx*CELL+11,ny*CELL,(streak>1?'×'+streak+' ':'')+'+'+pts,streak>=3?'#fde047':'#86efac',streak>=3?14:12);J.ring(nx*CELL+11,ny*CELL+11,'#4ade80',24);}if(FX)FX.burst(sparks,nx*CELL+11,ny*CELL+11,'#ff3d6e',10);
     if(boss){boss.hp--;if(J)J.shake(4);if(boss.hp<=0){score+=200;if(J){J.shake(10);J.flash('#fde047',.3);}return endLv(true);}}
-    else if(snake.length>=(L.need||8))return endLv(true);
-    placeFood();if(!bonus&&Math.random()<.3)placeBonus();}
+    else if(!Kit.classic&&snake.length>=(L.need||8))return endLv(true);
+    placeFood();if(ended)return;if(!bonus&&Math.random()<.3)placeBonus();}
   else snake.pop();
   // enemy
   if(enemy&&enemy.length){const eh=enemy[0];const opts=[{x:1,y:0},{x:-1,y:0},{x:0,y:1},{x:0,y:-1}].filter(d=>!(d.x===-enemy.dir.x&&d.y===-enemy.dir.y));
@@ -2417,14 +2453,16 @@ function step(){dir=nextDir;const h=snake[0];let nx=h.x+dir.x,ny=h.y+dir.y;
 function upd(dt){if(ended)return;if(J){dt=J.step(dt);if(!dt)return;}animT+=dt;if(streakT>0){streakT-=dt;if(streakT<=0)streak=0;}if(bonus){bonus.t-=dt;if(bonus.t<=0)bonus=null;}
   for(let i=rings.length-1;i>=0;i--){rings[i].r+=68*dt;rings[i].a-=2*dt;if(rings[i].a<=0)rings.splice(i,1);}
   if(boss){bossT-=dt;if(bossT<=0)return endLv(false,'影蛇逃走');}
-  const spd=(L.boss?L.boss.spd:L.spd)*slowMul;acc+=dt;while(acc>=spd){acc-=spd;step();if(ended)break;}}
-function hud(){$('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('lenT').textContent=snake.length;$('score').textContent=score;
-  $('goalLbl').textContent=boss?'👑 '+boss.name:'长度 '+snake.length+'/'+(L.need||8);
+  const spd=Kit.classic?Math.max(.085,.19-.003*(snake.length-3)):(L.boss?L.boss.spd:L.spd)*slowMul;acc+=dt;while(acc>=spd){acc-=spd;step();if(ended)break;}}
+function hud(){$('lvT').textContent=Kit.classic?'∞':Kit.lv+1;$('lifeT').textContent=lives;$('lenT').textContent=snake.length;$('score').textContent=score;
+  $('goalLbl').textContent=Kit.classic?'吃红果长大':boss?'👑 '+boss.name:'长度 '+snake.length+'/'+(L.need||8);
   $('progI').style.width=(boss?100-boss.hp/boss.max*100:Math.min(100,snake.length/(L.need||8)*100))+'%';
   $('infoT').textContent=(streak>1?'🔥×'+streak+' ':'')+(ghost?'👻'+ghost:'')+(boss?' ⏱'+Math.ceil(bossT):'');}
-function endLv(won,why){if(ended)return;ended=true;if(won){const st=lives>=2||snake.length>(L.need||8)+2?3:2;setTimeout(()=>Kit.win(st,score,boss?'击败 '+boss.name:'长到 '+snake.length),350);}
+function endLv(won,why){if(ended)return;ended=true;
+  if(Kit.classic){hud();return Kit.finishClassic((why||'填满棋盘')+' · '+'长度 '+snake.length,score,won);}
+  if(won){const st=lives>=2||snake.length>(L.need||8)+2?3:2;setTimeout(()=>Kit.win(st,score,boss?'击败 '+boss.name:'长到 '+snake.length),350);}
   else setTimeout(()=>Kit.lose(why,score),300);}
-function frame(t){const dt=Math.min(.033,(t-last)/1000);last=t;if(Kit.state==='play'&&!ended){for(let k=0;k<Math.min(fast,8);k++){if(!ended)upd(dt);}}draw();raf=requestAnimationFrame(frame);}
+function frame(t){const dt=Math.max(0,Math.min(.033,(t-last)/1000));last=t;if(Kit.state==='play'&&!ended){for(let k=0;k<Math.min(fast,8);k++){if(!ended)upd(dt);}}draw();raf=requestAnimationFrame(frame);}
 function draw(){
   const ar=arena||ARENAS[0];
   if(J)J.begin(ctx);

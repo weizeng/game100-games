@@ -2,7 +2,6 @@
 // Usage: node scripts/audit-playability.cjs [--json=.artifacts/playability-audit.json] [--top=25]
 const fs = require('node:fs');
 const path = require('node:path');
-const challenges = require('./game-ui/challenges.cjs');
 
 const root = path.resolve(__dirname, '..');
 const gamesDir = path.join(root, 'games');
@@ -41,12 +40,12 @@ for (const id of ids) {
   const usesDt = /\bdt\b/.test(scripts);
   if (!usesDt || /Math\.min\s*\([^)]*(?:0\.05|0\.1|\.05|\.1|50|100|0\.033|\.033|0\.04|\.04|0\.06|\.06)/.test(scripts)) feelScore += 3;
 
-  // 4. Progression & Replayability (0-20 pts)
+  // 4. Check session controls, independent of genre. Pacing needs playtesting.
   let replayScore = 0;
-  if (/lvlScr|LEVELS|startLevel|Kit\.init/i.test(scripts)) replayScore += 6;
-  if (/boss|首领|魔王|领主/i.test(scripts)) replayScore += 5;
-  if (challenges[id] || meta.category === '科学实验') replayScore += 5;
-  if (/无尽|endless/i.test(scripts)) replayScore += 4;
+  if (/visibilitychange/.test(scripts) && /pause/i.test(scripts)) replayScore += 5;
+  if (/resume|继续游戏/i.test(scripts)) replayScore += 5;
+  if (/restart|againBtn|retryBtn|重新开始|再来一局/i.test(scripts)) replayScore += 5;
+  if (/storageSet|localStorage\.setItem/.test(scripts) && /storageGet|localStorage\.getItem/.test(scripts)) replayScore += 5;
 
   const total = depthScore + visualScore + feelScore + replayScore;
   rows.push({ id, name: meta.name, category: meta.category, studio: meta.studio, total, depthScore, visualScore, feelScore, replayScore, lines, bytes });
