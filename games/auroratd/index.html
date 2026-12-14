@@ -2236,7 +2236,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
 <div class="overlay" id="startScr">
   <h1>🌌 极光双轨塔防</h1>
   <p>《霓虹守塔》双轨进阶变体！敌军从左右双轨合流进击，部署 4 种极光防御塔并随时释放「极光超载」全屏减速增伤，守住 15 波含重甲与首领的强袭！</p>
-  <button class="btn" id="startBtn">开始守卫</button>
+  <button class="btn" id="startBtn">开始守卫</button><button class="btn ghost" id="surviveBtn">无尽防线</button>
 </div>
 <div class="overlay hidden" id="pauseOv">
   <h1>⏸ 已暂停</h1>
@@ -2316,7 +2316,7 @@ function show(id,on){$(id).classList.toggle('hidden',!on);}
 
 function queueWave(w){
   wave=w;
-  const count=8+w*3;
+  const count=8+Math.min(w,25)*3;
   spawnQueue=[];
   for(let i=0;i<count;i++){
     const lane=i%2===0?LANE_L:LANE_R;
@@ -2327,7 +2327,7 @@ function queueWave(w){
     if(w%5===0&&i===count-1)kind='boss';
     spawnQueue.push({lane,kind,delay:i===0?0.2:Math.max(0.32,0.88-w*0.03)});
   }
-  pops.push({x:W/2,y:66,txt:w%5===0?'👑 第 '+w+' 波 · 首领来袭！':'⚡ 第 '+w+'/'+maxWaves+' 波来袭',col:w%5===0?'#fb7185':'#38bdf8',t:0});
+  pops.push({x:W/2,y:66,txt:w%5===0?'👑 第 '+w+' 波 · 首领来袭！':'⚡ 第 '+w+(survival?'':'/'+maxWaves)+' 波来袭',col:w%5===0?'#fb7185':'#38bdf8',t:0});
   beep(w%5===0?320:540,.14,'triangle');
 }
 
@@ -2448,7 +2448,7 @@ function update(dt){
       spawnCd=next.delay;
     }
   }else if(enemies.length===0){
-    if(wave>=maxWaves){
+    if(!survival&&wave>=maxWaves){
       endGame(true);return;
     }
     waveTimer-=dt;
@@ -2561,7 +2561,7 @@ function endGame(victory){
   if(victory)addScore(lives*30+gold);
   $('overTitle').textContent=victory?'🌌 极光防线全胜！':'防线失守';
   $('finalScore').textContent=score;
-  $('overText').textContent=(victory?'完美守住全部 '+maxWaves+' 波攻势！':'坚守至第 '+wave+'/'+maxWaves+' 波')+' · 最高纪录 '+best;
+  $('overText').textContent=(victory?'完美守住全部 '+maxWaves+' 波攻势！':'坚守至第 '+wave+(survival?'':'/'+maxWaves)+' 波')+' · 最高纪录 '+best;
   show('overScr',true);
   beep(victory?960:160,.28,victory?'sine':'sawtooth');
 }
@@ -2662,7 +2662,7 @@ function draw(){
   ctx.fillStyle='rgba(15,23,42,.72)';ctx.beginPath();ctx.roundRect(8,6,W-16,28,10);ctx.fill();
   ctx.font='bold 12px sans-serif';ctx.textBaseline='middle';
   ctx.textAlign='left';ctx.fillStyle='#fde047';ctx.fillText('💎 '+gold,18,20);
-  ctx.textAlign='center';ctx.fillStyle='#38bdf8';ctx.fillText('波次 '+Math.max(1,wave)+'/'+maxWaves,W/2,20);
+  ctx.textAlign='center';ctx.fillStyle='#38bdf8';ctx.fillText('波次 '+Math.max(1,wave)+(survival?'':'/'+maxWaves),W/2,20);
   ctx.textAlign='right';ctx.fillStyle='#fb7185';ctx.fillText('♥ '+lives,W-18,20);
 
   // Floating pops
@@ -2672,7 +2672,8 @@ function draw(){
   if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);
 }
 
-$('startBtn').onclick=startGame;
+let survival=false;
+$('startBtn').onclick=()=>{survival=false;startGame();};$('surviveBtn').onclick=()=>{survival=true;startGame();};
 $('againBtn').onclick=startGame;
 $('quitBtn').onclick=startGame;
 $('pauseBtn').onclick=()=>{if(state==='play'){state='pause';show('pauseOv',true);}else if(state==='pause'){state='play';last=performance.now();show('pauseOv',false);}};

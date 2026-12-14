@@ -2256,11 +2256,11 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   </div>
   <div class="hint" id="hint">点一下街区让铲雪车开过去 · 在街区上滑动一下走一格 · 十字方向键单手可控 · 🔥热力融雪倾倒车斗</div>
 </div>
-<div class="overlay" id="startScr"><h1 id="startH"></h1><p id="startP"></p><p id="bestLine"></p><button class="btn" id="startBtn">开始</button></div>
-<div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
+<div class="overlay" id="startScr"><h1 id="startH"></h1><p id="startP"></p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button><button class="btn ghost" id="browseBtn">自由选择</button></div>
+<div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">自由选择</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH">教程</h2><div id="tutPic"></div><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
-<div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><p id="pauseInfo"></p><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="restartBtn">重新开始</button><button class="btn ghost" id="menuBtn">选择关卡</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
-<div class="overlay hidden" id="overScr"><h2 id="overH">过关</h2><div id="overStars"></div><div class="score" id="finalScore">0</div><p id="overText"></p><div class="rowbtns"><button class="btn" id="nextBtn">下一关</button><button class="btn ghost" id="againBtn">再来一次</button><button class="btn ghost" id="menu2Btn">选择关卡</button></div></div>
+<div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><p id="pauseInfo"></p><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="restartBtn">重新开始</button><button class="btn ghost" id="menuBtn">自由选择</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
+<div class="overlay hidden" id="overScr"><h2 id="overH">过关</h2><div id="overStars"></div><div class="score" id="finalScore">0</div><p id="overText"></p><div class="rowbtns"><button class="btn" id="nextBtn">下一关</button><button class="btn ghost" id="againBtn">再来一次</button><button class="btn ghost" id="menu2Btn">自由选择</button></div></div>
 <div id="toast"></div>
 
 <script>
@@ -2303,16 +2303,23 @@ const Kit=(function(){
   let tt=0;K.toast=function(msg,ms){const t=$('toast');t.textContent=msg;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),ms||1300);};
   K.vibrate=function(ms){try{if(window.NativeBridge&&window.NativeBridge.vibrate)window.NativeBridge.vibrate(ms);else if(navigator.vibrate)navigator.vibrate(ms);}catch(e){}};
   K.isBoss=i=>(cfg.boss||[]).includes(i+1);
-  K.unlocked=i=>i===0||(P.stars[i-1]||0)>0;
+  K.unlocked=i=>i>=0&&i<cfg.levels;
   function stars(n){return '★★★'.slice(0,n)+'☆☆☆'.slice(0,3-n);}
   K.starStr=stars;
+  function recommended(){
+    for(let i=0;i<cfg.levels;i++)if(!P.stars[i]&&K.unlocked(i)&&!K.isBoss(i))return i;
+    return Math.min(cfg.levels-1,Math.max(0,P.recent|0));
+  }
   function renderLevels(){
+    const focus=recommended();
     const g=$('lvgrid');g.innerHTML='';
     for(let i=0;i<cfg.levels;i++){const b=document.createElement('button');b.className='lvl';const ok=K.unlocked(i);
+      if(i===focus){b.style.outline='2px solid currentColor';b.style.outlineOffset='-3px';}
+      b.title='第 '+(i+1)+'关'+(P.best[i]?' · 最佳 '+P.best[i]:'');
       const lab=cfg.label?cfg.label(i):String(i+1);
       b.innerHTML=(ok?(K.isBoss(i)?'👑':'')+lab:'🔒')+'<small>'+(ok?stars(P.stars[i]||0):'&nbsp;')+'</small>';
       if(!ok)b.disabled=true;b.addEventListener('click',()=>{K.sfx('tap');go(i);});g.appendChild(b);}
-    $('lvlInfo').textContent='⭐ '+K.totalStars()+'/'+cfg.levels*3+'   💰 '+P.coins+(K.hs()?'   🏆 '+K.hs():'');
+    $('lvlInfo').textContent='任选 · 推荐第 '+(focus+1)+'关 · '+'⭐ '+K.totalStars()+'/'+cfg.levels*3+'   💰 '+P.coins+(K.hs()?'   🏆 '+K.hs():'');
     $('lvlNote').textContent=cfg.note?cfg.note():'';
     const s=$('shop');s.innerHTML='';
     (cfg.ups||[]).forEach(u=>{const lv=K.up(u.k),max=u.max,cost=lv<max?u.cost(lv):0,b=document.createElement('button');b.className='ghost';
@@ -2324,22 +2331,40 @@ const Kit=(function(){
     s.classList.toggle('hidden',!(cfg.ups||[]).length);
   }
   K.menu=function(){K.state='menu';cfg.stop&&cfg.stop();['startScr','overScr','pauseOv','tutScr'].forEach(i=>show(i,false));renderLevels();show('lvlScr',true);};
-  function go(i){K.lv=i;['startScr','overScr','pauseOv','lvlScr','tutScr'].forEach(x=>show(x,false));K.state='play';
-    if(K.isBoss(i))setTimeout(()=>{K.sfx('boss');K.toast('👑 首领关：'+(cfg.bossName?cfg.bossName(i):'强敌来袭'),1800);},60);
+  // A result belongs to the round that scheduled it. Hold it while paused.
+  let resultTimer=0, pendingResult=null;
+  K.afterRound=(finish,delay)=>{
+    clearTimeout(resultTimer);
+    resultTimer=setTimeout(()=>{
+      if(K.state==='pause') pendingResult=finish;
+      else if(K.state==='play') finish();
+    },delay);
+  };
+  function go(i){
+    clearTimeout(resultTimer);pendingResult=null;
+    K.lv=i;P.recent=i;save();
+
+    ['startScr','overScr','pauseOv','lvlScr','tutScr'].forEach(x=>show(x,false));K.state='play';
+    if(K.isBoss(i))setTimeout(()=>{K.sfx('boss');K.toast('👑 特别挑战：'+(cfg.bossName?cfg.bossName(i):'强敌来袭'),1800);},60);
     else K.sfx('tap');cfg.start(i);}
+  function nextStage(i){
+    // Named variants stay reachable on the selection screen.
+    i++;while(i<cfg.levels&&K.isBoss(i))i++;
+    return i;
+  }
   K.go=go;
   function tutShow(){const t=cfg.tut[tutI];$('tutH').textContent=t[0];$('tutP').innerHTML=t[1];$('tutPic').textContent=t[2]||'';$('tutStep').textContent=(tutI+1)+' / '+cfg.tut.length;$('tutNext').textContent=tutI===cfg.tut.length-1?'明白了，发车！':'下一步';}
   K.tutorial=function(then){tutI=0;tutThen=then;['startScr','lvlScr'].forEach(x=>show(x,false));tutShow();show('tutScr',true);};
   function tutEnd(){show('tutScr',false);P.tut=1;save();(tutThen||K.menu)();}
-  K.pause=function(){if(K.state!=='play')return;K.state='pause';cfg.pause&&cfg.pause();$('pauseInfo').textContent=(cfg.label?'第 '+cfg.label(K.lv):'第 '+(K.lv+1))+' 关'+(K.isBoss(K.lv)?' · 首领关':'');show('pauseOv',true);};
-  K.resume=function(){if(K.state!=='pause')return;K.state='play';show('pauseOv',false);cfg.resume&&cfg.resume();};
+  K.pause=function(){if(K.state!=='play')return;K.state='pause';cfg.pause&&cfg.pause();$('pauseInfo').textContent=(cfg.label?'第 '+cfg.label(K.lv):'第 '+(K.lv+1))+' 关'+(K.isBoss(K.lv)?' · 特别挑战':'');show('pauseOv',true);};
+  K.resume=function(){if(K.state!=='pause')return;K.state='play';show('pauseOv',false);cfg.resume&&cfg.resume();const finish=pendingResult;pendingResult=null;if(finish)finish();};
   K.win=function(st,score,text){if(K.state!=='play')return;K.state='over';st=Math.max(1,Math.min(3,st|0));const i=K.lv;
     const old=P.stars[i]||0,gain=st*4+(old?0:6)+(K.isBoss(i)?8:0)+(cfg.coinBonus?cfg.coinBonus(i,st,score):0);P.coins+=gain;
     if(st>old)P.stars[i]=st;if((score||0)>(P.best[i]||0))P.best[i]=score;
     const tot=P.best.reduce((a,b)=>a+(b||0),0);if(tot>K.hs())UI.storageSet(key('hs'),tot);save();
     $('overH').textContent=K.isBoss(i)?'👑 暴雪平息！':'🎉 街区畅通！';$('overStars').textContent=stars(st);$('finalScore').textContent=score||0;
     $('overText').innerHTML=(text||'')+'<br>💰 +'+gain+'　本关最佳 '+(P.best[i]||0);
-    const hasNext=i+1<cfg.levels;$('nextBtn').classList.toggle('hidden',!hasNext);if(hasNext)$('nextBtn').textContent=K.isBoss(i+1)?'👑 挑战首领':'下一关';
+    const hasNext=nextStage(i)<cfg.levels;$('nextBtn').classList.toggle('hidden',!hasNext);if(hasNext)$('nextBtn').textContent='下一关';
     show('overScr',true);K.sfx('win');cfg.stop&&cfg.stop();};
   K.lose=function(text,score){if(K.state!=='play')return;K.state='over';const gain=Math.min(3,K.lv>0?2:1);P.coins+=gain;save();
     $('overH').textContent='💥 清雪受阻';$('overStars').textContent='☆☆☆';$('finalScore').textContent=score||0;
@@ -2347,7 +2372,11 @@ const Kit=(function(){
     $('nextBtn').classList.add('hidden');show('overScr',true);K.sfx('lose');K.vibrate(120);cfg.stop&&cfg.stop();};
   K.init=function(c){cfg=c;load();setMute(UI.storageGet('g100_mute')==='1');
     document.querySelectorAll('.muteBtn,#muteBtn,#soundBtn').forEach(b=>b.addEventListener('click',()=>{setMute(!muted);if(!muted)K.sfx('tap');}));
-    $('startBtn').addEventListener('click',()=>{K.sfx('tap');if(!P.tut)K.tutorial(K.menu);else K.menu();});
+    $('startBtn').onclick=()=>{
+      const launch=()=>go(recommended());
+      if(!P.tut&&cfg.tut&&cfg.tut.length)K.tutorial(launch);else launch();
+    };
+    $('browseBtn').onclick=K.menu;
     $('tutNext').addEventListener('click',()=>{K.sfx('tap');if(tutI<cfg.tut.length-1){tutI++;tutShow();}else tutEnd();});
     $('tutSkip').addEventListener('click',tutEnd);
     $('howBtn').addEventListener('click',()=>K.tutorial(K.menu));
@@ -2359,7 +2388,7 @@ const Kit=(function(){
     $('restartBtn').addEventListener('click',()=>go(K.lv));
     $('menuBtn').addEventListener('click',K.menu);$('menu2Btn').addEventListener('click',K.menu);
     $('againBtn').addEventListener('click',()=>go(K.lv));
-    $('nextBtn').addEventListener('click',()=>go(Math.min(cfg.levels-1,K.lv+1)));
+    $('nextBtn').addEventListener('click',()=>go(Math.min(cfg.levels-1,nextStage(K.lv))));
     document.addEventListener('visibilitychange',()=>{if(document.hidden)K.pause();});
     const bl=$('bestLine');if(bl)bl.textContent=P.stars.length?('进度 ⭐'+K.totalStars()+'/'+cfg.levels*3+(K.hs()?' · 🏆 '+K.hs():'')):'首次游玩会有简短教程';
     window.__T=window.__T||{};window.__T.kit=K;};
@@ -2794,10 +2823,10 @@ function endLv(won,why,instant){
     const st=lives>=3?3:lives>=2?2:1;
     const msg=bossUnit?'成功击败暴雪首领「'+bossUnit.name+'」并打通全镇道路！':'小镇积雪清理完毕，所有被困车辆均已获救！';
     if(instant)Kit.win(st,score,msg);
-    else setTimeout(()=>Kit.win(st,score,msg),220);
+    else Kit.afterRound(()=>Kit.win(st,score,msg),220);
   }else{
     if(instant)Kit.lose(why||'清雪救援受阻',score);
-    else setTimeout(()=>Kit.lose(why||'清雪救援受阻',score),220);
+    else Kit.afterRound(()=>Kit.lose(why||'清雪救援受阻',score),220);
   }
 }
 
@@ -3022,7 +3051,7 @@ function layout(){
 addEventListener('resize',layout);layout();
 
 $('startH').textContent='🚜 铲雪车';
-$('startP').innerHTML='15 关暴雪小镇清雪救援行动：驾驶重型铲雪车打通冰封街道！<br>铲除深厚雪堆、解救SOS被困车辆🚗，前往🚛回收站或释放「🔥热力融雪」倾倒车斗并融化黑冰🧊，迎战三大寒冬首领！';
+$('startP').innerHTML='15 关暴雪小镇清雪救援行动：驾驶重型铲雪车打通冰封街道！<br>铲除深厚雪堆、解救SOS被困车辆🚗，前往🚛回收站或释放「🔥热力融雪」倾倒车斗并融化黑冰🧊，迎战三大寒冬特别挑战！';
 
 Kit.init({
   id:'snowplow',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,

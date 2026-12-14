@@ -2218,7 +2218,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <canvas id="cv"></canvas>
   <p class="hint" id="hint">点空地种仙人掌（耗水），点仙人掌浇水促生长</p>
 </div>
-<div class="overlay" id="startScr"><h1>🌵 沙漠仙人掌</h1><p>点空地种植仙人掌（1 水），点仙人掌浇水（1 水）加速生长。<br>仙人掌三阶段：幼苗→成株→🌵成熟；成熟结果，点击收获 +5 分。<br>每轮结束有沙尘暴：幼苗会被吹走，成熟大仙人掌庇护周围 8 格！<br>第 5/10 波是「百年沙暴」：只有浇透（耐久≥2）的成熟株能活。<br>布局+用水=核心策略；白天结果、夜晚长得快。金币可加固/扩水窖。</p><button class="btn" id="startBtn">开始游戏</button></div>
+<div class="overlay" id="startScr"><h1>🌵 沙漠仙人掌</h1><p>点空地种植仙人掌（1 水），点仙人掌浇水（1 水）加速生长。<br>仙人掌三阶段：幼苗→成株→🌵成熟；成熟结果，点击收获 +5 分。<br>每轮结束有沙尘暴：幼苗会被吹走，成熟大仙人掌庇护周围 8 格！<br>每 5 波是「百年沙暴」：只有浇透（耐久≥2）的成熟株能活。<br>布局+用水=核心策略；白天结果、夜晚长得快。金币可加固/扩水窖。</p><button class="btn" id="startBtn">无尽绿洲</button><button class="btn ghost" id="tenBtn">十波挑战</button></div>
 <div class="overlay hidden" id="pauseOv"><h1>⏸ 已暂停</h1><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="quitBtn">重新开始</button></div>
 <div class="overlay hidden" id="waveOv"><h1 id="waveTitle">第 1 波 · 顶住了！</h1><p id="waveText"></p><div class="shoprow">
 <button class="btn" id="upRootBtn"></button>
@@ -2254,7 +2254,7 @@ function toast(t){msg=t;msgT=2.4;}
 function cellXY(i){const r=Math.floor(i/N),c=i%N;return{x:OX+c*CELL+CELL/2,y:OY+r*CELL+CELL/2};}
 function neighbors(i){const r=Math.floor(i/N),c=i%N,res=[];for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){if(!dr&&!dc)continue;const nr=r+dr,nc=c+dc;if(nr>=0&&nr<N&&nc>=0&&nc<N)res.push(nr*N+nc);}return res;}
 function updateHint(){const ph=phase==='build'?(isDay?'☀ 白天·结果中':'🌙 夜晚·生长加速'):(phase==='warn'?'⚠ 沙尘暴 '+Math.ceil(phaseT)+'s 后到':(phase==='aftermath'?'🌪 沙尘暴过后·看清谁被吹走':'🌪 沙尘暴！'));
- $('hint').textContent='第'+wave+'/10 波 · '+ph+' · 💧'+water+'/'+waterMax+' · 金币'+prog.coins;}
+ $('hint').textContent='第'+wave+(survival?'':'/10')+' 波 · '+ph+' · 💧'+water+'/'+waterMax+' · 金币'+prog.coins;}
 function newGame(){score=0;$('score').textContent=0;prog.coins=0;wave=1;waterMax=6+prog.wellLv*2;startWave(1);}
 function startWave(w){wave=w;
  const fresh=w<=1||!cells||cells.length!==N*N;
@@ -2268,7 +2268,8 @@ function pause(){if(state!=='play')return;state='pause';show('pauseOv',true);}
 function resume(){if(state!=='pause')return;state='play';last=performance.now();show('pauseOv',false);}
 function gameOver(title,text){state='over';if(score>best){best=score;UI.storageSet('g100_cactus_hs',best);$('best').textContent=best;}
  $('overTitle').textContent=title;$('finalScore').textContent=score;$('overText').textContent=text+' · 最佳 '+best;show('overScr',true);beep(220,.4,'triangle');}
-$('startBtn').addEventListener('click',newGame);
+let survival=false;
+$('startBtn').onclick=()=>{survival=true;newGame();};$('tenBtn').onclick=()=>{survival=false;newGame();};
 $('againBtn').addEventListener('click',newGame);
 $('pauseBtn').addEventListener('click',()=>state==='play'?pause():resume());$('resumeBtn').addEventListener('click',resume);
 $('quitBtn').addEventListener('click',()=>{show('pauseOv',false);newGame();});
@@ -2298,7 +2299,7 @@ $('upWellBtn').addEventListener('click',()=>{if(prog.coins<20){toast('金币不�
 $('waveNextBtn').addEventListener('click',()=>{show('waveOv',false);startWave(wave+1);});
 // ---- 沙尘暴结算 ----
 function stormOutlook(){
- const big=wave===5||wave===10;
+ const big=wave%5===0;
  const matureIdx=new Set();cells.forEach((c,i)=>{if(c.st===2&&!c.blown)matureIdx.add(i);});
  return cells.map((c,i)=>{
   if(!c||c.st<0)return null;
@@ -2309,7 +2310,7 @@ function stormOutlook(){
   return 'safe';
  });
 }
-function resolveStorm(){const big=wave===5||wave===10;let lost=0;blown=[];
+function resolveStorm(){const big=wave%5===0;let lost=0;blown=[];
  const matureIdx=new Set();cells.forEach((c,i)=>{if(c.st===2)matureIdx.add(i);});
  for(let i=0;i<cells.length;i++){const c=cells[i];if(c.st<0)continue;
   const prot=neighbors(i).some(j=>matureIdx.has(j));
@@ -2322,7 +2323,7 @@ function resolveStorm(){const big=wave===5||wave===10;let lost=0;blown=[];
 function endWave(lost){const bonus=20*wave;score+=bonus;$('score').textContent=score;
  const alive=cells.filter(c=>c.st>=0).length;
  if(alive===0){gameOver('🌪 绿洲被吞没了','第 '+wave+' 波沙尘暴后没有仙人掌存活。得分 '+score);return;}
- if(wave>=10){gameOver('🏆 沙漠守护者！','顶住了全部 10 波沙尘暴！得分 '+score+'，金币 '+prog.coins);return;}
+ if(!survival&&wave>=10){gameOver('🏆 沙漠守护者！','顶住了全部 10 波沙尘暴！得分 '+score+'，金币 '+prog.coins);return;}
  $('waveTitle').textContent='第 '+wave+' 波 · 顶住了！';
  $('waveText').textContent='被吹走 '+lost+' 株 · +'+bonus+' 分 · 存活 '+alive+' 株';
  refreshShop();show('waveOv',true);state='wave';beep(880,.2);}

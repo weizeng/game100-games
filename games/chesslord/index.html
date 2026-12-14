@@ -2229,7 +2229,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="stagebox" id="box"><canvas id="cv"></canvas></div>
   <div class="ctl"><button class="btn ghost" id="undoBtn">悔棋<small>3</small></button><button class="btn ghost" id="hintBtn">提示<small>2</small></button><button class="btn ghost" id="resignBtn">认输<small>&nbsp;</small></button></div>
 </div>
-<div class="overlay" id="startScr"><h1>棋王之路</h1><p>国际象棋闯关：15 位对手棋力逐级提升，<br>前几关对手会让子，后面是全力以赴的搜索引擎。<br>第 5、10、15 关首领：铁骑统领、双后女王、棋王！<br>不悔棋、不用提示获胜拿满 ★★★，星星能解锁更多提示次数。</p><p id="bestLine" style="text-align:center"></p><button class="btn" id="startBtn">开始对弈</button></div>
+<div class="overlay" id="startScr"><h1>棋王之路</h1><p>选择对手练习国际象棋。可以先从让子局入门，再尝试完整阵容。</p><p id="bestLine" style="text-align:center"></p><button class="btn" id="startBtn">开始对弈</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo" style="text-align:center"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns" id="lvlBtns"><button class="btn ghost" id="howBtn">玩法说明</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
 <div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="restartBtn">重新开始</button><button class="btn ghost" id="menuBtn">选关</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
@@ -2268,7 +2268,7 @@ function legacyBest(v){const k='g100_'+GID+'_hs';let o=0;try{o=parseInt(UI.stora
 // ---- 通用：关卡菜单 / 星数 / 平面兜底画法 ----
 function sumStars(sv){return (sv.stars||[]).reduce((a,b)=>a+(b||0),0);}
 function levelMenu(LV,sv,pick,info,isOpen){const gr=$('lvgrid');gr.innerHTML='';$('lvlInfo').innerHTML=info||('★'+sumStars(sv)+' / '+LV.length*3+' · 👑 为首领关');
- LV.forEach((l,i)=>{const b=document.createElement('button');b.className='lvl';const open=isOpen?isOpen(i):(i===0||(sv.stars[i-1]||0)>0||(sv.stars[i]||0)>0);b.disabled=!open;b.innerHTML=(open?(l.boss?'👑':i+1):'🔒')+'<small>'+(open?starStr(sv.stars[i]||0):'')+'</small>';b.onclick=()=>{tone(660,.08,'triangle');pick(i);};gr.appendChild(b);});
+ LV.forEach((l,i)=>{const b=document.createElement('button');b.className='lvl';const open=true;b.innerHTML=(open?(l.boss?'👑':i+1):'🔒')+'<small>'+(open?starStr(sv.stars[i]||0):'')+'</small>';b.onclick=()=>{tone(660,.08,'triangle');pick(i);};gr.appendChild(b);});
  ['overScr','pauseOv','tutScr','startScr'].forEach(i=>show(i,false));show('lvlScr',true);}
 function box3d(c,x,y,w,h,col,r){if(FX)FX.tile(c,Math.round(x),Math.round(y),Math.round(w),Math.round(h),col,r);else{c.fillStyle=col;rr(c,x,y,w,h,r==null?6:r);c.fill();}}
 function ball3d(c,x,y,r,col){r=Math.round(r);if(FX)FX.orb(c,x,y,r,col);else{c.fillStyle=col;c.beginPath();c.arc(x,y,r,0,7);c.fill();}}
@@ -2360,7 +2360,7 @@ const LV=[
 let save=Store.get('save',{stars:[],tut:0});
 const totStars=()=>sumStars(save);const hintMax=()=>2+Math.floor(totStars()/9);
 let G=null,li=0,state='menu',sel=-1,targets=[],lastMv=null,hintMv=null,thinking=false,FAST=false,sparks=[],anim=null,capW=[],capB=[];
-function startLevel(i){li=i;const L=LV[i];const st=mkState(START);for(const s of L.rm||[])st.b[s]='';for(const[k,v]of Object.entries(L.set||{}))st.b[+k]=v;for(const s of L.me||[])st.b[s]='';
+function startLevel(i){save.lastPlayed=i;Store.set('save',save);refreshReplay();li=i;const L=LV[i];const st=mkState(START);for(const s of L.rm||[])st.b[s]='';for(const[k,v]of Object.entries(L.set||{}))st.b[+k]=v;for(const s of L.me||[])st.b[s]='';
  if(st.b[0]!=='r')st.cr.q=0;if(st.b[7]!=='r')st.cr.k=0;if(st.b[56]!=='R')st.cr.Q=0;if(st.b[63]!=='R')st.cr.K=0;
  G={st,undo:3,hint:hintMax(),usedUndo:0,usedHint:0,moves:0,rep:{}};sel=-1;targets=[];lastMv=null;hintMv=null;thinking=false;capW=[];capB=[];
  ['lvlScr','overScr','pauseOv','tutScr','startScr'].forEach(x=>show(x,false));state='play';hud();toast(L.n+'：'+L.tip,2600);tone(523,.1,'triangle');}
@@ -2420,6 +2420,10 @@ function render(dt){stage(ctx,W,H,'#6b3f1d','#2a160a');
 function openLevels(){state='menu';levelMenu(LV,save,startLevel,'★'+totStars()+' / 45 · 每局提示 '+hintMax()+' 次（每 9★ +1）· 👑 首领');}
 function showTut(done){tutorial([['♟ 基本走法','王走一格；后走直线与斜线任意格；车走直线；象走斜线；马走「日」字可越子；兵向前一格（首步可两格），斜前方吃子。'],['🏰 特殊规则','王车易位：王与车都未动过、中间无子且王不被攻击时，点王再点两格外即可。吃过路兵与兵升变（自动升为后）都已支持。'],['🎯 胜负','将死对方的王获胜；逼和、三次重复与子力不足为和棋。点选己方棋子会显示可走位置，红圈表示可以吃子。'],['⭐ 星级','不用悔棋和提示获胜 ★★★，帮助 ≤2 次 ★★，其他 ★。前几关对手让子，越往后越强，第 5/10/15 关是首领。']],done);}
 $('howBtn').onclick=()=>{show('lvlScr',false);showTut(openLevels);};
+const replay=document.createElement('button');
+replay.className='btn ghost';$('startBtn').after(replay);
+function refreshReplay(){replay.hidden=!Number.isInteger(save.lastPlayed);replay.textContent='重玩上次 · 第 '+(save.lastPlayed+1)+' 局';}
+refreshReplay();replay.onclick=()=>{audio();show('startScr',false);startLevel(save.lastPlayed);};
 $('startBtn').onclick=()=>{audio();show('startScr',false);if(!save.tut){showTut(()=>{save.tut=1;Store.set('save',save);startLevel(0);});}else openLevels();};
 $('bestLine').textContent=totStars()?'已获得 ★'+totStars()+' / 45':'';
 function pause(){if(state==='play'){state='pause';show('pauseOv',true);}}

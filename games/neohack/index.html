@@ -2273,7 +2273,7 @@ let save=Store.get('save',{stars:[],coins:0,best:0,tut:0,up:{trace:0,hint:0,shie
 let state='menu',li=0,L=null,nodes=[],seq=[],idx=0,trace=0,phase=0,showT=0,ice=[],hints=0,shields=0,slow=0,score=0,lvScore=0,t=0,sparks=[],flash=[],FAST=false,hintN=-1,CS=0,BX=0,BY=0,mist=0;
 const UPS=[{k:'trace',n:'🧬 反追踪',d:'追踪速度 -8%',c:40,max:5},{k:'hint',n:'💡 后门',d:'每关 +1 次提示',c:30,max:3},{k:'shield',n:'🛡️ 防护盾',d:'每关抵挡 1 次失误',c:60,max:2}];
 function rng(){return Math.random();}
-function startLevel(i){li=i;L=LV[i];phase=0;trace=0;hints=1+save.up.hint;shields=save.up.shield;lvScore=0;t=0;mist=0;state='play';ice=[];for(let k=0;k<L.ice;k++)ice.push({x:Math.random()*L.n,y:Math.random()*L.n,vx:(Math.random()<.5?-1:1)*(.6+k*.2),vy:(Math.random()<.5?-1:1)*.5});
+function startLevel(i){save.lastPlayed=i;Store.set('save',save);refreshReplay();li=i;L=LV[i];phase=0;trace=0;hints=1+save.up.hint;shields=save.up.shield;lvScore=0;t=0;mist=0;state='play';ice=[];for(let k=0;k<L.ice;k++)ice.push({x:Math.random()*L.n,y:Math.random()*L.n,vx:(Math.random()<.5?-1:1)*(.6+k*.2),vy:(Math.random()<.5?-1:1)*.5});
  CS=Math.floor(330/L.n);BX=(W-CS*L.n)/2;BY=128;newPhase();['lvlScr','overScr','pauseOv','startScr'].forEach(k=>show(k,false));fit();renderTools();hud();if(!FAST)toast(NAMES[i],1500);}
 function newPhase(){const n=L.n,pool=[];for(let k=1;k<=n*n;k++)pool.push(k);for(let k=pool.length-1;k>0;k--){const j=Math.random()*(k+1)|0;[pool[k],pool[j]]=[pool[j],pool[k]];}
  const pos=pool.map((_,k)=>k);for(let k=pos.length-1;k>0;k--){const j=Math.random()*(k+1)|0;[pos[k],pos[j]]=[pos[j],pos[k]];}nodes=pool.map((num,k)=>({num,x:pos[k]%n,y:pos[k]/n|0,lit:0,fw:0,bad:0}));const len=L.len;seq=pool.slice(0,len);for(const nd of nodes)if(pool.indexOf(nd.num)>=len&&pool.indexOf(nd.num)<len+L.fw)nd.fw=1;
@@ -2321,11 +2321,15 @@ function draw(dt){if(FX)FX.stage(ctx,W,H,'#0e3a4a','#03141c');else{ctx.fillStyle
  if(li===0&&idx===0&&state==='play')otxt(ctx,'按顺序点击：'+seq.join(' → '),W/2,BY+CS*L.n+20,13,'#ffe066');}
 // ---------- 菜单 ----------
 function openLevels(){state='menu';['overScr','pauseOv'].forEach(i=>show(i,false));const gr=$('lvgrid');gr.innerHTML='';$('lvlInfo').textContent='★'+save.stars.reduce((a,b)=>a+(b||0),0)+' / 60 · 💾'+save.coins+' · 最高分 '+Math.max(save.best,legacyBest());
- LV.forEach((l,i)=>{const b=document.createElement('button');b.className='lvl';const open=i===0||(save.stars[i-1]||0)>0||(save.stars[i]||0)>0;b.disabled=!open;b.innerHTML=(open?(l.boss?'👑':i+1):'🔒')+'<small>'+(open?starStr(save.stars[i]||0):'')+'</small>';b.title=NAMES[i];b.onclick=()=>{tone(660,.08,'triangle');score=0;startLevel(i);};gr.appendChild(b);});
+ LV.forEach((l,i)=>{const b=document.createElement('button');b.className='lvl';const open=true;b.innerHTML=(open?(l.boss?'👑':i+1):'🔒')+'<small>'+(open?starStr(save.stars[i]||0):'')+'</small>';b.title=NAMES[i];b.onclick=()=>{tone(660,.08,'triangle');score=0;startLevel(i);};gr.appendChild(b);});
  const sh=$('shop');sh.innerHTML='';for(const u of UPS){const lv=save.up[u.k],cost=u.c*(lv+1);const b=document.createElement('button');b.className='ghost';b.disabled=lv>=u.max||save.coins<cost;b.innerHTML=u.n+' '+lv+'<br><small>'+(lv>=u.max?'已满级':u.d+' 💾'+cost)+'</small>';b.onclick=()=>{save.coins-=cost;save.up[u.k]++;Store.set('save',save);tone(880,.1,'triangle');openLevels();};sh.appendChild(b);}
  show('lvlScr',true);hud();}
 function showTut(done){tutorial([['🖥️ 入侵序列','按上方序列的顺序点击网格里的数字节点。🔥 是防火墙，点到会大幅增加追踪。'],['🚨 追踪条','追踪条会随时间上涨，点错也会上涨，满 100% 就失败。越快越准，星越多。'],['🧠 进阶防御','第 6 关起序列只显示几秒要靠记忆；之后节点会在每次点亮后重排；👁️ ICE 巡逻经过的节点不能点；🔒 加密节点要等相邻节点点亮才显示。'],['💾 数据币','每次入侵获得数据币，在目标列表里购买反追踪、后门提示、护盾等永久升级。']],done);}
 $('howBtn').onclick=()=>{show('lvlScr',false);showTut(openLevels);};
+const replay=document.createElement('button');
+replay.className='btn ghost';$('startBtn').after(replay);
+function refreshReplay(){replay.hidden=!Number.isInteger(save.lastPlayed);replay.textContent='重玩上次 · 第 '+(save.lastPlayed+1)+' 关';}
+refreshReplay();replay.onclick=()=>{audio();show('startScr',false);score=0;startLevel(save.lastPlayed);};
 $('startBtn').onclick=()=>{audio();show('startScr',false);if(!save.tut){showTut(()=>{save.tut=1;Store.set('save',save);score=0;startLevel(0);});}else openLevels();};
 $('bestLine').textContent='最高分 '+Math.max(save.best,legacyBest());
 function pause(){if(state==='play'){state='pause';show('pauseOv',true);}}

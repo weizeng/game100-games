@@ -2227,7 +2227,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="stagebox"><canvas id="cv"></canvas></div>
   <p class="hint" id="hint">点屏幕落块 · 叠到目标层</p>
 </div>
-<div class="overlay" id="startScr"><h1>🧱 叠叠乐</h1><p>左右移动的方块，点击落下叠高。<br>未对齐部分会切掉，完全错过则失败。<br>第 5/10/15 关迎战摇摆塔！</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
+<div class="overlay" id="startScr"><h1>🧱 叠叠乐</h1><p>抓准时机点击叠高，完全对齐保留宽度，打偏会切掉突出部分。</p><p id="bestLine"></p><button class="btn" id="startBtn">无尽模式</button><button class="btn ghost" id="levelsBtn">闯关挑战</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
@@ -2257,7 +2257,12 @@ if(!prog.stars)prog.stars={};if(prog.coins==null)prog.coins=0;if(prog.unlock==nu
 if(!prog.seenTut)prog.seenTut=0;
 const LEGACY={missile:'g100_missile_hi',cannon:'g100_cannon_hi',sleigh:'g100_sleigh_best',stack:'stack_best'};
 if(LEGACY['stack']&&!UI.storageGet(HK)){const v=+UI.storageGet(LEGACY['stack'])||0;if(v)UI.storageSet(HK,String(v));}
-let best=+UI.storageGet(HK)||0;$('best').textContent=best;$('bestLine').textContent='解锁 '+prog.unlock+'/15 · 币 '+prog.coins;
+let best=+UI.storageGet(HK)||0;$('best').textContent=best;
+let endless=false;
+const runKey='g100_stack_endless';
+const record=()=>Number(UI.storageGet(runKey))||0;
+function updateBest(){$('bestLine').textContent='无尽最佳 · '+record()+' 分';}
+updateBest();
 const TOTAL=15;
 let state='menu',lvl=1,score=0,sparks=[],last=performance.now(),boss=false;
 
@@ -2265,16 +2270,34 @@ const TUT=[['落块','点屏幕让移动中的方块落下。','🧱'],['切割'
 const SHOP=[{k:'tolLv',name:'宽容',max:3,cost(){return 35+(prog.tolLv|0)*28;},desc(){return '完美判定放宽'}},{k:'slowLv',name:'减速',max:3,cost(){return 40+(prog.slowLv|0)*30;},desc(){return '移动略慢'}},{k:'lifeLv',name:'额外命',max:2,cost(){return 45+(prog.lifeLv|0)*35;},desc(){return '容错+1'}}];
 const BH=26;let tower=[],mover=null,falling=[],need=0,height=0,miss=0,camY=0,sideT=1,rng,t=0;
 function hue(l){return (190+l*9)%360;}
-function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];height=0;miss=0;camY=0;sideT=1;t=0;rng=mulberry32(n*3301+1);need=6+Math.min(10,lvl)+(boss?4:0);const w0=Math.min(W*0.58,210);tower=[{x:(W-w0)/2,w:w0,y:H-90-BH,hue:hue(0)}];resetMover();falling=[];show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent=boss?'👑 摇摆塔：落点抖动':'点屏幕落块';}
+function startLevel(n,continuous=false){
+  endless=continuous;
+  $('best').textContent=endless?record():best;
+  for(const id of ['menuBtn','menu2Btn'])$(id).textContent=endless?'返回首页':'选关';
+  show('nextBtn',!endless);
+  lvl=n|0;boss=lvl%5===0;score=0;sparks=[];height=0;miss=0;falling=[];camY=0;sideT=1;t=0;rng=endless?Math.random:mulberry32(n*3301+1);need=6+Math.min(10,lvl)+(boss?4:0);const w0=Math.min(W*0.58,210);tower=[{x:(W-w0)/2,w:w0,y:H-90-BH,hue:hue(0)}];resetMover();falling=[];show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent=boss?'👑 摇摆塔：落点抖动':'点屏幕落块';}
 function resetMover(){const prev=tower[tower.length-1];mover={w:prev.w,phase:sideT>0?Math.PI/2:-Math.PI/2,x:0,y:0};sideT*=-1;}
 function drop(){if(state!=='play'||!mover)return;const prev=tower[tower.length-1];const mx=mover.x,mw=mover.w;const L=Math.max(prev.x,mx),R=Math.min(prev.x+prev.w,mx+mw);
   if(R-L<1){miss++;beep(160,.25,'sawtooth');if(miss>=2+(prog.lifeLv|0))return lose('叠歪了');resetMover();return;}
   const tol=4+(prog.tolLv|0)*3;const off=mx-prev.x;let nx,Lw,perfect=Math.abs(off)<tol;
   if(perfect){nx=prev.x;Lw=prev.w;score+=3;}else{nx=L;Lw=R-L;score+=1;const cw=off>0?(mx+mw-R):(L-mx);const cxp=off>0?R:mx;if(cw>0.5)falling.push({x:cxp,w:cw,y:prev.y-BH,vy:-50,vx:off>0?70:-70,rot:0,vr:off>0?2.5:-2.5,hue:hue(height),alpha:1});}
-  tower.push({x:nx,w:Lw,y:prev.y-BH,hue:hue(height)});height++;$('score').textContent=score;beep(perfect?990:520,.07);if(FX)FX.burst(sparks,nx+Lw/2,prev.y-BH+camY,'#ffd54f',perfect?12:6);resetMover();if(height>=need)win();}
+  tower.push({x:nx,w:Lw,y:prev.y-BH,hue:hue(height)});height++;if(tower.length>40)tower.shift();$('score').textContent=score;beep(perfect?990:520,.07);if(FX)FX.burst(sparks,nx+Lw/2,prev.y-BH+camY,'#ffd54f',perfect?12:6);resetMover();if(!endless&&height>=need)win();}
 function win(){if(state!=='play')return;const stars=miss===0?3:miss===1?2:1;finishWin(stars,40+stars*12+(boss?45:0)+height*2,'叠到云端！');}
-function lose(msg){if(state!=='play')return;finishLose(msg);}
-function update(dt){t+=dt;if(!mover)return;const prev=tower[tower.length-1];const spd=(1.9+lvl*0.1+(boss?0.55:0))*(1-(prog.slowLv|0)*0.1);mover.phase+=dt*spd;const cx=(W-mover.w)/2,amp=(W-mover.w)/2+26;mover.x=cx+amp*Math.sin(mover.phase)+(boss?Math.sin(t*5)*8:0);mover.y=prev.y-BH;
+function lose(msg){
+  if(state!=='play')return;
+  show('nextBtn',false);
+  if(endless){
+    state='over';
+    const points=Math.floor(score),old=record();
+    if(points>old)UI.storageSet(runKey,points);
+    $('best').textContent=record();updateBest();
+    $('overH').textContent=points>old?'新纪录！':'本局结束';
+    $('finalScore').textContent=points;
+    $('overText').textContent=msg+' · 最佳 '+record()+' 分';
+    show('overScr',true);beep(160,.3,'triangle');return;
+  }
+  finishLose(msg);}
+function update(dt){t+=dt;if(!mover)return;const prev=tower[tower.length-1];const spd=(1.9+lvl*0.1+(endless?Math.min(1.35,height*.035):0)+(boss?0.55:0))*(1-(prog.slowLv|0)*0.1);mover.phase+=dt*spd;const cx=(W-mover.w)/2,amp=(W-mover.w)/2+26;mover.x=cx+amp*Math.sin(mover.phase)+(boss?Math.sin(t*5)*8:0);mover.y=prev.y-BH;
   const topY=tower[tower.length-1].y;const target=Math.max(0,H*0.38-topY);camY+=(target-camY)*Math.min(1,dt*3.5);
   for(let i=falling.length-1;i>=0;i--){const f=falling[i];f.vy+=2200*dt;f.x+=f.vx*dt;f.y+=f.vy*dt;f.rot+=f.vr*dt;f.alpha-=dt*0.5;if(f.y+camY>H+60||f.alpha<=0)falling.splice(i,1);}}
 cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault();drop();});
@@ -2283,7 +2306,7 @@ function drawBlock(x,y,w,hueV,alpha){ctx.save();ctx.globalAlpha=alpha==null?1:al
 function draw(){if(FX)FX.stage(ctx,W,H,'#4dd0e1','#006064');else{ctx.fillStyle='#006064';ctx.fillRect(0,0,W,H);}if(state!=='play'&&state!=='pause')return;
   tower.forEach(b=>drawBlock(b.x,b.y,b.w,b.hue));if(mover)drawBlock(mover.x,mover.y,mover.w,hue(height),0.9);
   falling.forEach(f=>{ctx.save();ctx.translate(f.x+f.w/2,f.y+BH/2+camY);ctx.rotate(f.rot);drawBlock(-f.w/2,-BH/2-camY,f.w,f.hue,f.alpha);ctx.restore();});
-  ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.textAlign='left';ctx.fillText('层'+height+'/'+need+' 失'+miss+(boss?' 👑':''),10,22);
+  ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.textAlign='left';ctx.fillText('层'+height+(endless?'':'/'+need)+' 失'+miss+(boss?' 👑':''),10,22);
   if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);}
 window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);height=need;win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,score,boss,height,need,miss}}};
 
@@ -2294,15 +2317,18 @@ function tutorial(steps,done){let i=0;show('tutScr',true);const paint=()=>{$('tu
 function openLevels(){state='menu';show('startScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('tutScr',false);show('lvlScr',true);$('lvlInfo').textContent='解锁 '+prog.unlock+'/'+TOTAL+' · 币 '+prog.coins;const g=$('lvgrid');g.innerHTML='';for(let i=1;i<=TOTAL;i++){const b=document.createElement('button');b.className='btn lvl';const locked=i>prog.unlock;const st=prog.stars[i]|0;b.innerHTML=locked?'🔒':(i%5===0?'👑':'')+i+'<small>'+'★'.repeat(st)+'</small>';b.disabled=locked;if(!locked)b.onclick=()=>enter(i);g.appendChild(b);}}
 function enter(n){const go=()=>startLevel(n);if(!prog.seenTut){prog.seenTut=1;saveProg(prog);tutorial(TUT,go);}else go();}
 function openShop(){show('lvlScr',false);show('shopScr',true);$('coinLine').textContent='金币：'+prog.coins;const box=$('shopList');box.innerHTML='';for(const it of SHOP){if(prog[it.k]==null)prog[it.k]=0;const row=document.createElement('div');row.className='row';row.innerHTML='<div><b>'+it.name+'</b><br><small>'+it.desc()+'</small></div>';const btn=document.createElement('button');btn.className='btn';const maxed=prog[it.k]>=it.max;const cost=it.cost();btn.textContent=maxed?'满':cost+'币';btn.disabled=maxed||prog.coins<cost;btn.onclick=()=>{prog.coins-=cost;prog[it.k]++;saveProg(prog);beep(900,.1);openShop();};row.appendChild(btn);box.appendChild(row);}}
-$('startBtn').onclick=openLevels;$('backStart').onclick=()=>{show('lvlScr',false);show('startScr',true);};
+$('startBtn').onclick=()=>startLevel(1,true);$('levelsBtn').onclick=openLevels;$('backStart').onclick=()=>{show('lvlScr',false);show('startScr',true);};
 $('shopBtn').onclick=openShop;$('shopBack').onclick=openLevels;
 $('pauseBtn').onclick=()=>{if(state==='play'){state='pause';show('pauseOv',true);}else if(state==='pause'){state='play';last=performance.now();show('pauseOv',false);}};
 $('resumeBtn').onclick=()=>{state='play';last=performance.now();show('pauseOv',false);};
-$('restartBtn').onclick=()=>{show('pauseOv',false);startLevel(lvl);};
-$('menuBtn').onclick=()=>{show('pauseOv',false);state='menu';openLevels();};
-$('againBtn').onclick=()=>startLevel(lvl);
+$('restartBtn').onclick=()=>{show('pauseOv',false);startLevel(lvl,endless);};
+$('menuBtn').onclick=$('menu2Btn').onclick=()=>{
+  if(!endless)return openLevels();
+  state='menu';show('pauseOv',false);show('overScr',false);show('startScr',true);
+};
+$('againBtn').onclick=()=>startLevel(lvl,endless);
 $('nextBtn').onclick=()=>{if(lvl<TOTAL)startLevel(lvl+1);else openLevels();};
-$('menu2Btn').onclick=()=>{show('overScr',false);openLevels();};
+
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='play'){state='pause';show('pauseOv',true);}});
 requestAnimationFrame(function frame(t){const dt=Math.min(.05,(t-last)/1000);last=t;if(state==='play'&&typeof update==='function')update(dt);if(typeof draw==='function')draw();requestAnimationFrame(frame);});
 

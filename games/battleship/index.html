@@ -2241,6 +2241,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
 <!-- GAME UI END -->
 </head>
 <body>
+<style>.casual .stat span:has(:is(#timeT,#lvT)){display:none!important}</style>
 <div class="wrap">
   <div class="topbar">
     <span class="stat"><span id="iconT"></span><span>❤️<b id="lifeT">3</b></span><span id="hitLbl">击 <b id="hitT">0</b></span><span>得分 <b id="score">0</b></span></span>
@@ -2254,11 +2255,11 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="aids" id="aids"></div>
   <div class="hint" id="hint"></div>
 </div>
-<div class="overlay" id="startScr"><h1 id="startH"></h1><p id="startP"></p><p id="bestLine"></p><button class="btn" id="startBtn">开始</button></div>
-<div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
+<div class="overlay" id="startScr"><h1 id="startH"></h1><p id="startP"></p><p id="bestLine"></p><button class="btn" id="startBtn">自由对局</button><button class="btn ghost" id="campaignBtn">选择对局</button></div>
+<div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择对局</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH">教程</h2><div id="tutPic"></div><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
-<div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><p id="pauseInfo"></p><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="restartBtn">重新开始</button><button class="btn ghost" id="menuBtn">选择关卡</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
-<div class="overlay hidden" id="overScr"><h2 id="overH">过关</h2><div id="overStars"></div><div class="score" id="finalScore">0</div><p id="overText"></p><div class="rowbtns"><button class="btn" id="nextBtn">下一关</button><button class="btn ghost" id="againBtn">再来一次</button><button class="btn ghost" id="menu2Btn">选择关卡</button></div></div>
+<div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><p id="pauseInfo"></p><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="restartBtn">重新开始</button><button class="btn ghost" id="menuBtn">选择对局</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
+<div class="overlay hidden" id="overScr"><h2 id="overH">过关</h2><div id="overStars"></div><div class="score" id="finalScore">0</div><p id="overText"></p><div class="rowbtns"><button class="btn" id="nextBtn">下一关</button><button class="btn ghost" id="againBtn">再来一次</button><button class="btn ghost" id="menu2Btn">选择对局</button></div></div>
 <div id="toast"></div>
 
 <script>
@@ -2303,16 +2304,23 @@ const Kit=(function(){
   K.vibrate=function(ms){try{if(window.NativeBridge&&window.NativeBridge.vibrate)window.NativeBridge.vibrate(ms);else if(navigator.vibrate)navigator.vibrate(ms);}catch(e){}};
   // ---- 选关 ----
   K.isBoss=i=>(cfg.boss||[]).includes(i+1);
-  K.unlocked=i=>i===0||(P.stars[i-1]||0)>0||(cfg.endless&&i===cfg.levels-1&&false);
+  K.unlocked=i=>i>=0&&i<cfg.levels;
   function stars(n){return '★★★'.slice(0,n)+'☆☆☆'.slice(0,3-n);}
   K.starStr=stars;
+  function recommended(){
+    for(let i=0;i<cfg.levels;i++)if(!P.stars[i]&&K.unlocked(i)&&!K.isBoss(i))return i;
+    return Math.min(cfg.levels-1,Math.max(0,P.recent|0));
+  }
   function renderLevels(){
+    const focus=recommended();
     const g=$('lvgrid');g.innerHTML='';
     for(let i=0;i<cfg.levels;i++){const b=document.createElement('button');b.className='lvl';const ok=K.unlocked(i);
+      if(i===focus){b.style.outline='2px solid currentColor';b.style.outlineOffset='-3px';}
+      b.title='第 '+(i+1)+'局'+(P.best[i]?' · 最佳 '+P.best[i]:'');
       const lab=cfg.label?cfg.label(i):String(i+1);
       b.innerHTML=(ok?(K.isBoss(i)?'👑':'')+lab:'🔒')+'<small>'+(ok?stars(P.stars[i]||0):'&nbsp;')+'</small>';
       if(!ok)b.disabled=true;b.addEventListener('click',()=>{K.sfx('tap');go(i);});g.appendChild(b);}
-    $('lvlInfo').textContent='⭐ '+K.totalStars()+'/'+cfg.levels*3+'   💰 '+P.coins+(K.hs()?'   🏆 '+K.hs():'');
+    $('lvlInfo').textContent='任选 · 推荐第 '+(focus+1)+'局 · '+'⭐ '+K.totalStars()+'/'+cfg.levels*3+'   💰 '+P.coins+(K.hs()?'   🏆 '+K.hs():'');
     $('lvlNote').textContent=cfg.note?cfg.note():'';
     const s=$('shop');s.innerHTML='';
     (cfg.ups||[]).forEach(u=>{const lv=K.up(u.k),max=u.max,cost=lv<max?u.cost(lv):0,b=document.createElement('button');b.className='ghost';
@@ -2323,46 +2331,82 @@ const Kit=(function(){
       s.appendChild(b);});
     s.classList.toggle('hidden',!(cfg.ups||[]).length);
   }
-  K.menu=function(){K.state='menu';cfg.stop&&cfg.stop();['startScr','overScr','pauseOv','tutScr'].forEach(i=>show(i,false));renderLevels();show('lvlScr',true);};
-  function go(i){K.lv=i;['startScr','overScr','pauseOv','lvlScr','tutScr'].forEach(x=>show(x,false));K.state='play';
-    if(K.isBoss(i))setTimeout(()=>{K.sfx('boss');K.toast('👑 首领关：'+(cfg.bossName?cfg.bossName(i):'强敌来袭'),1800);},60);
+  function casualResult(won,text,score){
+    K.state='over';cfg.stop&&cfg.stop();
+    const best=Math.max(+UI.storageGet(key('casual'))||0,score||0);
+    UI.storageSet(key('casual'),best);
+    $('overH').textContent=won?'本局获胜':/平局|和棋/.test(text)?'平局':'本局结束';
+    $('overStars').textContent='自由对局 · 最佳 '+best;
+    $('finalScore').textContent=score||0;
+    $('overText').textContent=won?'再来一局，试试新的走法。':String(text||'').split('<')[0];
+    $('nextBtn').classList.add('hidden');show('overScr',true);K.sfx(won?'win':'lose');
+  }
+  function back(){
+    if(!K.casual)return K.menu();
+    cfg.stop&&cfg.stop();K.state='menu';K.casual=false;document.body.classList.remove('casual');
+    show('pauseOv',false);show('overScr',false);show('startScr',true);
+  }
+  K.menu=function(){K.casual=false;K.state='menu';cfg.stop&&cfg.stop();['startScr','overScr','pauseOv','tutScr'].forEach(i=>show(i,false));renderLevels();show('lvlScr',true);};
+  // A result belongs to the round that scheduled it. Hold it while paused.
+  let resultTimer=0, pendingResult=null;
+  K.afterRound=(finish,delay)=>{
+    clearTimeout(resultTimer);
+    resultTimer=setTimeout(()=>{
+      if(K.state==='pause') pendingResult=finish;
+      else if(K.state==='play') finish();
+    },delay);
+  };
+  function go(i,casual=false){
+    clearTimeout(resultTimer);pendingResult=null;
+    K.lv=i;if(!casual){P.recent=i;save();}
+    K.casual=casual;
+    document.body.classList.toggle('casual',casual);
+    for(const id of ['menuBtn','menu2Btn'])$(id).textContent=casual?'返回首页':'选择对局';
+    ['startScr','overScr','pauseOv','lvlScr','tutScr'].forEach(x=>show(x,false));K.state='play';
+    if(K.isBoss(i))setTimeout(()=>{K.sfx('boss');K.toast('👑 特别对局：'+(cfg.bossName?cfg.bossName(i):'强敌来袭'),1800);},60);
     else K.sfx('tap');cfg.start(i);}
+  function nextStage(i){
+    // Named variants stay reachable on the selection screen.
+    i++;while(i<cfg.levels&&K.isBoss(i))i++;
+    return i;
+  }
   K.go=go;
   // ---- 教程 ----
   function tutShow(){const t=cfg.tut[tutI];$('tutH').textContent=t[0];$('tutP').innerHTML=t[1];$('tutPic').textContent=t[2]||'';$('tutStep').textContent=(tutI+1)+' / '+cfg.tut.length;$('tutNext').textContent=tutI===cfg.tut.length-1?'明白了，开始！':'下一步';}
   K.tutorial=function(then){tutI=0;tutThen=then;['startScr','lvlScr'].forEach(x=>show(x,false));tutShow();show('tutScr',true);};
   function tutEnd(){show('tutScr',false);P.tut=1;save();(tutThen||K.menu)();}
   // ---- 暂停 ----
-  K.pause=function(){if(K.state!=='play')return;K.state='pause';cfg.pause&&cfg.pause();$('pauseInfo').textContent=(cfg.label?'第 '+cfg.label(K.lv):'第 '+(K.lv+1))+' 关'+(K.isBoss(K.lv)?' · 首领关':'');show('pauseOv',true);};
-  K.resume=function(){if(K.state!=='pause')return;K.state='play';show('pauseOv',false);cfg.resume&&cfg.resume();};
+  K.pause=function(){if(K.state!=='play')return;K.state='pause';cfg.pause&&cfg.pause();$('pauseInfo').textContent=K.casual?'自由对局':(cfg.label?'第 '+cfg.label(K.lv):'第 '+(K.lv+1))+' 关'+(K.isBoss(K.lv)?' · 特别对局':'');show('pauseOv',true);};
+  K.resume=function(){if(K.state!=='pause')return;K.state='play';show('pauseOv',false);cfg.resume&&cfg.resume();const finish=pendingResult;pendingResult=null;if(finish)finish();};
   // ---- 结算 ----
-  K.win=function(st,score,text){if(K.state!=='play')return;K.state='over';lastWin=true;st=Math.max(1,Math.min(3,st|0));const i=K.lv;
+  K.win=function(st,score,text){if(K.state!=='play')return;if(K.casual)return casualResult(true,text,score);K.state='over';lastWin=true;st=Math.max(1,Math.min(3,st|0));const i=K.lv;
     const old=P.stars[i]||0,gain=st*4+(old?0:6)+(K.isBoss(i)?8:0)+(cfg.coinBonus?cfg.coinBonus(i,st,score):0);P.coins+=gain;
     if(st>old)P.stars[i]=st;if((score||0)>(P.best[i]||0))P.best[i]=score;
     const tot=P.best.reduce((a,b)=>a+(b||0),0);if(tot>K.hs())UI.storageSet(key('hs'),tot);save();
-    $('overH').textContent=K.isBoss(i)?'👑 击败首领！':'🎉 过关！';$('overStars').textContent=stars(st);$('finalScore').textContent=score||0;
+    $('overH').textContent=K.isBoss(i)?'👑 完成挑战！':'🎉 过关！';$('overStars').textContent=stars(st);$('finalScore').textContent=score||0;
     $('overText').innerHTML=(text||'')+'<br>💰 +'+gain+'　本关最佳 '+(P.best[i]||0);
-    const hasNext=i+1<cfg.levels;$('nextBtn').classList.toggle('hidden',!hasNext);if(hasNext)$('nextBtn').textContent=K.isBoss(i+1)?'👑 挑战首领':'下一关';
+    const hasNext=nextStage(i)<cfg.levels;$('nextBtn').classList.toggle('hidden',!hasNext);if(hasNext)$('nextBtn').textContent='下一局';
     show('overScr',true);K.sfx('win');cfg.stop&&cfg.stop();};
-  K.lose=function(text,score){if(K.state!=='play')return;K.state='over';lastWin=false;const gain=Math.min(3,K.lv>0?2:1);P.coins+=gain;save();
+  K.lose=function(text,score){if(K.state!=='play')return;if(K.casual)return casualResult(false,text,score);K.state='over';lastWin=false;const gain=Math.min(3,K.lv>0?2:1);P.coins+=gain;save();
     $('overH').textContent='💥 挑战失败';$('overStars').textContent='☆☆☆';$('finalScore').textContent=score||0;
     $('overText').innerHTML=(text||'')+'<br>安慰金 💰 +'+gain+'　可在选关页升级后再战';
     $('nextBtn').classList.add('hidden');show('overScr',true);K.sfx('lose');K.vibrate(120);cfg.stop&&cfg.stop();};
   K.init=function(c){cfg=c;load();setMute(UI.storageGet('g100_mute')==='1');
     document.querySelectorAll('.muteBtn,#muteBtn').forEach(b=>b.addEventListener('click',()=>{setMute(!muted);if(!muted)K.sfx('tap');}));
-    $('startBtn').addEventListener('click',()=>{K.sfx('tap');if(!P.tut)K.tutorial(K.menu);else K.menu();});
+    $('startBtn').onclick=()=>go(0,true);
+    $('campaignBtn').addEventListener('click',()=>{K.sfx('tap');if(!P.tut)K.tutorial(K.menu);else K.menu();});
     $('tutNext').addEventListener('click',()=>{K.sfx('tap');if(tutI<cfg.tut.length-1){tutI++;tutShow();}else tutEnd();});
     $('tutSkip').addEventListener('click',tutEnd);
     $('howBtn').addEventListener('click',()=>K.tutorial(K.menu));
     $('homeBtn').addEventListener('click',()=>{show('lvlScr',false);show('startScr',true);K.state='menu';});
     $('pauseBtn').addEventListener('click',()=>K.state==='play'?K.pause():K.resume());
     $('resumeBtn').addEventListener('click',K.resume);
-    $('restartBtn').addEventListener('click',()=>go(K.lv));
-    $('menuBtn').addEventListener('click',K.menu);$('menu2Btn').addEventListener('click',K.menu);
-    $('againBtn').addEventListener('click',()=>go(K.lv));
-    $('nextBtn').addEventListener('click',()=>go(Math.min(cfg.levels-1,K.lv+1)));
+    $('restartBtn').addEventListener('click',()=>go(K.lv,K.casual));
+    $('menuBtn').addEventListener('click',back);$('menu2Btn').addEventListener('click',back);
+    $('againBtn').addEventListener('click',()=>go(K.lv,K.casual));
+    $('nextBtn').addEventListener('click',()=>go(Math.min(cfg.levels-1,nextStage(K.lv))));
     document.addEventListener('visibilitychange',()=>{if(document.hidden)K.pause();});
-    const bl=$('bestLine');if(bl)bl.textContent=P.stars.length?('进度 ⭐'+K.totalStars()+'/'+cfg.levels*3+(K.hs()?' · 🏆 '+K.hs():'')):'首次游玩会有简短教程';
+    $('bestLine').textContent='自由对局 · 最佳 '+(+UI.storageGet(key('casual'))||0)+' 分';
     window.__T=window.__T||{};window.__T.kit=K;};
   return K;
 })();
@@ -2425,7 +2469,7 @@ function render(){const mk=(id,fog,ships,clickable)=>{const el=$(id);el.style.gr
   $('btnGo').style.display=phase==='deploy'?'':'none';
   $('btnGo').onclick=goBattle;}
 function shoot(r,c){if(phase!=='battle'||turn!=='p'||ended||enFog[r][c])return;
-  shotsLeft--;const hit=enShips.g[r][c];enFog[r][c]=hit?1:2;Kit.sfx(hit?'hit':'tap');
+  if(!Kit.casual)shotsLeft--;const hit=enShips.g[r][c];enFog[r][c]=hit?1:2;Kit.sfx(hit?'hit':'tap');
   if(hit){score+=15;const sh=enShips.ships.find(s=>s.cells.some(([rr,cc])=>rr===r&&cc===c));sh.hits++;if(sh.hits>=sh.len){score+=25;Kit.toast('击沉！');Kit.sfx('boom');}
     if(enShips.ships.every(s=>s.hits>=s.len)){score+=40+Math.floor(timeLeft);return endLv(true);}}
   turn='a';render();hud();setTimeout(aiTurn,350);}
@@ -2443,15 +2487,15 @@ $('btnRand').onclick=()=>{if(phase!=='deploy')return;const me=placeShips(N);mySh
 $('btnGo').addEventListener('pointerup',e=>{e.preventDefault();goBattle();});
 $('btnHint').onclick=()=>{Kit.toast(phase==='deploy'?'点随机布阵后开战':'优先打邻近命中格');Kit.sfx('coin');};
 addEventListener('resize',()=>{if(Kit.state==='play'&&!ended)render();});
-function upd(dt){if(ended)return;if(phase==='deploy'){hud();return;}timeLeft-=dt;if(timeLeft<=0){timeLeft=0;return endLv(false,'时间到');}hud();}
+function upd(dt){if(ended)return;if(phase==='deploy'){hud();return;}timeLeft-=(Kit.casual?0:dt);if(timeLeft<=0){timeLeft=0;return endLv(false,'时间到');}hud();}
 function hud(){$('iconT').innerHTML='🚢<b id="lvT">'+(Kit.lv+1)+'</b>';$('lifeT').textContent=lives;
   const sunk=enShips.ships.filter(s=>s.hits>=s.len).length;$('hitT').textContent=sunk+'/'+enShips.ships.length;
   $('hitLbl').innerHTML='沉 <b id="hitT">'+sunk+'/'+enShips.ships.length+'</b>';$('score').textContent=score;
   $('goalLbl').textContent=boss?'👑 '+boss.name:(phase==='deploy'?'布阵':'开火');$('progI').style.width=(sunk/enShips.ships.length*100)+'%';
-  $('infoT').textContent='⏱'+Math.ceil(timeLeft)+' 弹'+shotsLeft;$('hint').textContent=phase==='deploy'?'随机布阵后开战':'点击敌方格子开火';}
+  $('infoT').textContent=(Kit.casual?'不限时':'⏱'+Math.ceil(timeLeft))+' 弹'+shotsLeft;$('hint').textContent=phase==='deploy'?'随机布阵后开战':'点击敌方格子开火';}
 function endLv(won,why){if(ended)return;ended=true;
-  if(won){const st=lives>=3?3:lives>=2?2:1;setTimeout(()=>Kit.win(st,score,boss?'击败 '+boss.name:'击沉全部'),280);}
-  else setTimeout(()=>Kit.lose(why||'失败',score),250);}
+  if(won){const st=lives>=3?3:lives>=2?2:1;Kit.afterRound(()=>Kit.win(st,score,boss?'击败 '+boss.name:'击沉全部'),280);}
+  else Kit.afterRound(()=>Kit.lose(why||'失败',score),250);}
 function frame(t){const dt=Math.min(.033,(t-last)/1000)*fast;last=t;if(Kit.state==='play'&&!ended)upd(dt);draw();raf=requestAnimationFrame(frame);}
 function draw(){
   if(FX)FX.stage(ctx,W,H,'#4fc3f7','#01579b');else{ctx.fillStyle='#01579b';ctx.fillRect(0,0,W,H);}
@@ -2463,7 +2507,7 @@ function draw(){
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}
 addEventListener('resize',layout);layout();
 $('startH').textContent='🚢 海战棋';
-$('startP').innerHTML='15 关海战：棋盘更大、弹药更紧、AI 更准。<br>第 5/10/15 关雷达首领！可升级弹药、加时、额外命。';
+$('startP').innerHTML='点选敌方海域寻找舰船，沿命中方向继续搜索。自由对局不限弹药。<br>默认不限时，也可以自选挑战。';
 Kit.init({id:'battleship',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,start,stop:()=>{ended=true;},pause:()=>{},
   note:()=>'布阵后轮流开火，先击沉对方全部舰船',
   tut:[['布阵','随机放置五艘舰船。','🚢'],

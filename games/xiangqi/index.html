@@ -2228,6 +2228,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
 <!-- GAME UI END -->
 </head>
 <body>
+<style>.casual .stat span:has(:is(#timeT,#lvT)){display:none!important}</style>
 <div class="wrap">
   <div class="topbar">
     <span class="stat"><span id="iconT">♟️<b>1</b></span><span>❤️<b id="lifeT">3</b></span><span id="hitLbl">步数 <b id="hitT">0</b></span><span>得分 <b id="score">0</b></span></span>
@@ -2241,11 +2242,11 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   </div>
   <div class="hint" id="hint">你执🔴红先行 · 点棋子选中 → 点绿点走棋，擒将破阵！</div>
 </div>
-<div class="overlay" id="startScr"><h1 id="startH">♟️ 象棋</h1><p id="startP"></p><p id="bestLine"></p><button class="btn" id="startBtn">开始破阵</button></div>
-<div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
+<div class="overlay" id="startScr"><h1 id="startH">♟️ 象棋</h1><p id="startP"></p><p id="bestLine"></p><button class="btn" id="startBtn">自由对局</button><button class="btn ghost" id="campaignBtn">选择对局</button></div>
+<div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择对局</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH">教程</h2><div id="tutPic"></div><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
-<div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><p id="pauseInfo"></p><div class="rowbtns"><button class="btn" id="resumeBtn">继续对弈</button><button class="btn ghost" id="restartBtn">重新开始</button><button class="btn ghost" id="menuBtn">选择关卡</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
-<div class="overlay hidden" id="overScr"><h2 id="overH">过关</h2><div id="overStars"></div><div class="score" id="finalScore">0</div><p id="overText"></p><div class="rowbtns"><button class="btn" id="nextBtn">下一关</button><button class="btn ghost" id="againBtn">再来一次</button><button class="btn ghost" id="menu2Btn">选择关卡</button></div></div>
+<div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><p id="pauseInfo"></p><div class="rowbtns"><button class="btn" id="resumeBtn">继续对弈</button><button class="btn ghost" id="restartBtn">重新开始</button><button class="btn ghost" id="menuBtn">选择对局</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
+<div class="overlay hidden" id="overScr"><h2 id="overH">过关</h2><div id="overStars"></div><div class="score" id="finalScore">0</div><p id="overText"></p><div class="rowbtns"><button class="btn" id="nextBtn">下一关</button><button class="btn ghost" id="againBtn">再来一次</button><button class="btn ghost" id="menu2Btn">选择对局</button></div></div>
 <div id="toast"></div>
 
 <script>
@@ -2285,16 +2286,23 @@ const Kit=(function(){
   let tt=0;K.toast=function(msg,ms){const t=$('toast');t.textContent=msg;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),ms||1300);};
   K.vibrate=function(ms){try{if(window.NativeBridge&&window.NativeBridge.vibrate)window.NativeBridge.vibrate(ms);else if(navigator.vibrate)navigator.vibrate(ms);}catch(e){}};
   K.isBoss=i=>(cfg.boss||[]).includes(i+1);
-  K.unlocked=i=>i===0||(P.stars[i-1]||0)>0;
+  K.unlocked=i=>i>=0&&i<cfg.levels;
   function stars(n){return '★★★'.slice(0,n)+'☆☆☆'.slice(0,3-n);}
   K.starStr=stars;
+  function recommended(){
+    for(let i=0;i<cfg.levels;i++)if(!P.stars[i]&&K.unlocked(i)&&!K.isBoss(i))return i;
+    return Math.min(cfg.levels-1,Math.max(0,P.recent|0));
+  }
   function renderLevels(){
+    const focus=recommended();
     const g=$('lvgrid');g.innerHTML='';
     for(let i=0;i<cfg.levels;i++){const b=document.createElement('button');b.className='lvl';const ok=K.unlocked(i);
+      if(i===focus){b.style.outline='2px solid currentColor';b.style.outlineOffset='-3px';}
+      b.title='第 '+(i+1)+'局'+(P.best[i]?' · 最佳 '+P.best[i]:'');
       const lab=cfg.label?cfg.label(i):String(i+1);
       b.innerHTML=(ok?(K.isBoss(i)?'👑':'')+lab:'🔒')+'<small>'+(ok?stars(P.stars[i]||0):'&nbsp;')+'</small>';
       if(!ok)b.disabled=true;b.addEventListener('click',()=>{K.sfx('tap');go(i);});g.appendChild(b);}
-    $('lvlInfo').textContent='⭐ '+K.totalStars()+'/'+cfg.levels*3+'   💰 '+P.coins+(K.hs()?'   🏆 '+K.hs():'');
+    $('lvlInfo').textContent='任选 · 推荐第 '+(focus+1)+'局 · '+'⭐ '+K.totalStars()+'/'+cfg.levels*3+'   💰 '+P.coins+(K.hs()?'   🏆 '+K.hs():'');
     $('lvlNote').textContent=cfg.note?cfg.note():'';
     const s=$('shop');s.innerHTML='';
     (cfg.ups||[]).forEach(u=>{const lv=K.up(u.k),max=u.max,cost=lv<max?u.cost(lv):0,b=document.createElement('button');b.className='ghost';
@@ -2305,43 +2313,79 @@ const Kit=(function(){
       s.appendChild(b);});
     s.classList.toggle('hidden',!(cfg.ups||[]).length);
   }
-  K.menu=function(){K.state='menu';cfg.stop&&cfg.stop();['startScr','overScr','pauseOv','tutScr'].forEach(i=>show(i,false));renderLevels();show('lvlScr',true);};
-  function go(i){K.lv=i;['startScr','overScr','pauseOv','lvlScr','tutScr'].forEach(x=>show(x,false));K.state='play';
-    if(K.isBoss(i))setTimeout(()=>{K.sfx('boss');K.toast('👑 首领关：'+(cfg.bossName?cfg.bossName(i):'名将奇阵'),1800);},60);
+  function casualResult(won,text,score){
+    K.state='over';cfg.stop&&cfg.stop();
+    const best=Math.max(+UI.storageGet(key('casual'))||0,score||0);
+    UI.storageSet(key('casual'),best);
+    $('overH').textContent=won?'本局获胜':/平局|和棋/.test(text)?'平局':'本局结束';
+    $('overStars').textContent='自由对局 · 最佳 '+best;
+    $('finalScore').textContent=score||0;
+    $('overText').textContent=won?'再来一局，试试新的走法。':String(text||'').split('<')[0];
+    $('nextBtn').classList.add('hidden');show('overScr',true);K.sfx(won?'win':'lose');
+  }
+  function back(){
+    if(!K.casual)return K.menu();
+    cfg.stop&&cfg.stop();K.state='menu';K.casual=false;document.body.classList.remove('casual');
+    show('pauseOv',false);show('overScr',false);show('startScr',true);
+  }
+  K.menu=function(){K.casual=false;K.state='menu';cfg.stop&&cfg.stop();['startScr','overScr','pauseOv','tutScr'].forEach(i=>show(i,false));renderLevels();show('lvlScr',true);};
+  // A result belongs to the round that scheduled it. Hold it while paused.
+  let resultTimer=0, pendingResult=null;
+  K.afterRound=(finish,delay)=>{
+    clearTimeout(resultTimer);
+    resultTimer=setTimeout(()=>{
+      if(K.state==='pause') pendingResult=finish;
+      else if(K.state==='play') finish();
+    },delay);
+  };
+  function go(i,casual=false){
+    clearTimeout(resultTimer);pendingResult=null;
+    K.lv=i;if(!casual){P.recent=i;save();}
+    K.casual=casual;
+    document.body.classList.toggle('casual',casual);
+    for(const id of ['menuBtn','menu2Btn'])$(id).textContent=casual?'返回首页':'选择对局';
+    ['startScr','overScr','pauseOv','lvlScr','tutScr'].forEach(x=>show(x,false));K.state='play';
+    if(K.isBoss(i))setTimeout(()=>{K.sfx('boss');K.toast('👑 特别对局：'+(cfg.bossName?cfg.bossName(i):'名将奇阵'),1800);},60);
     else K.sfx('tap');cfg.start(i);}
+  function nextStage(i){
+    // Named variants stay reachable on the selection screen.
+    i++;while(i<cfg.levels&&K.isBoss(i))i++;
+    return i;
+  }
   K.go=go;
   function tutShow(){const t=cfg.tut[tutI];$('tutH').textContent=t[0];$('tutP').innerHTML=t[1];$('tutPic').textContent=t[2]||'';$('tutStep').textContent=(tutI+1)+' / '+cfg.tut.length;$('tutNext').textContent=tutI===cfg.tut.length-1?'明白了，开战！':'下一步';}
   K.tutorial=function(then){tutI=0;tutThen=then;['startScr','lvlScr'].forEach(x=>show(x,false));tutShow();show('tutScr',true);};
   function tutEnd(){show('tutScr',false);P.tut=1;save();(tutThen||K.menu)();}
-  K.pause=function(){if(K.state!=='play')return;K.state='pause';cfg.pause&&cfg.pause();$('pauseInfo').textContent=(cfg.label?'第 '+cfg.label(K.lv):'第 '+(K.lv+1))+' 关'+(K.isBoss(K.lv)?' · 首领关':'');show('pauseOv',true);};
-  K.resume=function(){if(K.state!=='pause')return;K.state='play';show('pauseOv',false);cfg.resume&&cfg.resume();};
-  K.win=function(st,score,text){if(K.state!=='play')return;K.state='over';st=Math.max(1,Math.min(3,st|0));const i=K.lv;
+  K.pause=function(){if(K.state!=='play')return;K.state='pause';cfg.pause&&cfg.pause();$('pauseInfo').textContent=K.casual?'自由对局':(cfg.label?'第 '+cfg.label(K.lv):'第 '+(K.lv+1))+' 关'+(K.isBoss(K.lv)?' · 特别对局':'');show('pauseOv',true);};
+  K.resume=function(){if(K.state!=='pause')return;K.state='play';show('pauseOv',false);cfg.resume&&cfg.resume();const finish=pendingResult;pendingResult=null;if(finish)finish();};
+  K.win=function(st,score,text){if(K.state!=='play')return;if(K.casual)return casualResult(true,text,score);K.state='over';st=Math.max(1,Math.min(3,st|0));const i=K.lv;
     const old=P.stars[i]||0,gain=st*4+(old?0:6)+(K.isBoss(i)?8:0)+(cfg.coinBonus?cfg.coinBonus(i,st,score):0);P.coins+=gain;
     if(st>old)P.stars[i]=st;if((score||0)>(P.best[i]||0))P.best[i]=score;
     const tot=P.best.reduce((a,b)=>a+(b||0),0);if(tot>K.hs())UI.storageSet(key('hs'),tot);save();
     $('overH').textContent=K.isBoss(i)?'👑 破阵斩将！':'🎉 破局获胜！';$('overStars').textContent=stars(st);$('finalScore').textContent=score||0;
     $('overText').innerHTML=(text||'')+'<br>💰 +'+gain+'　本关最佳 '+(P.best[i]||0);
-    const hasNext=i+1<cfg.levels;$('nextBtn').classList.toggle('hidden',!hasNext);if(hasNext)$('nextBtn').textContent=K.isBoss(i+1)?'👑 挑战首领':'下一关';
+    const hasNext=nextStage(i)<cfg.levels;$('nextBtn').classList.toggle('hidden',!hasNext);if(hasNext)$('nextBtn').textContent='下一局';
     show('overScr',true);K.sfx('win');cfg.stop&&cfg.stop();};
-  K.lose=function(text,score){if(K.state!=='play')return;K.state='over';const gain=Math.min(3,K.lv>0?2:1);P.coins+=gain;save();
+  K.lose=function(text,score){if(K.state!=='play')return;if(K.casual)return casualResult(false,text,score);K.state='over';const gain=Math.min(3,K.lv>0?2:1);P.coins+=gain;save();
     $('overH').textContent='💥 败走麦城';$('overStars').textContent='☆☆☆';$('finalScore').textContent=score||0;
     $('overText').innerHTML=(text||'')+'<br>安慰金 💰 +'+gain+'　可在选关页升级棋谱后再战';
     $('nextBtn').classList.add('hidden');show('overScr',true);K.sfx('lose');K.vibrate(120);cfg.stop&&cfg.stop();};
   K.init=function(c){cfg=c;load();setMute(UI.storageGet('g100_mute')==='1');
     document.querySelectorAll('.muteBtn,#muteBtn').forEach(b=>b.addEventListener('click',()=>{setMute(!muted);if(!muted)K.sfx('tap');}));
-    $('startBtn').addEventListener('click',()=>{K.sfx('tap');if(!P.tut)K.tutorial(K.menu);else K.menu();});
+    $('startBtn').onclick=()=>go(0,true);
+    $('campaignBtn').addEventListener('click',()=>{K.sfx('tap');if(!P.tut)K.tutorial(K.menu);else K.menu();});
     $('tutNext').addEventListener('click',()=>{K.sfx('tap');if(tutI<cfg.tut.length-1){tutI++;tutShow();}else tutEnd();});
     $('tutSkip').addEventListener('click',tutEnd);
     $('howBtn').addEventListener('click',()=>K.tutorial(K.menu));
     $('homeBtn').addEventListener('click',()=>{show('lvlScr',false);show('startScr',true);K.state='menu';});
     $('pauseBtn').addEventListener('click',()=>K.state==='play'?K.pause():K.resume());
     $('resumeBtn').addEventListener('click',K.resume);
-    $('restartBtn').addEventListener('click',()=>go(K.lv));
-    $('menuBtn').addEventListener('click',K.menu);$('menu2Btn').addEventListener('click',K.menu);
-    $('againBtn').addEventListener('click',()=>go(K.lv));
-    $('nextBtn').addEventListener('click',()=>go(Math.min(cfg.levels-1,K.lv+1)));
+    $('restartBtn').addEventListener('click',()=>go(K.lv,K.casual));
+    $('menuBtn').addEventListener('click',back);$('menu2Btn').addEventListener('click',back);
+    $('againBtn').addEventListener('click',()=>go(K.lv,K.casual));
+    $('nextBtn').addEventListener('click',()=>go(Math.min(cfg.levels-1,nextStage(K.lv))));
     document.addEventListener('visibilitychange',()=>{if(document.hidden)K.pause();});
-    const bl=$('bestLine');if(bl)bl.textContent=P.stars.length?('进度 ⭐'+K.totalStars()+'/'+cfg.levels*3+(K.hs()?' · 🏆 '+K.hs():'')):'首次游玩会有简短教程';
+    $('bestLine').textContent='自由对局 · 最佳 '+(+UI.storageGet(key('casual'))||0)+' 分';
     window.__T=window.__T||{};window.__T.kit=K;};
   return K;
 })();
@@ -2574,12 +2618,12 @@ const LV=[
   {name:'铁门栓杀',desc:'中炮镇宫，俥冲底线绝杀',pcs:['k:4,0','a:5,0','a:4,1','e:2,0','P:4,2','C:4,5','R:3,5','K:3,9','A:4,9']},
   {name:'马后炮阵',desc:'傌控将门，借马作架轰将',pcs:['k:4,0','a:3,0','a:5,0','H:4,2','C:1,4','R:0,1','K:3,9','A:4,9']},
   {name:'海底捞月',desc:'车兵配合，沉底横车锁宫',pcs:['k:3,0','a:4,0','a:4,1','e:6,0','R:1,1','P:2,1','K:5,9','A:4,8']},
-  {boss:'虎牢战神',name:'虎牢战神',desc:'首领关：双车跃马破吕布防线',pcs:['k:4,0','a:5,0','e:2,0','r:0,3','R:1,1','R:3,4','H:6,2','K:3,9','A:4,9','A:5,9']},
+  {boss:'虎牢战神',name:'虎牢战神',desc:'特别对局：双车跃马破吕布防线',pcs:['k:4,0','a:5,0','e:2,0','r:0,3','R:1,1','R:3,4','H:6,2','K:3,9','A:4,9','A:5,9']},
   {name:'重炮绝杀',desc:'前后双炮叠阵，一击必杀',pcs:['k:4,0','a:3,0','a:5,0','e:2,0','C:4,6','C:1,4','K:3,9','A:4,8']},
   {name:'双马饮泉',desc:'双傌盘旋扑槽，车镇肋道',pcs:['k:4,0','a:5,0','a:4,1','e:6,0','H:2,2','H:5,3','R:1,1','K:3,9','A:4,9']},
   {name:'天地炮阵',desc:'天炮压顶，地炮轰门，车助阵',pcs:['k:4,0','a:3,0','a:4,1','e:6,0','P:4,3','C:4,6','C:1,2','R:5,4','K:3,9','A:4,9']},
   {name:'大胆穿心',desc:'车兵直捣黄龙，破士绝杀',pcs:['k:4,0','a:3,0','a:5,0','a:4,1','e:6,0','R:4,4','R:2,1','C:4,6','K:3,9','A:4,8']},
-  {boss:'卧龙奇阵',name:'卧龙奇阵',desc:'首领关：破诸葛八卦守备阵',pcs:['k:4,0','a:3,0','e:2,0','h:1,2','R:1,1','R:7,2','C:4,4','K:3,9','A:4,9','E:6,9']},
+  {boss:'卧龙奇阵',name:'卧龙奇阵',desc:'特别对局：破诸葛八卦守备阵',pcs:['k:4,0','a:3,0','e:2,0','h:1,2','R:1,1','R:7,2','C:4,4','K:3,9','A:4,9','E:6,9']},
   {name:'闷宫巧胜',desc:'双士塞住将门，跃马闷杀',pcs:['k:4,0','a:3,0','a:5,0','a:4,1','e:6,0','H:5,3','C:1,4','K:3,9','A:5,9']},
   {name:'车马冷着',desc:'骏马挂角，强车直取王城',pcs:['k:3,0','a:4,0','a:4,1','e:6,0','H:2,3','R:1,1','C:3,5','K:5,9','A:4,8']},
   {name:'三子归边',desc:'车马炮三子联攻，剑指九宫',pcs:['k:4,0','a:3,0','a:5,0','a:4,1','e:6,0','P:4,3','C:4,5','R:2,2','H:5,3','K:3,9','A:4,9']},
@@ -2704,9 +2748,9 @@ function endLv(won,why){
   if(aiTimer){clearTimeout(aiTimer);aiTimer=null;}
   if(won){
     const st=steps<=4&&lives>=3?3:steps<=7?2:1;
-    setTimeout(()=>Kit.win(st,score,why||'破阵成功'),260);
+    Kit.afterRound(()=>Kit.win(st,score,why||'破阵成功'),260);
   }else{
-    setTimeout(()=>Kit.lose(why||'破阵失败',score),240);
+    Kit.afterRound(()=>Kit.lose(why||'破阵失败',score),240);
   }
 }
 
@@ -2755,7 +2799,7 @@ cv.addEventListener('pointerdown',e=>{
 
 function upd(dt){
   if(ended)return;
-  timeLeft-=dt;
+  timeLeft-=(Kit.casual?0:dt);
   if(timeLeft<=0){timeLeft=0;hud();return endLv(false,'思考时间耗尽');}
   for(let i=floats.length-1;i>=0;i--){
     floats[i].y-=24*dt;
@@ -2772,7 +2816,7 @@ function hud(){
   $('score').textContent=score;
   $('goalLbl').textContent=(L&&L.boss?'👑 ':'')+L.name;
   $('progI').style.width=Math.min(100,Math.max(15,100-steps*12))+'%';
-  $('infoT').textContent='⏱'+Math.ceil(timeLeft)+'s';
+  $('infoT').textContent=(Kit.casual?'不限时':'⏱'+Math.ceil(timeLeft))+'s';
   $('hint').textContent=L.desc+' · 点红子再点目标格';
 }
 
@@ -2895,7 +2939,7 @@ function layout(){
 addEventListener('resize',layout);layout();
 
 $('startH').textContent='♟️ 象棋';
-$('startP').innerHTML='15 关楚河汉界古谱残局与名将奇阵：从双车错、马后炮到七星聚会！<br>第 5/10/15 关挑战虎牢战神、卧龙奇阵与霸王决战！';
+$('startP').innerHTML='执红方破解残局。先观察将帅的位置，再找能连续将军的走法。<br>默认不限时，也可以自选挑战。';
 
 Kit.init({
   id:'xiangqi',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss,

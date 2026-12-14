@@ -2236,7 +2236,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="stagebox" id="box"><canvas id="cv"></canvas></div>
   <p class="lvTag">按住画面左右拖动挡板 · 轻点发射 · 接住掉落的道具</p>
 </div>
-<div class="overlay" id="startScr"><h1>🏓 打砖块</h1><p>拖动挡板反弹小球，15 关涵盖硬砖、钢砖、爆炸砖与多球/激光/加宽道具。<br>第 5/10/15 关迎战会开火的砖块首领！</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
+<div class="overlay" id="startScr"><h1>🏓 打砖块</h1><p>拖动挡板反弹小球，15 关涵盖硬砖、钢砖、爆炸砖与多球/激光/加宽道具。<br>第 5/10/15 关迎战会开火的砖块首领！</p><p id="bestLine"></p><button class="btn" id="startBtn">继续挑战</button><button class="btn ghost" id="browseBtn">关卡地图</button></div>
 <div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH">教程</h2><div id="tutPic"></div><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
 <div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><p id="pauseInfo"></p><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="restartBtn">重新开始</button><button class="btn ghost" id="menuBtn">选择关卡</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
@@ -2285,16 +2285,23 @@ const Kit=(function(){
   K.vibrate=function(ms){try{if(window.NativeBridge&&window.NativeBridge.vibrate)window.NativeBridge.vibrate(ms);else if(navigator.vibrate)navigator.vibrate(ms);}catch(e){}};
   // ---- 选关 ----
   K.isBoss=i=>(cfg.boss||[]).includes(i+1);
-  K.unlocked=i=>i===0||(P.stars[i-1]||0)>0||(cfg.endless&&i===cfg.levels-1&&false);
+  K.unlocked=i=>i===0||!!P.stars[i-1]||!!P.stars[i];
   function stars(n){return '★★★'.slice(0,n)+'☆☆☆'.slice(0,3-n);}
   K.starStr=stars;
+  function recommended(){
+    for(let i=0;i<cfg.levels;i++)if(!P.stars[i]&&K.unlocked(i))return i;
+    return Math.min(cfg.levels-1,Math.max(0,P.recent|0));
+  }
   function renderLevels(){
+    const focus=recommended();
     const g=$('lvgrid');g.innerHTML='';
     for(let i=0;i<cfg.levels;i++){const b=document.createElement('button');b.className='lvl';const ok=K.unlocked(i);
+      if(i===focus){b.style.outline='2px solid currentColor';b.style.outlineOffset='-3px';}
+      b.title='第 '+(i+1)+'关'+(P.best[i]?' · 最佳 '+P.best[i]:'');
       const lab=cfg.label?cfg.label(i):String(i+1);
       b.innerHTML=(ok?(K.isBoss(i)?'👑':'')+lab:'🔒')+'<small>'+(ok?stars(P.stars[i]||0):'&nbsp;')+'</small>';
       if(!ok)b.disabled=true;b.addEventListener('click',()=>{K.sfx('tap');go(i);});g.appendChild(b);}
-    $('lvlInfo').textContent='⭐ '+K.totalStars()+'/'+cfg.levels*3+'   💰 '+P.coins+(K.hs()?'   🏆 '+K.hs():'');
+    $('lvlInfo').textContent='推荐第 '+(focus+1)+'关 · '+'⭐ '+K.totalStars()+'/'+cfg.levels*3+'   💰 '+P.coins+(K.hs()?'   🏆 '+K.hs():'');
     $('lvlNote').textContent=cfg.note?cfg.note():'';
     const s=$('shop');s.innerHTML='';
     (cfg.ups||[]).forEach(u=>{const lv=K.up(u.k),max=u.max,cost=lv<max?u.cost(lv):0,b=document.createElement('button');b.className='ghost';
@@ -2306,7 +2313,20 @@ const Kit=(function(){
     s.classList.toggle('hidden',!(cfg.ups||[]).length);
   }
   K.menu=function(){K.state='menu';cfg.stop&&cfg.stop();['startScr','overScr','pauseOv','tutScr'].forEach(i=>show(i,false));renderLevels();show('lvlScr',true);};
-  function go(i){K.lv=i;['startScr','overScr','pauseOv','lvlScr','tutScr'].forEach(x=>show(x,false));K.state='play';
+  // A result belongs to the round that scheduled it. Hold it while paused.
+  let resultTimer=0, pendingResult=null;
+  K.afterRound=(finish,delay)=>{
+    clearTimeout(resultTimer);
+    resultTimer=setTimeout(()=>{
+      if(K.state==='pause') pendingResult=finish;
+      else if(K.state==='play') finish();
+    },delay);
+  };
+  function go(i){
+    clearTimeout(resultTimer);pendingResult=null;
+    K.lv=i;P.recent=i;save();
+
+    ['startScr','overScr','pauseOv','lvlScr','tutScr'].forEach(x=>show(x,false));K.state='play';
     if(K.isBoss(i))setTimeout(()=>{K.sfx('boss');K.toast('👑 首领关：'+(cfg.bossName?cfg.bossName(i):'强敌来袭'),1800);},60);
     else K.sfx('tap');cfg.start(i);}
   K.go=go;
@@ -2316,7 +2336,7 @@ const Kit=(function(){
   function tutEnd(){show('tutScr',false);P.tut=1;save();(tutThen||K.menu)();}
   // ---- 暂停 ----
   K.pause=function(){if(K.state!=='play')return;K.state='pause';cfg.pause&&cfg.pause();$('pauseInfo').textContent=(cfg.label?'第 '+cfg.label(K.lv):'第 '+(K.lv+1))+' 关'+(K.isBoss(K.lv)?' · 首领关':'');show('pauseOv',true);};
-  K.resume=function(){if(K.state!=='pause')return;K.state='play';show('pauseOv',false);cfg.resume&&cfg.resume();};
+  K.resume=function(){if(K.state!=='pause')return;K.state='play';show('pauseOv',false);cfg.resume&&cfg.resume();const finish=pendingResult;pendingResult=null;if(finish)finish();};
   // ---- 结算 ----
   K.win=function(st,score,text){if(K.state!=='play')return;K.state='over';lastWin=true;st=Math.max(1,Math.min(3,st|0));const i=K.lv;
     const old=P.stars[i]||0,gain=st*4+(old?0:6)+(K.isBoss(i)?8:0)+(cfg.coinBonus?cfg.coinBonus(i,st,score):0);P.coins+=gain;
@@ -2332,7 +2352,11 @@ const Kit=(function(){
     $('nextBtn').classList.add('hidden');show('overScr',true);K.sfx('lose');K.vibrate(120);cfg.stop&&cfg.stop();};
   K.init=function(c){cfg=c;load();setMute(UI.storageGet('g100_mute')==='1');
     document.querySelectorAll('.muteBtn,#muteBtn').forEach(b=>b.addEventListener('click',()=>{setMute(!muted);if(!muted)K.sfx('tap');}));
-    $('startBtn').addEventListener('click',()=>{K.sfx('tap');if(!P.tut)K.tutorial(K.menu);else K.menu();});
+    $('startBtn').onclick=()=>{
+      const launch=()=>go(recommended());
+      if(!P.tut&&cfg.tut&&cfg.tut.length)K.tutorial(launch);else launch();
+    };
+    $('browseBtn').onclick=K.menu;
     $('tutNext').addEventListener('click',()=>{K.sfx('tap');if(tutI<cfg.tut.length-1){tutI++;tutShow();}else tutEnd();});
     $('tutSkip').addEventListener('click',tutEnd);
     $('howBtn').addEventListener('click',()=>K.tutorial(K.menu));
@@ -2440,8 +2464,8 @@ function update(dt){
     if(boss.minion&&Math.random()<dt*.12&&bricks.length<40){const c=(Math.random()*COLS)|0,y=150+((Math.random()*3)|0)*20;if(!bricks.some(b=>Math.abs(b.y-y)<4&&Math.abs(b.x-(OX+c*BW))<4))bricks.push({x:OX+c*BW,y,w:BW-2,h:BH,t:'2',hp:2});}}
   for(let i=bullets.length-1;i>=0;i--){const u=bullets[i];u.x+=u.vx*dt;u.y+=u.vy*dt;if(u.y>paddle.y-4&&u.y<paddle.y+paddle.h&&Math.abs(u.x-paddle.x)<pwW()/2){bullets.splice(i,1);stun=.8;pw.wide=0;Kit.sfx('bad');Kit.toast('⚡ 挡板被击中，麻痹 0.8 秒');Kit.vibrate(60);}else if(u.y>H)bullets.splice(i,1);}
   const left=bricks.filter(b=>b.t!=='S').length;if((boss&&boss.hp<=0)||(!boss&&left===0)){hud();return endLv(true);}}
-function endLv(won){ended=true;if(won){const st=lost===0?3:lost===1?2:1;score+=lives*100;setTimeout(()=>Kit.win(st,score,(boss?'击败 '+boss.name+'！':'砖块全清！')+'失球 '+lost+' 次<br>三星：不失球 · 二星：失球 1 次'),400);}
-  else setTimeout(()=>Kit.lose(boss?boss.name+' 还剩 '+Math.ceil(boss.hp)+' 血':'还剩 '+bricks.filter(b=>b.t!=='S').length+' 块砖',score),300);}
+function endLv(won){ended=true;if(won){const st=lost===0?3:lost===1?2:1;score+=lives*100;Kit.afterRound(()=>Kit.win(st,score,(boss?'击败 '+boss.name+'！':'砖块全清！')+'失球 '+lost+' 次<br>三星：不失球 · 二星：失球 1 次'),400);}
+  else Kit.afterRound(()=>Kit.lose(boss?boss.name+' 还剩 '+Math.ceil(boss.hp)+' 血':'还剩 '+bricks.filter(b=>b.t!=='S').length+' 块砖',score),300);}
 // 画面沿用 T1-1（805ed3a）的霓虹糖果立体风格：霓虹网格台面 + 底部粉色光带（离屏缓存）、倒角糖果砖（多血砖白框）、发光挡板 + 投影、发光光泽球 + 拖尾、碎砖粒子
 let gridLayer=null;const trails=new WeakMap();
 function gridBg(){if(gridLayer)return gridLayer;gridLayer=document.createElement('canvas');const d=Math.max(1,Math.min(2.5,window.devicePixelRatio||1));gridLayer.width=W*d;gridLayer.height=H*d;const g=gridLayer.getContext('2d');g.scale(d,d);

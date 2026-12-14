@@ -3,7 +3,7 @@
 
 排序优先级：
   1. scripts/pinned-games.json 中登记的置顶推荐游戏（按配置顺序排在最前，不会被后续提交挤掉）
-  2. 其余游戏按 games/<id>/index.html 的最近提交时间倒序填充剩余推荐位
+  2. 其余游戏按 games/<id>/index.html 的最近提交时间倒序填充剩余推荐位，最新一批更新不截断
 """
 from __future__ import annotations
 
@@ -61,7 +61,10 @@ def ranks(games_dir: str = "games", limit: int = FEATURED_LIMIT, root: str = "."
     pinned_set = set(pinned)
     rest = [gid for gid in gids if gid not in pinned_set]
     ranked_rest = sorted(((last_touch_unix(gid), gid) for gid in rest), key=lambda t: (-t[0], t[1]))
-    cap = max(max(0, limit), len(pinned))
+    # Keep the entire newest release together, without pinning it permanently.
+    newest = max((ts for ts, _ in ranked_rest), default=0)
+    batch = sum(1 for ts, _ in ranked_rest if ts == newest) if newest and limit > 0 else 0
+    cap = max(limit, len(pinned) + batch)
     ordered = pinned + [gid for (_ts, gid) in ranked_rest]
     return {gid: i + 1 for i, gid in enumerate(ordered[:cap])}
 

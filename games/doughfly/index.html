@@ -2227,7 +2227,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="stagebox"><canvas id="cv"></canvas></div>
   <p class="hint" id="hint">按住蓄力甩饼 · 落进移动的盘子</p>
 </div>
-<div class="overlay" id="startScr"><h1>🫓 甩饼飞天</h1><p>按住蓄力把刚出锅的飞饼甩向对面移动盘子，叠得越高分越多。<br>途中有风力干扰，也可以中途收饼结算连击。<br>第 5/10/15 关迎战金盘迷你、狂风乱流与双盘接饼！</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
+<div class="overlay" id="startScr"><h1>🫓 甩饼飞天</h1><p>按住蓄力，松手把饼甩到移动盘子上。连续接住叠高加分。</p><p id="bestLine"></p><button class="btn" id="startBtn">无尽模式</button><button class="btn ghost" id="levelsBtn">闯关挑战</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
@@ -2257,7 +2257,12 @@ if(!prog.stars)prog.stars={};if(prog.coins==null)prog.coins=0;if(prog.unlock==nu
 if(!prog.seenTut)prog.seenTut=0;
 const LEGACY={missile:'g100_missile_hi',cannon:'g100_cannon_hi',sleigh:'g100_sleigh_best',stack:'stack_best',icebridge:'g100_icebridge_best'};
 if(LEGACY['doughfly']&&!UI.storageGet(HK)){const v=+UI.storageGet(LEGACY['doughfly'])||0;if(v)UI.storageSet(HK,String(v));}
-let best=+UI.storageGet(HK)||0;$('best').textContent=best;$('bestLine').textContent='解锁 '+prog.unlock+'/15 · 币 '+prog.coins;
+let best=+UI.storageGet(HK)||0;$('best').textContent=best;
+let endless=false;
+const runKey='g100_doughfly_endless';
+const record=()=>Number(UI.storageGet(runKey))||0;
+function updateBest(){$('bestLine').textContent='无尽最佳 · '+record()+' 分';}
+updateBest();
 const TOTAL=15;
 let state='menu',lvl=1,score=0,sparks=[],last=performance.now(),boss=false;
 
@@ -2266,7 +2271,12 @@ const TUT=[['蓄力甩饼','按住屏幕蓄力，松手把饼沿抛物线甩向�
 const SHOP=[{k:'wideLv',name:'宽盘沿',max:3,cost(){return 32+(prog.wideLv|0)*26;},desc(){return '盘子更宽更好接'}},{k:'windLv',name:'抗风',max:3,cost(){return 36+(prog.windLv|0)*28;},desc(){return '风力影响更小'}},{k:'lifeLv',name:'额外命',max:2,cost(){return 44+(prog.lifeLv|0)*34;},desc(){return '生命+1'}}];
 const LX=58,LY=400,PLATE_Y=430,G=560,COSA=0.56,SINA=0.83;
 let lives=3,need=4,hits=0,tower=0,charging=false,power=0,dough={fly:false,x:58,y:400,vx:0,vy:0},plates=[],wind=0,gust=0,floats=[],rng,cashRect={x:250,y:12,w:96,h:36};
-function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];floats=[];charging=false;power=0;hits=0;tower=0;rng=mulberry32(n*6407+2);
+function startLevel(n,continuous=false){
+  endless=continuous;
+  $('best').textContent=endless?record():best;
+  for(const id of ['menuBtn','menu2Btn'])$(id).textContent=endless?'返回首页':'选关';
+  show('nextBtn',!endless);
+  lvl=n|0;boss=lvl%5===0;score=0;sparks=[];floats=[];charging=false;power=0;hits=0;tower=0;rng=endless?Math.random:mulberry32(n*6407+2);
   lives=3+(prog.lifeLv|0);need=3+Math.ceil(lvl*0.55)+(boss?2:0);
   const w0=64+(prog.wideLv|0)*8-(lvl>8?8:0);wind=(rng()*2-1)*(10+lvl*5)*(1-0.22*(prog.windLv|0));gust=0;
   plates=[{x:250,dir:rng()<.5?-1:1,w:lvl===5?42:w0,spd:48+lvl*11+(boss?18:0),gold:lvl===5||lvl===12}];
@@ -2275,11 +2285,24 @@ function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];floats=[];chargi
   dough={fly:false,x:LX,y:LY,vx:0,vy:0};show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(540,.1);$('score').textContent=0;
   $('hint').textContent=lvl===5?'👑 迷你金盘：盘子又小又快':lvl===10?'👑 狂风乱流：风力来回抽搐':lvl===15?'👑 双盘接饼：两只金盘来回穿梭':'按住蓄力甩饼，可点右上角收饼';}
 function launch(){const v=250+power/100*340;power=0;dough.fly=true;dough.x=LX;dough.y=LY;dough.vx=v*COSA;dough.vy=-v*SINA;beep(420,.12,'sawtooth');}
-function onHit(pl){const mult=1+Math.min(tower,8)*0.1;const gain=Math.round(12*mult*(pl.gold?1.8:1));score+=gain;$('score').textContent=score;tower++;hits++;if(FX)FX.burst(sparks,dough.x,PLATE_Y-6,pl.gold?'#ffe14d':'#ffcc80',14);floats.push({x:dough.x,y:PLATE_Y-40,t:'+'+gain,life:1,c:'#fff8e1'});beep(pl.gold?1200:900,.09);dough.fly=false;dough.x=LX;dough.y=LY;if(hits>=need)win();}
+function onHit(pl){const mult=1+Math.min(tower,8)*0.1;const gain=Math.round(12*mult*(pl.gold?1.8:1));score+=gain;$('score').textContent=score;tower++;hits++;if(FX)FX.burst(sparks,dough.x,PLATE_Y-6,pl.gold?'#ffe14d':'#ffcc80',14);floats.push({x:dough.x,y:PLATE_Y-40,t:'+'+gain,life:1,c:'#fff8e1'});beep(pl.gold?1200:900,.09);dough.fly=false;dough.x=LX;dough.y=LY;if(!endless&&hits>=need)win();}
 function onMiss(){lives--;tower=0;floats.push({x:W/2,y:H/2,t:'掉地 剩'+lives,life:1,c:'#ffab91'});beep(150,.28,'sawtooth');dough.fly=false;dough.x=LX;dough.y=LY;if(lives<=0)lose('饼都掉地上了');}
 function cashOut(){if(tower<=0)return;const bonus=tower*10;score+=bonus;$('score').textContent=score;floats.push({x:W-70,y:70,t:'收饼 +'+bonus,life:1.1,c:'#ffe082'});tower=0;beep(880,.1);}
 function win(){if(state!=='play')return;const stars=lives>=3?3:lives>=2?2:1;finishWin(stars,40+stars*13+(boss?46:0)+tower*4,boss?'饼摊轰动！':'一盘好饼！');}
-function lose(msg){if(state!=='play')return;finishLose(msg);}
+function lose(msg){
+  if(state!=='play')return;
+  show('nextBtn',false);
+  if(endless){
+    state='over';
+    const points=Math.floor(score),old=record();
+    if(points>old)UI.storageSet(runKey,points);
+    $('best').textContent=record();updateBest();
+    $('overH').textContent=points>old?'新纪录！':'本局结束';
+    $('finalScore').textContent=points;
+    $('overText').textContent=msg+' · 最佳 '+record()+' 分';
+    show('overScr',true);beep(160,.3,'triangle');return;
+  }
+  finishLose(msg);}
 function update(dt){if(lvl===10)wind+=Math.sin(performance.now()/180)*0.8;
   plates.forEach(pl=>{pl.x+=pl.dir*pl.spd*dt;if(pl.x<40+pl.w/2){pl.x=40+pl.w/2;pl.dir=1;}if(pl.x>W-24-pl.w/2){pl.x=W-24-pl.w/2;pl.dir=-1;}});
   if(charging)power=Math.min(100,power+dt*90);
@@ -2299,7 +2322,7 @@ function draw(){if(FX)FX.stage(ctx,W,H,'#6d4c41','#2b1a12');else{ctx.fillStyle='
   if(charging){ctx.fillStyle='rgba(255,255,255,.14)';ctx.fillRect(16,H-38,W-32,10);ctx.fillStyle='#ffcc80';ctx.fillRect(16,H-38,(W-32)*power/100,10);}
   if(FX)FX.tile(ctx,cashRect.x,8,cashRect.w,34,'#ffb74d',10);else{ctx.fillStyle='#ffb74d';ctx.fillRect(cashRect.x,8,cashRect.w,34);}
   ctx.fillStyle='#4e342e';ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.fillText('收饼 '+tower,cashRect.x+cashRect.w/2,30);
-  ctx.fillStyle='#fff8e1';ctx.font='bold 13px sans-serif';ctx.textAlign='left';ctx.fillText('❤'+lives+' 接'+hits+'/'+need+' 风'+(wind|0)+(boss?' 👑':''),10,22);
+  ctx.fillStyle='#fff8e1';ctx.font='bold 13px sans-serif';ctx.textAlign='left';ctx.fillText('❤'+lives+' 接'+hits+(endless?'':'/'+need)+' 风'+(wind|0)+(boss?' 👑':''),10,22);
   floats.forEach(f=>{ctx.globalAlpha=Math.max(0,f.life);ctx.fillStyle=f.c;ctx.font='bold 16px sans-serif';ctx.textAlign='center';ctx.fillText(f.t,f.x,f.y);});ctx.globalAlpha=1;
   if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);}
 window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);hits=need;win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,score,boss,hits,need,lives}},kit:{get state(){return state;}}};
@@ -2311,15 +2334,18 @@ function tutorial(steps,done){let i=0;show('tutScr',true);const paint=()=>{$('tu
 function openLevels(){state='menu';show('startScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('tutScr',false);show('lvlScr',true);$('lvlInfo').textContent='解锁 '+prog.unlock+'/'+TOTAL+' · 币 '+prog.coins;const g=$('lvgrid');g.innerHTML='';for(let i=1;i<=TOTAL;i++){const b=document.createElement('button');b.className='btn lvl';const locked=i>prog.unlock;const st=prog.stars[i]|0;b.innerHTML=locked?'🔒':(i%5===0?'👑':'')+i+'<small>'+'★'.repeat(st)+'</small>';b.disabled=locked;if(!locked)b.onclick=()=>enter(i);g.appendChild(b);}}
 function enter(n){const go=()=>startLevel(n);if(!prog.seenTut){prog.seenTut=1;saveProg(prog);tutorial(TUT,go);}else go();}
 function openShop(){show('lvlScr',false);show('shopScr',true);$('coinLine').textContent='金币：'+prog.coins;const box=$('shopList');box.innerHTML='';for(const it of SHOP){if(prog[it.k]==null)prog[it.k]=0;const row=document.createElement('div');row.className='row';row.innerHTML='<div><b>'+it.name+'</b><br><small>'+it.desc()+'</small></div>';const btn=document.createElement('button');btn.className='btn';const maxed=prog[it.k]>=it.max;const cost=it.cost();btn.textContent=maxed?'满':cost+'币';btn.disabled=maxed||prog.coins<cost;btn.onclick=()=>{prog.coins-=cost;prog[it.k]++;saveProg(prog);beep(900,.1);openShop();};row.appendChild(btn);box.appendChild(row);}}
-$('startBtn').onclick=openLevels;$('backStart').onclick=()=>{show('lvlScr',false);show('startScr',true);};
+$('startBtn').onclick=()=>startLevel(1,true);$('levelsBtn').onclick=openLevels;$('backStart').onclick=()=>{show('lvlScr',false);show('startScr',true);};
 $('shopBtn').onclick=openShop;$('shopBack').onclick=openLevels;
 $('pauseBtn').onclick=()=>{if(state==='play'){state='pause';show('pauseOv',true);}else if(state==='pause'){state='play';last=performance.now();show('pauseOv',false);}};
 $('resumeBtn').onclick=()=>{state='play';last=performance.now();show('pauseOv',false);};
-$('restartBtn').onclick=()=>{show('pauseOv',false);startLevel(lvl);};
-$('menuBtn').onclick=()=>{show('pauseOv',false);state='menu';openLevels();};
-$('againBtn').onclick=()=>startLevel(lvl);
+$('restartBtn').onclick=()=>{show('pauseOv',false);startLevel(lvl,endless);};
+$('menuBtn').onclick=$('menu2Btn').onclick=()=>{
+  if(!endless)return openLevels();
+  state='menu';show('pauseOv',false);show('overScr',false);show('startScr',true);
+};
+$('againBtn').onclick=()=>startLevel(lvl,endless);
 $('nextBtn').onclick=()=>{if(lvl<TOTAL)startLevel(lvl+1);else openLevels();};
-$('menu2Btn').onclick=()=>{show('overScr',false);openLevels();};
+
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='play'){state='pause';show('pauseOv',true);}});
 requestAnimationFrame(function frame(t){const dt=Math.min(.05,(t-last)/1000);last=t;if(state==='play'&&typeof update==='function')update(dt);if(typeof draw==='function')draw();requestAnimationFrame(frame);});
 

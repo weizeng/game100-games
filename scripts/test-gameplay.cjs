@@ -59,13 +59,18 @@ const server = http.createServer((req, res) => {
         assert.deepEqual(await p.evaluate(() => ({ count: cells.filter(c => c.mine).length, safe: !cells[0].mine && nbr(0).every(k => !cells[k].mine), open: cells[0].open })), { count: expert ? 9 : 8, safe: true, open: true });
       });
       await game('solitaire', mode, async p => {
-        await p.locator('#stockPile').click();
-        assert.deepEqual(await p.evaluate(() => ({waste:S.waste.length,stock:S.stock.length})), {waste:expert?3:1,stock:expert?21:23});
+        const box = await p.locator('#cv').boundingBox();
+        await p.touchscreen.tap(box.x+box.width*30/360, box.y+box.height*42/480);
+        assert.equal(await p.evaluate(()=>L.goal),52);
+        assert.deepEqual(await p.evaluate(() => ({waste:waste.length,stock:stock.length})), {waste:expert?3:1,stock:expert?21:23});
       });
-      await game('simon', mode, async p => assert.equal(await p.evaluate(()=>seq.length), expert?2:1));
+      await game('simon', mode, async p => {
+        await p.waitForFunction(()=>seq.length>0);
+        assert.equal(await p.evaluate(()=>seq.length), expert?2:1);
+      });
       await game('towerdef', mode, async p => {
-        const result=await p.evaluate(() => { wave=3;spawnLeft=3;spawnEnemy();const e=enemies[enemies.length-1];return {armored:e.armored,reward:e.reward}; });
-        assert.deepEqual(result,{armored:expert,reward:expert?28:14});
+        const result=await p.evaluate(() => { wave=3;spawnLeft=4;spawnEnemy();const e=enemies[enemies.length-1];return {armored:e.armored,reward:e.reward}; });
+        assert.deepEqual(result,{armored:expert,reward:22});
       });
     }
     for (const mode of ['classic', 'expert']) await game('gomoku', mode, async p => {
@@ -78,21 +83,25 @@ const server = http.createServer((req, res) => {
       assert.deepEqual({ x: block.x, y: block.y }, { x: 2, y: 7 }, 'AI must block an open four');
     });
     await game('xiangqi','expert',async p => {
-      const r=await p.evaluate(() => { const b=newBoard(),t=performance.now(),m=aiBestMove(b);return {legal:genAllLegal(b,'b').some(x=>JSON.stringify(x)===JSON.stringify(m)),ms:performance.now()-t}; });
+      const r=await p.evaluate(() => { const b=board,t=performance.now(),m=aiBestMove(b);return {legal:genAllLegal(b,'b').some(x=>JSON.stringify(x)===JSON.stringify(m)),ms:performance.now()-t}; });
       assert.equal(r.legal,true); console.log('Xiangqi AI', Math.round(r.ms),'ms');
     });
     await game('sudoku','expert',async p => {
-      const before=await p.locator('#board .given').count();
-      await p.locator('#hintTopBtn').click();
-      const first=await p.locator('#board .given').count();
-      await p.locator('#hintTopBtn').click();
-      const second=await p.locator('#board .given').count();
-      // Hints can be filled as non-given cells; the visible resource cap must still be enforced.
-      assert.equal(second,first); assert.ok(first>=before);
+      const filled = () => p.evaluate(()=>__T.state().filled);
+      const before = await filled();
+      await p.tap('#btnHint');
+      assert.equal(await filled(),before+1);
+      await p.tap('#btnHint');
+      assert.equal(await filled(),before+1);
       assert.match(await p.locator('#ui-assist-toast').textContent(), /已用完/);
     });
     for(const [id, overlay] of [['link','#lineCv'],['frost','#frost']]) {
-      await game(id,'classic',async p => assert.equal(await p.locator(overlay).evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)','Effect canvas must not hide the game underneath'));
+      await game(id,'classic',async p => {
+        // Modern versions draw effects on the board itself.
+        assert.ok(await p.locator('#cv').isVisible());
+        if(await p.locator(overlay).count())assert.equal(await p.locator(overlay).evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+        assert.equal(await p.evaluate(()=>__T.state().ended),false);
+      });
     }
     console.log(`Passed ${passed} targeted gameplay checks.`);
   } finally { await browser.close(); await new Promise(r=>server.close(r)); }

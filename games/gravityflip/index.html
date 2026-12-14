@@ -2233,7 +2233,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <p class="hint" id="hint">点屏幕翻转重力 · 到达传送门</p>
   <div class="ctrlbar"><button class="btn" id="flipBtn">↕ 翻转重力</button></div>
 </div>
-<div class="overlay" id="startScr"><h1>🔄 重力翻转</h1><p>轻点翻转重力，在平台间上下穿梭。<br>20 关 + 无尽模式：尖刺、激光、碎砖与 Boss。<br>v3（Gemini 优化：四大引力扇区地貌、⭐能量星收集、翻转光环飘字、立体阴影及倍速切换）</p><p id="bestLine"></p><div class="rowbtns"><button class="btn" id="startBtn">开始闯关</button><button class="btn ghost" id="endlessBtn">无尽模式</button></div></div>
+<div class="overlay" id="startScr"><h1>🔄 重力翻转</h1><p>轻点翻转重力，在平台间上下穿梭。<br>20 关 + 无尽模式：尖刺、激光、碎砖与特别挑战。</p><p id="bestLine"></p><div class="rowbtns"><button class="btn" id="startBtn">直接开始</button><button class="btn ghost" id="browseBtn">自由选择</button><button class="btn ghost" id="endlessBtn">无尽模式</button></div></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
@@ -2262,7 +2262,7 @@ function saveProg(p){UI.storageSet(PK,JSON.stringify(p));}
 let prog=loadProg();
 if(!prog.stars)prog.stars={};if(prog.coins==null)prog.coins=0;if(prog.unlock==null)prog.unlock=1;
 if(prog.cdLv==null)prog.cdLv=0;if(prog.shieldLv==null)prog.shieldLv=0;if(!prog.seenTut)prog.seenTut=0;
-let best=+UI.storageGet(HK)||0;$('best').textContent=best;$('bestLine').textContent='解锁 '+prog.unlock+'/20 · 币 '+prog.coins+' · 最佳 '+best;
+let best=+UI.storageGet(HK)||0;$('best').textContent=best;$('bestLine').textContent='自由选择 · 已完成 '+Object.values(prog.stars).filter(Boolean).length+' 项';
 
 const TOTAL=20;
 function tutorial(pages,done){let i=0;function render(){$('tutH').textContent=pages[i][0];$('tutP').innerHTML=pages[i][1];$('tutStep').textContent=(i+1)+' / '+pages.length;$('tutNext').textContent=i<pages.length-1?'下一步':'开始挑战';}
@@ -2518,12 +2518,17 @@ requestAnimationFrame(frame);
 cv.addEventListener('pointerdown',e=>{e.preventDefault();if(state==='play')flip();});
 $('flipBtn').onclick=()=>flip();
 
+function nextPlayable(){
+  const last=TOTAL;
+  for(let n=1;n<=last;n++)if(!prog.stars[n]&&n%5!==0)return n;
+  return last%5===0?Math.max(1,last-1):last;
+}
 function openLevels(){
   show('startScr',false);show('shopScr',false);show('overScr',false);show('lvlScr',true);
-  $('lvlInfo').textContent=`解锁 ${prog.unlock}/${TOTAL} · 币 ${prog.coins}`;
+  $('lvlInfo').textContent='任选 · 建议第 '+nextPlayable()+'关 · 已完成 '+Object.values(prog.stars).filter(Boolean).length+'/'+TOTAL+' · 金币 '+(prog.coins||0);
   const g=$('lvgrid');g.innerHTML='';
-  for(let i=1;i<=TOTAL;i++){const b=document.createElement('button');b.className='btn lvl';const locked=i>prog.unlock;const st=prog.stars[i]|0;
-    b.innerHTML=locked?'🔒':`${i%5===0?'👑':''}${i}<small>${'★'.repeat(st)}</small>`;b.disabled=locked;
+  for(let i=1;i<=TOTAL;i++){const b=document.createElement('button');b.className='btn lvl';const locked=false;const st=prog.stars[i]|0;
+    b.innerHTML=locked?'🔒':`${i%5===0?'✦':''}${i}<small>${'★'.repeat(st)}</small>`;b.disabled=locked;if(i===nextPlayable()){b.style.outline='2px solid currentColor';b.style.outlineOffset='-3px';}
     if(!locked)b.onclick=()=>enter(i);g.appendChild(b);}
 }
 function enter(n){const go=()=>startLevel(n);if(!prog.seenTut){prog.seenTut=1;saveProg(prog);tutorial([['重力翻转','点屏幕或按钮翻转重力，小球会吸向当前方向。'],['危险','尖刺与红色激光会让你失败；橙色碎砖站久会塌。'],['Boss','每 5 关：追逐核心或旋转臂房间，抵达青色传送门过关。']],go);}else go();}
@@ -2535,14 +2540,19 @@ function openShop(){show('lvlScr',false);show('shopScr',true);$('coinLine').text
     btn.textContent=maxed?'满':it.cost+'币';btn.disabled=maxed||prog.coins<it.cost;
     btn.onclick=()=>{prog.coins-=it.cost;prog[it.k]++;saveProg(prog);beep(900,.1);openShop();};row.appendChild(btn);box.appendChild(row);}
 }
-$('startBtn').onclick=openLevels;$('endlessBtn').onclick=()=>{if(!prog.seenTut){prog.seenTut=1;saveProg(prog);tutorial([['重力翻转','点屏幕翻转重力。'],['无尽','存活越久分数越高。'],['成长','商店可缩短冷却与买护盾。']],startEndless);}else startEndless();};
+$('browseBtn').onclick=openLevels;
+$('startBtn').onclick=()=>{
+  show('startScr',false);
+  const n=nextPlayable();
+  enter(n,false);
+};$('endlessBtn').onclick=()=>{if(!prog.seenTut){prog.seenTut=1;saveProg(prog);tutorial([['重力翻转','点屏幕翻转重力。'],['无尽','存活越久分数越高。'],['成长','商店可缩短冷却与买护盾。']],startEndless);}else startEndless();};
 $('backStart').onclick=()=>{show('lvlScr',false);show('startScr',true);};
 $('shopBtn').onclick=openShop;$('shopBack').onclick=openLevels;
 $('pauseBtn').onclick=()=>{if(state==='play'){state='pause';show('pauseOv',true);}else if(state==='pause'){state='play';last=performance.now();show('pauseOv',false);}};
 $('resumeBtn').onclick=()=>{state='play';last=performance.now();show('pauseOv',false);};
 $('menuBtn').onclick=()=>{show('pauseOv',false);state='menu';openLevels();};
 $('againBtn').onclick=()=>{if(mode==='endless')startEndless();else startLevel(lvl);};
-$('nextBtn').onclick=()=>{if(lvl<TOTAL)startLevel(lvl+1);else openLevels();};
+$('nextBtn').onclick=()=>{const n=lvl+((lvl+1)%5===0?2:1);if(n<=TOTAL)startLevel(n);else openLevels();};
 $('menu2Btn').onclick=()=>{show('overScr',false);if(mode==='endless'){show('startScr',true);state='menu';}else openLevels();};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='play'){state='pause';show('pauseOv',true);}});
 

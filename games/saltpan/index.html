@@ -2228,8 +2228,8 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <p class="apline">体力 <b id="ap">3</b>/3 · 引水/兑水/扩场/收盐各耗 1 点体力</p>
   <p class="hint">浓度≥36% 析出结晶；在 36%～60% 收盐品质最好，晒过头杂质多</p>
 </div>
-<div class="overlay" id="startScr"><h1>🧂 盐湖晒盐</h1><p id="startText"></p><button class="btn" id="startBtn">开始游戏</button></div>
-<div class="overlay hidden" id="pauseOv"><h1>⏸ 已暂停</h1><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="quitBtn">重新开始</button></div>
+<div class="overlay" id="startScr"><h1>🧂 盐湖晒盐</h1><p id="startText"></p><button class="btn" id="startBtn">十天订单</button><button class="btn ghost" id="labBtn">不限天数实验</button></div>
+<div class="overlay hidden" id="pauseOv"><h1>⏸ 已暂停</h1><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="reportBtn">实验总结</button><button class="btn ghost" id="quitBtn">重新开始</button></div>
 <div class="overlay hidden" id="overScr"><h1 id="overTitle">实验总结</h1><div class="score" id="finalScore">0</div><p id="overText"></p><button class="btn" id="againBtn">再来一局</button></div>
 <script>
 'use strict';
@@ -2270,9 +2270,9 @@ function start(){
   `<span class="formula">蒸发量＝k·面积·(T−5℃)·风速系数</span><br>`+
   `<span class="formula">析晶量＝总盐 − 0.36 × 水量（NaCl 20℃溶解度≈36g/100g水）</span>`;
  show('startScr',true);show('overScr',false);state='menu';last=performance.now();}
-function begin(){show('startScr',false);state='play';last=performance.now();applyMorning();beep(660,.12);}
+function begin(){$('reportBtn').style.display=lab?'':'none';show('startScr',false);state='play';last=performance.now();applyMorning();beep(660,.12);}
 function applyMorning(){ // 每天清晨：蒸发 / 降雨 / 结晶结算
- const w=wx[day-1];
+ const w=wx[(day-1)%wx.length];
  const E=0.6*Math.max(0,w.t-5)*(0.4+w.w/10);   // 蒸发强度 mm/天
  if(w.r>0){Wt+=w.r*area;                         // 降雨补水（mm×㎡＝kg）
    if(C>0){const dis=C*0.4;C-=dis;S+=dis;toast('⛈️ 暴雨！部分结晶被雨水溶解了');}
@@ -2283,7 +2283,7 @@ function applyMorning(){ // 每天清晨：蒸发 / 降雨 / 结晶结算
    toast(`🧂 析出结晶 ${Math.round(ex)}kg！`);beep(990,.1);
    if(FX)for(let i=0;i<10;i++)FX.burst(spark,60+Math.random()*240,300+Math.random()*120,'#ffffff',1);}
  ap=3;$('ap').textContent=ap;
- UI.storageSet(PG,Math.max(+UI.storageGet(PG)||1,day));}
+ if(!lab)UI.storageSet(PG,Math.max(+UI.storageGet(PG)||1,day));}
 function quality(){const c=conc();let q=c<=0.60?100:Math.max(40,100-(c-0.60)*120);
  const depth=Wt/area;if(depth<8)q-=20;return Math.max(30,Math.round(q));} // 水深<8mm 晒过头
 function useAP(){if(ap<=0){toast('体力用完了，点「下一天」吧');beep(160,.15,'square');return false;}ap--;$('ap').textContent=ap;return true;}
@@ -2301,17 +2301,17 @@ $('harvestBtn').addEventListener('click',()=>{if(state!=='play')return;
  toast(`🧂 收盐 ${Math.round(amt)}kg，品质 ${q} 分`);beep(880,.12);setTimeout(()=>beep(1174,.15),120);
  if(FX)for(let i=0;i<14;i++)FX.burst(spark,60+Math.random()*240,300+Math.random()*120,'#ffd34d',1);});
 $('nextBtn').addEventListener('click',()=>{if(state!=='play')return;
- if(day>=10){finish();return;}
+ if(!lab&&day>=10){finish();return;}
  day++;applyMorning();beep(700,.1);});
 function avgQ(){return qN>0?qSum/qN:0;}
 function finish(){state='over';
  const q=avgQ(),done=harv>=ORDER&&q>=QMIN;
  const sc=Math.max(0,Math.round(harv/10+q*10-cost+(done?500:0)));
- if(sc>best){best=sc;UI.storageSet(HS,best);}$('best').textContent=best;$('score').textContent=sc;
+ if(!lab&&sc>best){best=sc;UI.storageSet(HS,best);}$('best').textContent=best;$('score').textContent=sc;
  $('overTitle').textContent=done?'🏆 订单完成！':'📋 实验结束';
- $('finalScore').textContent=sc;
+ $('finalScore').textContent=lab?'第 '+day+' 天':sc;
  $('overText').innerHTML=
-  `${done?'恭喜！10 天交出合格食盐。':'订单未达标，再接再厉。'}<br>`+
+  `${done?'恭喜！交出合格食盐。':'订单未达标，再接再厉。'}<br>`+
   `🧂 总产量 <b>${(harv/1000).toFixed(2)} 吨</b>（订单 4.0 吨）<br>`+
   `✨ 平均品质 <b>${q.toFixed(1)}</b> 分（要求 ≥80）<br>`+
   `💰 总成本 ${cost}（引水80/次·兑水10/次·扩场200/次·收盐20/次）<br>`+
@@ -2322,7 +2322,9 @@ function finish(){state='over';
   `暴雨前抢收，是因为雨水会溶解已析出的结晶。<br>`+
   `最佳 ${best}`;
  show('overScr',true);beep(880,.15);setTimeout(()=>beep(1174,.25),160);}
-$('startBtn').addEventListener('click',begin);
+let lab=false;
+$('startBtn').onclick=()=>{lab=false;begin();};$('labBtn').onclick=()=>{lab=true;begin();};
+$('reportBtn').onclick=()=>{show('pauseOv',false);finish();};
 $('againBtn').addEventListener('click',()=>{show('overScr',false);start();});
 $('pauseBtn').addEventListener('click',()=>state==='play'?pause():resume());
 function pause(){if(state!=='play')return;state='pause';show('pauseOv',true);}
@@ -2332,14 +2334,14 @@ $('quitBtn').addEventListener('click',()=>{show('pauseOv',false);start();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});
 // ---- 渲染 ----
 function draw(){
- const w=wx[day-1]||wx[0];
+ const w=wx[(day-1)%wx.length]||wx[0];
  if(FX)FX.stage(ctx,W,H,'#0e3a5c','#04121f');else{ctx.fillStyle='#06182b';ctx.fillRect(0,0,W,H);}
  // 天空 / 天气
  ctx.fillStyle='#ffe9a8';ctx.font='16px sans-serif';ctx.textAlign='left';ctx.textBaseline='top';
  const wicon=w.r>0?'⛈️':(w.t>=33?'☀️':'🌤️');
- ctx.fillText(`${wicon} 第 ${day}/10 天  ${w.t}℃  风${w.w}m/s${w.r>0?'  雨'+w.r+'mm':''}`,12,10);
+ ctx.fillText(`${wicon} 第 ${day} 天  ${w.t}℃  风${w.w}m/s${w.r>0?'  雨'+w.r+'mm':''}`,12,10);
  if(w.boss){ctx.fillStyle='#ff5252';ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.fillText('👹 暴雨 Boss 天！未收的结晶会被溶解',W/2,34);ctx.textAlign='left';}
- if(day===6){ctx.fillStyle='#ffb74d';ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.fillText('⚠️ 明日暴雨预警：今天务必收盐！',W/2,34);ctx.textAlign='left';}
+ if(day%10===6){ctx.fillStyle='#ffb74d';ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.fillText('⚠️ 明日暴雨预警：今天务必收盐！',W/2,34);ctx.textAlign='left';}
  // 盐田：按面积画格子
  const cols=6,rows=4,cw=52,ch=40,ox=24,oy=64;
  const depth=Math.min(1,Wt/area/120),c=conc();

@@ -2227,7 +2227,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="stagebox"><canvas id="cv"></canvas></div>
   <p class="hint" id="hint">拖蚊子 · 大吃小成长</p>
 </div>
-<div class="overlay" id="startScr"><h1>🦟 蚊子求生</h1><p>拖动蚊子躲避更大的天敌，吸食更小的蚊虫成长。<br>无尽波次挑战段位。<br>特殊：蜂衣蚊护盾、血包花丛。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
+<div class="overlay" id="startScr"><h1>🦟 蚊子求生</h1><p>拖动躲开天敌，吃掉小虫成长。每坚持一段时间就会迎来更密集的虫群。</p><p id="bestLine"></p><button class="btn" id="startBtn">无尽模式</button><button class="btn ghost" id="levelsBtn">闯关挑战</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
@@ -2255,23 +2255,46 @@ function saveProg(p){UI.storageSet(PK,JSON.stringify(p));}
 let prog=loadProg();
 if(!prog.stars)prog.stars={};if(prog.coins==null)prog.coins=0;if(prog.unlock==null)prog.unlock=1;
 if(!prog.seenTut)prog.seenTut=0;
-let best=+UI.storageGet(HK)||0;$('best').textContent=best;$('bestLine').textContent='解锁 '+prog.unlock+'/15 · 币 '+prog.coins;
+let best=+UI.storageGet(HK)||0;$('best').textContent=best;
+let endless=false;
+const runKey='g100_mosqsurvive_endless';
+const record=()=>Number(UI.storageGet(runKey))||0;
+function updateBest(){$('bestLine').textContent='无尽最佳 · '+record()+' 分';}
+updateBest();
 const TOTAL=15;
 let state='menu',lvl=1,score=0,sparks=[],last=performance.now(),boss=false;
 
 const TUT=[["移动","拖动你的蚊子在场地游走。"],["大吃小","碰到比你小的蚊可吸食变大。"],["躲避","碰到更大的会死，注意体型。"],["特殊","蜂衣需吸两次；花丛可回血但危险。"]];
 const SHOP=[{k:'spdLv',name:'翼速',max:3,cost(){return 40+(prog.spdLv|0)*30;},desc(){return '移动速度+'}},{k:'lifeLv',name:'血量',max:2,cost(){return 50+(prog.lifeLv|0)*40;},desc(){return '生命+'}},{k:'magnetLv',name:'吸血范围',max:2,cost(){return 45+(prog.magnetLv|0)*35;},desc(){return '吸食半径+'}}];
 let me,mobs=[],flowers=[],wave=0,hp=3,size=10,aliveT=0,spawnT=0,rng,dragging=false;
-function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];rng=mulberry32(n*5501+9);wave=n;hp=3+(prog.lifeLv|0);size=10+Math.min(8,n);aliveT=0;spawnT=0;dragging=false;
+function startLevel(n,continuous=false){
+  endless=continuous;
+  $('best').textContent=endless?record():best;
+  for(const id of ['menuBtn','menu2Btn'])$(id).textContent=endless?'返回首页':'选关';
+  show('nextBtn',!endless);
+  lvl=n|0;boss=lvl%5===0;score=0;sparks=[];rng=endless?Math.random:mulberry32(n*5501+9);wave=n;hp=3+(prog.lifeLv|0);size=10+Math.min(8,n);aliveT=0;spawnT=0;dragging=false;
   me={x:W/2,y:H/2,ang:0,px:W/2,py:H/2};mobs=[];flowers=[];
   for(let i=0;i<3;i++)flowers.push({x:40+rng()*(W-80),y:80+rng()*(H-160),r:18,cd:0});
   show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent='大吃小 · 躲天敌';}
 function win(){if(state!=='play')return;const stars=aliveT>40?3:aliveT>20?2:1;finishWin(stars,40+Math.floor(aliveT)+(boss?30:0),'存活成功！');}
-function lose(msg){if(state!=='play')return;finishLose(msg);}
+function lose(msg){
+  if(state!=='play')return;
+  show('nextBtn',false);
+  if(endless){
+    state='over';
+    const points=Math.floor(score),old=record();
+    if(points>old)UI.storageSet(runKey,points);
+    $('best').textContent=record();updateBest();
+    $('overH').textContent=points>old?'新纪录！':'本局结束';
+    $('finalScore').textContent=points;
+    $('overText').textContent=msg+' · 最佳 '+record()+' 分';
+    show('overScr',true);beep(160,.3,'triangle');return;
+  }
+  finishLose(msg);}
 function spawnMob(){const edge=rng()*4|0;let x,y;if(edge===0){x=rng()*W;y=-20;}else if(edge===1){x=W+20;y=rng()*H;}else if(edge===2){x=rng()*W;y=H+20;}else{x=-20;y=rng()*H;}
   const bigger=rng()<(0.35+wave*0.02);const s=bigger?size+4+rng()*10:Math.max(4,size-4-rng()*6);
   const armored=boss||(wave>=3&&rng()<.2);mobs.push({x,y,r:s,vx:(me.x-x)*.15,vy:(me.y-y)*.15,armored,hits:armored?2:1});}
-function update(dt){aliveT+=dt;spawnT-=dt;if(spawnT<=0){spawnT=Math.max(.4,1.4-wave*.05);spawnMob();if(rng()<.3)spawnMob();}
+function update(dt){aliveT+=dt;if(endless)wave=Math.min(20,1+Math.floor(aliveT/12));spawnT-=dt;if(spawnT<=0){spawnT=Math.max(.4,1.4-wave*.05);spawnMob();if(rng()<.3)spawnMob();}
   const spd=140+(prog.spdLv|0)*30;
   // soft follow if dragging handled in pointer
   for(const m of mobs){const dx=me.x-m.x,dy=me.y-m.y,len=Math.hypot(dx,dy)||1;
@@ -2282,7 +2305,7 @@ function update(dt){aliveT+=dt;spawnT-=dt;if(spawnT<=0){spawnT=Math.max(.4,1.4-w
       else if(m.r>size+1){hp--;mobs.splice(i,1);beep(160,.25,'sawtooth');toast('被咬！');if(hp<=0)return lose('被吃掉了');}}}
   for(const f of flowers){f.cd-=dt;if(Math.hypot(f.x-me.x,f.y-me.y)<f.r+size&&f.cd<=0){hp=Math.min(3+(prog.lifeLv|0),hp+1);f.cd=8;score+=5;$('score').textContent=score;beep(990,.08);toast('回血');}}
   // win condition: survive target time based on level
-  const need=18+lvl*2;if(aliveT>=need)return win();
+  const need=18+lvl*2;if(!endless&&aliveT>=need)return win();
 }
 cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault();dragging=true;cv.setPointerCapture&&cv.setPointerCapture(e.pointerId);const p=posOf(e);me.px=me.x;me.py=me.y;me.x=p.x;me.y=p.y;const dx=me.x-me.px,dy=me.y-me.py;if(dx*dx+dy*dy>4)me.ang=Math.atan2(dy,dx);});
 cv.addEventListener('pointermove',e=>{if(!dragging||state!=='play')return;const p=posOf(e);me.px=me.x;me.py=me.y;me.x=p.x;me.y=p.y;const dx=me.x-me.px,dy=me.y-me.py;if(dx*dx+dy*dy>4)me.ang=Math.atan2(dy,dx);});
@@ -2435,14 +2458,17 @@ function tutorial(steps,done){let i=0;show('tutScr',true);const paint=()=>{$('tu
 function openLevels(){state='menu';show('startScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('tutScr',false);show('lvlScr',true);$('lvlInfo').textContent='解锁 '+prog.unlock+'/'+TOTAL+' · 币 '+prog.coins;const g=$('lvgrid');g.innerHTML='';for(let i=1;i<=TOTAL;i++){const b=document.createElement('button');b.className='btn lvl';const locked=i>prog.unlock;const st=prog.stars[i]|0;b.innerHTML=locked?'🔒':(i%5===0?'👑':'')+i+'<small>'+'★'.repeat(st)+'</small>';b.disabled=locked;if(!locked)b.onclick=()=>enter(i);g.appendChild(b);}}
 function enter(n){const go=()=>startLevel(n);if(!prog.seenTut){prog.seenTut=1;saveProg(prog);tutorial(TUT,go);}else go();}
 function openShop(){show('lvlScr',false);show('shopScr',true);$('coinLine').textContent='金币：'+prog.coins;const box=$('shopList');box.innerHTML='';for(const it of SHOP){if(prog[it.k]==null)prog[it.k]=0;const row=document.createElement('div');row.className='row';row.innerHTML='<div><b>'+it.name+'</b><br><small>'+it.desc()+'</small></div>';const btn=document.createElement('button');btn.className='btn';const maxed=prog[it.k]>=it.max;const cost=it.cost();btn.textContent=maxed?'满':cost+'币';btn.disabled=maxed||prog.coins<cost;btn.onclick=()=>{prog.coins-=cost;prog[it.k]++;saveProg(prog);beep(900,.1);openShop();};row.appendChild(btn);box.appendChild(row);}}
-$('startBtn').onclick=openLevels;$('backStart').onclick=()=>{show('lvlScr',false);show('startScr',true);};
+$('startBtn').onclick=()=>startLevel(1,true);$('levelsBtn').onclick=openLevels;$('backStart').onclick=()=>{show('lvlScr',false);show('startScr',true);};
 $('shopBtn').onclick=openShop;$('shopBack').onclick=openLevels;
 $('pauseBtn').onclick=()=>{if(state==='play'){state='pause';show('pauseOv',true);}else if(state==='pause'){state='play';last=performance.now();show('pauseOv',false);}};
 $('resumeBtn').onclick=()=>{state='play';last=performance.now();show('pauseOv',false);};
-$('menuBtn').onclick=()=>{show('pauseOv',false);state='menu';openLevels();};
-$('againBtn').onclick=()=>startLevel(lvl);
+$('menuBtn').onclick=$('menu2Btn').onclick=()=>{
+  if(!endless)return openLevels();
+  state='menu';show('pauseOv',false);show('overScr',false);show('startScr',true);
+};
+$('againBtn').onclick=()=>startLevel(lvl,endless);
 $('nextBtn').onclick=()=>{if(lvl<TOTAL)startLevel(lvl+1);else openLevels();};
-$('menu2Btn').onclick=()=>{show('overScr',false);openLevels();};
+
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='play'){state='pause';show('pauseOv',true);}});
 requestAnimationFrame(function frame(t){const dt=Math.min(.05,(t-last)/1000);last=t;if(state==='play'&&typeof update==='function')update(dt);if(typeof draw==='function')draw();requestAnimationFrame(frame);});
 

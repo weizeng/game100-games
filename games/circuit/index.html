@@ -2236,6 +2236,9 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
 <!-- GAME UI END -->
 </head>
 <body>
+<style>
+body:not(.practice) #swapTask,.practice .stat span:has(:is(#timeT,#lifeT,#shotT,#triesT,#lvT,#score)){display:none!important}
+</style>
 <div class="wrap">
   <div class="topbar">
     <span class="stat"><span>🔋<b id="lvT">1</b></span><span>🧪<b id="tryT">3</b></span><span id="timeW">⏱<b id="timeT">0</b></span><span>得分 <b id="score">0</b></span></span>
@@ -2247,10 +2250,10 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="tray" id="tray"></div>
   <button class="btn" id="testBtn">⚡ 闭合开关</button>
 </div>
-<div class="overlay" id="startScr"><h1>🔋 简单电路</h1><p>亲手组装串联电路，让每个用电器<b>正常工作</b>！<br>电流 I = U ÷ R：电池加电压，电阻和用电器分电流。<br>太小不亮、太大烧坏、方向反了 LED 不通——15 关，还有三场「停电怪」限时抢修。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始实验</button></div>
+<div class="overlay" id="startScr"><h1>🔋 简单电路</h1><p id="startP">调整电路中的元件，用电压除以总电阻估算电流。</p><p id="bestLine"></p><button class="btn" id="startBtn">自由练习</button><button class="btn ghost" id="tasksBtn">任务挑战</button></div>
 <div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH">教程</h2><div id="tutPic"></div><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
-<div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><p id="pauseInfo"></p><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="restartBtn">重新开始</button><button class="btn ghost" id="menuBtn">选择关卡</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
+<div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><p id="pauseInfo"></p><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="swapTask">换一组</button><button class="btn ghost" id="restartBtn">重新开始</button><button class="btn ghost" id="menuBtn">选择关卡</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
 <div class="overlay hidden" id="overScr"><h2 id="overH">过关</h2><div id="overStars"></div><div class="score" id="finalScore">0</div><p id="overText"></p><div class="rowbtns"><button class="btn" id="nextBtn">下一关</button><button class="btn ghost" id="againBtn">再来一次</button><button class="btn ghost" id="menu2Btn">选择关卡</button></div></div>
 <div id="toast"></div>
 
@@ -2316,46 +2319,84 @@ const Kit=(function(){
       s.appendChild(b);});
     s.classList.toggle('hidden',!(cfg.ups||[]).length);
   }
-  K.menu=function(){K.state='menu';cfg.stop&&cfg.stop();['startScr','overScr','pauseOv','tutScr'].forEach(i=>show(i,false));renderLevels();show('lvlScr',true);};
-  function go(i){K.lv=i;['startScr','overScr','pauseOv','lvlScr','tutScr'].forEach(x=>show(x,false));K.state='play';
-    if(K.isBoss(i))setTimeout(()=>{K.sfx('boss');K.toast('👑 首领关：'+(cfg.bossName?cfg.bossName(i):'强敌来袭'),1800);},60);
+  function practice(i){
+    // Skip timed special events. Practice does not spend or award campaign currency.
+    while(i<cfg.levels&&K.isBoss(i))i++;
+    if(i>=cfg.levels)i=0;
+    go(i,true);
+  }
+  function home(){
+    cfg.stop&&cfg.stop();K.practice=false;K.state='menu';
+    for(const id of ['overScr','pauseOv','lvlScr'])show(id,false);
+    show('startScr',true);
+  }
+  function feedback(passed,reason){
+    K.state='over';cfg.stop&&cfg.stop();
+    $('overH').textContent=passed?'本组完成':'再观察一次';
+    $('overStars').textContent='自由练习';
+    $('finalScore').textContent='';
+    $('overText').textContent=passed?'调整电路中的元件，用电压除以总电阻估算电流。':String(reason||'重新试试').split('<')[0];
+    $('nextBtn').classList.remove('hidden');$('nextBtn').textContent='换一组';
+    show('overScr',true);K.sfx(passed?'win':'bad');
+  }
+  K.menu=function(){K.practice=false;K.state='menu';cfg.stop&&cfg.stop();['startScr','overScr','pauseOv','tutScr'].forEach(i=>show(i,false));renderLevels();show('lvlScr',true);};
+  // A result belongs to the round that scheduled it. Hold it while paused.
+  let resultTimer=0, pendingResult=null;
+  K.afterRound=(finish,delay)=>{
+    clearTimeout(resultTimer);
+    resultTimer=setTimeout(()=>{
+      if(K.state==='pause') pendingResult=finish;
+      else if(K.state==='play') finish();
+    },delay);
+  };
+  function go(i,practiceMode=false){
+    clearTimeout(resultTimer);pendingResult=null;
+    K.practice=practiceMode;K.lv=i;
+    document.body.classList.toggle('practice',practiceMode);
+    for(const id of ['menuBtn','menu2Btn'])$(id).textContent=practiceMode?'返回首页':'选择关卡';
+    $('againBtn').textContent=practiceMode?'重做这组':'再来一次';
+    $('restartBtn').textContent=practiceMode?'重新练习':'重新开始';
+    ['startScr','overScr','pauseOv','lvlScr','tutScr'].forEach(x=>show(x,false));K.state='play';
+    if(K.isBoss(i))setTimeout(()=>{K.sfx('boss');K.toast('👑 特别任务：'+(cfg.bossName?cfg.bossName(i):'强敌来袭'),1800);},60);
     else K.sfx('tap');cfg.start(i);}
   K.go=go;
+  $('swapTask').onclick=()=>{if(K.practice&&K.state==='pause'){cfg.stop&&cfg.stop();practice(K.lv+1);}};
   // ---- 教程 ----
   function tutShow(){const t=cfg.tut[tutI];$('tutH').textContent=t[0];$('tutP').innerHTML=t[1];$('tutPic').textContent=t[2]||'';$('tutStep').textContent=(tutI+1)+' / '+cfg.tut.length;$('tutNext').textContent=tutI===cfg.tut.length-1?'明白了，开始！':'下一步';}
   K.tutorial=function(then){tutI=0;tutThen=then;['startScr','lvlScr'].forEach(x=>show(x,false));tutShow();show('tutScr',true);};
   function tutEnd(){show('tutScr',false);P.tut=1;save();(tutThen||K.menu)();}
   // ---- 暂停 ----
-  K.pause=function(){if(K.state!=='play')return;K.state='pause';cfg.pause&&cfg.pause();$('pauseInfo').textContent=(cfg.label?'第 '+cfg.label(K.lv):'第 '+(K.lv+1))+' 关'+(K.isBoss(K.lv)?' · 首领关':'');show('pauseOv',true);};
-  K.resume=function(){if(K.state!=='pause')return;K.state='play';show('pauseOv',false);cfg.resume&&cfg.resume();};
+  K.pause=function(){if(K.state!=='play')return;K.state='pause';cfg.pause&&cfg.pause();$('pauseInfo').textContent=K.practice?'调整电路中的元件，用电压除以总电阻估算电流。':(cfg.label?'第 '+cfg.label(K.lv):'第 '+(K.lv+1))+' 关'+(K.isBoss(K.lv)?' · 特别任务':'');show('pauseOv',true);};
+  K.resume=function(){if(K.state!=='pause')return;K.state='play';show('pauseOv',false);cfg.resume&&cfg.resume();const finish=pendingResult;pendingResult=null;if(finish)finish();};
   // ---- 结算 ----
-  K.win=function(st,score,text){if(K.state!=='play')return;K.state='over';lastWin=true;st=Math.max(1,Math.min(3,st|0));const i=K.lv;
+  K.win=function(st,score,text){if(K.state!=='play')return;if(K.practice)return feedback(true,text);K.state='over';lastWin=true;st=Math.max(1,Math.min(3,st|0));const i=K.lv;
     const old=P.stars[i]||0,gain=st*4+(old?0:6)+(K.isBoss(i)?8:0)+(cfg.coinBonus?cfg.coinBonus(i,st,score):0);P.coins+=gain;
     if(st>old)P.stars[i]=st;if((score||0)>(P.best[i]||0))P.best[i]=score;
     const tot=P.best.reduce((a,b)=>a+(b||0),0);if(tot>K.hs())UI.storageSet(key('hs'),tot);save();
-    $('overH').textContent=K.isBoss(i)?'👑 击败首领！':'🎉 过关！';$('overStars').textContent=stars(st);$('finalScore').textContent=score||0;
+    $('overH').textContent=K.isBoss(i)?'👑 完成任务！':'🎉 过关！';$('overStars').textContent=stars(st);$('finalScore').textContent=score||0;
     $('overText').innerHTML=(text||'')+'<br>💰 +'+gain+'　本关最佳 '+(P.best[i]||0);
-    const hasNext=i+1<cfg.levels;$('nextBtn').classList.toggle('hidden',!hasNext);if(hasNext)$('nextBtn').textContent=K.isBoss(i+1)?'👑 挑战首领':'下一关';
+    const hasNext=i+1<cfg.levels;$('nextBtn').classList.toggle('hidden',!hasNext);if(hasNext)$('nextBtn').textContent=K.isBoss(i+1)?'👑 下一组':'下一关';
     show('overScr',true);K.sfx('win');cfg.stop&&cfg.stop();};
-  K.lose=function(text,score){if(K.state!=='play')return;K.state='over';lastWin=false;const gain=Math.min(3,K.lv>0?2:1);P.coins+=gain;save();
+  K.lose=function(text,score){if(K.state!=='play')return;if(K.practice)return feedback(false,text);K.state='over';lastWin=false;const gain=Math.min(3,K.lv>0?2:1);P.coins+=gain;save();
     $('overH').textContent='💥 挑战失败';$('overStars').textContent='☆☆☆';$('finalScore').textContent=score||0;
     $('overText').innerHTML=(text||'')+'<br>安慰金 💰 +'+gain+'　可在选关页升级后再战';
     $('nextBtn').classList.add('hidden');show('overScr',true);K.sfx('lose');K.vibrate(120);cfg.stop&&cfg.stop();};
   K.init=function(c){cfg=c;load();setMute(UI.storageGet('g100_mute')==='1');
     document.querySelectorAll('.muteBtn,#muteBtn').forEach(b=>b.addEventListener('click',()=>{setMute(!muted);if(!muted)K.sfx('tap');}));
-    $('startBtn').addEventListener('click',()=>{K.sfx('tap');if(!P.tut)K.tutorial(K.menu);else K.menu();});
+    $('startBtn').onclick=()=>practice(0);
+    $('tasksBtn').addEventListener('click',()=>{K.sfx('tap');if(!P.tut)K.tutorial(K.menu);else K.menu();});
     $('tutNext').addEventListener('click',()=>{K.sfx('tap');if(tutI<cfg.tut.length-1){tutI++;tutShow();}else tutEnd();});
     $('tutSkip').addEventListener('click',tutEnd);
     $('howBtn').addEventListener('click',()=>K.tutorial(K.menu));
     $('homeBtn').addEventListener('click',()=>{show('lvlScr',false);show('startScr',true);K.state='menu';});
     $('pauseBtn').addEventListener('click',()=>K.state==='play'?K.pause():K.resume());
     $('resumeBtn').addEventListener('click',K.resume);
-    $('restartBtn').addEventListener('click',()=>go(K.lv));
-    $('menuBtn').addEventListener('click',K.menu);$('menu2Btn').addEventListener('click',K.menu);
-    $('againBtn').addEventListener('click',()=>go(K.lv));
-    $('nextBtn').addEventListener('click',()=>go(Math.min(cfg.levels-1,K.lv+1)));
+    $('restartBtn').addEventListener('click',()=>go(K.lv,K.practice));
+    $('menuBtn').addEventListener('click',()=>K.practice?home():K.menu());$('menu2Btn').addEventListener('click',()=>K.practice?home():K.menu());
+    $('againBtn').addEventListener('click',()=>go(K.lv,K.practice));
+    $('nextBtn').addEventListener('click',()=>K.practice?practice(K.lv+1):go(Math.min(cfg.levels-1,K.lv+1)));
     document.addEventListener('visibilitychange',()=>{if(document.hidden)K.pause();});
-    const bl=$('bestLine');if(bl)bl.textContent=P.stars.length?('进度 ⭐'+K.totalStars()+'/'+cfg.levels*3+(K.hs()?' · 🏆 '+K.hs():'')):'首次游玩会有简短教程';
+    $('bestLine').textContent='练习不计星 · 可随时换题';
     window.__T=window.__T||{};window.__T.kit=K;};
   return K;
 })();
@@ -2426,19 +2467,19 @@ function test(){if(Kit.state!=='play'||ended||anim>0)return;const o=solve();resu
     for(let i=0;i<L.n;i++)if(P[slots[i].t].need&&FX){const p=pos(i);FX.burst(sparks,p.x,p.y,P[slots[i].t].c,14);}
     if(L.boss&&round<L.rounds.length-1){setTimeout(()=>{if(ended)return;round++;setFix(L.rounds[round].fix);result=null;renderTray();hud();Kit.toast('⚡ '+L.boss.name+'又切断了线路！第 '+(round+1)+' 轮',1600);Kit.sfx('boss');},1300);}
     else{setTimeout(()=>endLv(true),1300);}hud();return;}
-  tries--;used++;burnSlot=o.bad;Kit.sfx(o.state==='weak'?'bad':'boom');Kit.vibrate(80);Kit.toast(o.why,1900);
+  (Kit.practice?tries:tries--);used++;burnSlot=o.bad;Kit.sfx(o.state==='weak'?'bad':'boom');Kit.vibrate(80);Kit.toast(o.why,1900);
   if(o.bad>=0&&FX){const p=pos(o.bad);FX.burst(sparks,p.x,p.y,'#ff3d3d',20);}
   if((o.state==='burn'||o.state==='fuse')&&o.bad>=0&&!Kit.up('spare')){const s=slots[o.bad];if(!s.fix){slots[o.bad]=null;Kit.toast(o.why+'，零件报废',1900);}}
   hud();if(tries<=0)setTimeout(()=>{if(!ended)endLv(false,'试验次数用完了：'+o.why);},700);}
 function frame(t){const dt=Math.min(.033,(t-last)/1000);last=t;if(Kit.state==='play'&&!ended)for(let k=0;k<fast;k++){if(!ended)update(dt);}draw();raf=requestAnimationFrame(frame);}
-function update(dt){if(anim>0)anim-=dt;if(L.boss){timeLeft-=dt;if(timeLeft<=0){timeLeft=0;hud();return endLv(false,'时间到，'+L.boss.name+'让全城停电了');}if(Math.floor(timeLeft*10)%5===0)hud();}}
+function update(dt){if(anim>0)anim-=dt;if(L.boss){timeLeft-=(Kit.practice?0:dt);if(timeLeft<=0){timeLeft=0;hud();return endLv(false,'时间到，'+L.boss.name+'让全城停电了');}if(Math.floor(timeLeft*10)%5===0)hud();}}
 function hud(){$('lvT').textContent=Kit.lv+1;$('tryT').textContent=tries;$('score').textContent=score;$('timeW').classList.toggle('hidden',!L.boss);$('timeT').textContent=Math.ceil(timeLeft);
   const need=slots.filter(s=>s&&P[s.t].need).map(s=>P[s.t].n);$('goalT').textContent='让 '+[...new Set(need)].join('、')+' 正常工作';
   $('roundT').textContent=L.boss?'第 '+(round+1)+'/'+L.rounds.length+' 轮':'';$('progI').style.width=(L.boss?round/L.rounds.length*100:(result&&result.state==='ok'?100:0))+'%';
   const o=solve();$('mV').textContent=Math.abs(o.V);$('mR').textContent=slots.some(s=>!s)?'?':o.R;$('mI').textContent=Kit.up('meter')&&o.state!=='open'&&o.R?(Math.abs(o.V)/o.R).toFixed(2):'?';}
 function endLv(won,why){if(ended)return;ended=true;if(won){const st=used===0?3:used===1?2:1;score+=L.boss?Math.round(timeLeft)*10:0;
-    setTimeout(()=>Kit.win(st,score,(L.boss?'击退 '+L.boss.name+'！':'电路正常工作！')+'　失败试验 '+used+' 次<br>三星：一次成功 · 二星：失败 ≤1 次'),300);}
-  else setTimeout(()=>Kit.lose(why,score),300);}
+    Kit.afterRound(()=>Kit.win(st,score,(L.boss?'击退 '+L.boss.name+'！':'电路正常工作！')+'　失败试验 '+used+' 次<br>三星：一次成功 · 二星：失败 ≤1 次'),300);}
+  else Kit.afterRound(()=>Kit.lose(why,score),300);}
 
 /* ART T2-1: cache neon stage + faint lab grid */
 let labBg=null,labBgKey='';
@@ -2472,7 +2513,7 @@ Kit.init({id:'circuit',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,star
        ['I = U ÷ R','每节电池 3V；电流 I = 总电压 U ÷ 总电阻 R。<br>💡灯泡 10Ω 要 0.2–0.6A · 🔺LED 5Ω 要 0.05–0.3A<br>⚙电机 6Ω 至少 0.4A · 🔔蜂鸣器 15Ω 至少 0.15A','⚡'],
        ['方向与保护','电池和 LED 有方向（选中后点 ↻ 翻转）。<b>两节电池反接会抵消</b>，LED 反接不通电。<br>保险丝超过 0.5A 会熔断；没有电阻直接连电池是<b>短路</b>。','🔺'],
        ['试验次数','失败的通电会消耗试验次数，烧坏的零件会报废。<br>第 5/10/15 关的停电怪会一轮轮改线路，限时抢修！金币可升级万用表、备用零件和次数。','👾']],
-  ups:[{k:'tries',ic:'🧪',name:'试验次数',desc:'每关 +1 次',max:2,cost:l=>25+l*30},{k:'time',ic:'⏳',name:'抢修加时',desc:'首领关 +15 秒',max:2,cost:l=>20+l*25},
+  ups:[{k:'tries',ic:'🧪',name:'试验次数',desc:'每关 +1 次',max:2,cost:l=>25+l*30},{k:'time',ic:'⏳',name:'抢修加时',desc:'特别任务 +15 秒',max:2,cost:l=>20+l*25},
        {k:'spare',ic:'🧰',name:'零件保护',desc:'烧坏的零件不报废',max:1,cost:()=>45},{k:'meter',ic:'📟',name:'万用表',desc:'实时显示电流 I',max:1,cost:()=>70,stars:12}]});
 window.__T.state=()=>({slots:slots&&slots.map(s=>s&&{t:s.t,d:s.d,fix:!!s.fix}),inv,tries,used,round,ended,res:result&&result.state});
 window.__T.put=(i,t,d)=>{sel=i;place(t);if(d&&slots[i])slots[i].d=d;};window.__T.test=test;window.__T.solve=solve;window.__T.L=()=>L;window.__T.fast=k=>{fast=k;};

@@ -9,51 +9,18 @@
   - App 4.15+ 按 featured「最新在前」；4.14 只认 premium，轮播按中文名排
 
 环境变量：
-  FEATURED_LIMIT  推荐位数量，默认 12（轮播 take(8)，「更多推荐」看全部精品）
+  FEATURED_LIMIT  常规推荐位数量，最新一批更新完整展示，，默认 12（轮播 take(8)，「更多推荐」看全部精品）
 """
 from __future__ import annotations
 
 import datetime
 import json
 import os
-import subprocess
+import runpy
 import zipfile
 
 BASE = "https://raw.githubusercontent.com/weizeng/game100-games/main"
-FEATURED_LIMIT = int(os.environ.get("FEATURED_LIMIT", "12"))
-
-
-def load_pinned() -> list[str]:
-    path = os.path.join("scripts", "pinned-games.json")
-    if not os.path.isfile(path):
-        return []
-    try:
-        data = json.load(open(path, encoding="utf-8"))
-        raw = data.get("pinned", []) if isinstance(data, dict) else data
-        if not isinstance(raw, list):
-            return []
-        seen: set[str] = set()
-        out: list[str] = []
-        for item in raw:
-            gid = str(item).strip()
-            if gid and gid not in seen:
-                seen.add(gid)
-                out.append(gid)
-        return out
-    except (OSError, ValueError):
-        return []
-
-
-def last_touch_unix(gid: str) -> int:
-    try:
-        out = subprocess.check_output(
-            ["git", "log", "-1", "--format=%ct", "--", f"games/{gid}/index.html"],
-            text=True,
-            stderr=subprocess.DEVNULL,
-        ).strip()
-        return int(out) if out else 0
-    except (subprocess.CalledProcessError, ValueError):
-        return 0
+rank_games = runpy.run_path(os.path.join(os.path.dirname(__file__), 'featured-ranks.py'))['ranks']
 
 
 def pack_zip(meta: dict, idx_p: str, zp: str) -> None:
@@ -77,16 +44,8 @@ def main() -> None:
             continue
         games.append((gid, json.load(open(meta_p, encoding="utf-8")), idx_p))
 
-    valid_ids = {gid for gid, _, _ in games}
-    pinned_ids = [gid for gid in load_pinned() if gid in valid_ids]
-    pinned_set = set(pinned_ids)
-    ranked_rest = sorted(
-        ((last_touch_unix(gid), gid) for gid, _, _ in games if gid not in pinned_set),
-        key=lambda t: (-t[0], t[1]),
-    )
-    cap = max(max(0, FEATURED_LIMIT), len(pinned_ids))
-    featured_ids = (pinned_ids + [gid for (_ts, gid) in ranked_rest])[:cap]
-    featured_rank = {gid: i + 1 for i, gid in enumerate(featured_ids)}
+    featured_rank = rank_games()
+    featured_ids = list(featured_rank)
 
     entries = []
     for gid, meta, idx_p in games:
@@ -110,7 +69,7 @@ def main() -> None:
         "games": entries,
     }
     json.dump(manifest, open("manifest.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    print(f"packed {len(entries)} games; featured={FEATURED_LIMIT} → {featured_ids}")
+    print(f"packed {len(entries)} games; featured={len(featured_ids)} → {featured_ids}")
 
 
 if __name__ == "__main__":

@@ -2229,7 +2229,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="stagebox"><canvas id="cv"></canvas></div>
   <p class="hint" id="hint">瞄准发射反弹杀敌 · 融合进化</p>
 </div>
-<div class="overlay" id="startScr"><h1>🎱 弹球深渊</h1><p>拖动拉瞄准线松手发射弹球。<br>球在墙间反弹杀伤下压敌群。<br>15 关波次深潜，Boss 波弹幕走位。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
+<div class="overlay" id="startScr"><h1>🎱 弹球深渊</h1><p>拖动瞄准，松开发射。清空敌群后直接进入下一波。</p><p id="bestLine"></p><button class="btn" id="startBtn">无尽模式</button><button class="btn ghost" id="levelsBtn">闯关挑战</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
@@ -2259,7 +2259,12 @@ function saveProg(p){UI.storageSet(PK,JSON.stringify(p));}
 let prog=loadProg();
 if(!prog.stars)prog.stars={};if(prog.coins==null)prog.coins=0;if(prog.unlock==null)prog.unlock=1;
 if(!prog.seenTut)prog.seenTut=0;
-let best=+UI.storageGet(HK)||0;$('best').textContent=best;$('bestLine').textContent='解锁 '+prog.unlock+'/15 · 币 '+prog.coins;
+let best=+UI.storageGet(HK)||0;$('best').textContent=best;
+let endless=false;
+const runKey='g100_pitballs_endless';
+const record=()=>Number(UI.storageGet(runKey))||0;
+function updateBest(){$('bestLine').textContent='无尽最佳 · '+record()+' 分';}
+updateBest();
 const TOTAL=15;
 let state='menu',lvl=1,score=0,sparks=[],last=performance.now(),boss=false;
 const TUT=[['瞄准','拖动拉瞄准线，松手发射弹球。'],['反弹','球在墙间反弹杀伤下压敌群。'],['融合','拾取同色球可融合进化特效。'],['Boss','Boss 波有弹幕，需走位躲避。']];
@@ -2270,17 +2275,35 @@ const SHOP=[
   {k:'heroLv',name:'走位',max:2,cost(){return 55+(prog.heroLv|0)*40;},desc(){return '英雄移速 Lv'+(prog.heroLv|0);}}
 ];
 let balls=[],enemies=[],hero={x:W/2,y:H-50},aiming=false,aim={x:0,y:0},wave=0,maxWave=0,pool=[],shots=0;
-function startLevel(n){lvl=n|0;boss=false;score=0;sparks=[];balls=[];enemies=[];wave=0;shots=0;hero={x:W/2,y:H-50};$('score').textContent=0;show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);maxWave=8+Math.min(4,(lvl/3|0));pool=[];for(let i=0;i<2+(prog.ballLv|0);i++)pool.push({c:i%COLS.length,pow:1,special:0});spawnWave();state='play';last=performance.now();beep(660,.1);$('hint').textContent='拖瞄准发射 · 波次 '+wave+'/'+maxWave;}
-function spawnWave(){wave++;boss=wave===maxWave||wave%5===0;enemies=[];const n=4+wave+(boss?4:0);for(let i=0;i<n;i++)enemies.push({x:30+(i%5)*60,y:40+((i/5)|0)*36,hp:8+wave*3+(boss?20:0),vx:(i%2?1:-1)*(20+wave),r:boss&&i===0?18:12,boss:boss&&i===0});$('hint').textContent='波次 '+wave+'/'+maxWave+(boss?' 👑':'');}
+function startLevel(n,continuous=false){
+  endless=continuous;
+  $('best').textContent=endless?record():best;
+  for(const id of ['menuBtn','menu2Btn'])$(id).textContent=endless?'返回首页':'选关';
+  show('nextBtn',!endless);
+  lvl=n|0;boss=false;score=0;sparks=[];balls=[];enemies=[];wave=0;shots=0;hero={x:W/2,y:H-50};$('score').textContent=0;show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);maxWave=8+Math.min(4,(lvl/3|0));pool=[];for(let i=0;i<2+(prog.ballLv|0);i++)pool.push({c:i%COLS.length,pow:1,special:0});spawnWave();state='play';last=performance.now();beep(660,.1);$('hint').textContent='拖瞄准发射 · 波次 '+wave+(endless?'':'/'+maxWave);}
+function spawnWave(){wave++;boss=!endless&&(wave===maxWave||wave%5===0);enemies=[];const n=Math.min(25,4+wave+(boss?4:0));for(let i=0;i<n;i++)enemies.push({x:30+(i%5)*60,y:40+((i/5)|0)*36,hp:8+wave*3+(boss?20:0),vx:(i%2?1:-1)*(20+wave),r:boss&&i===0?18:12,boss:boss&&i===0});$('hint').textContent='波次 '+wave+(endless?'':'/'+maxWave)+(boss?' 👑':'');}
 cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault();const p=posOf(e);if(p.y>H-100){hero.x=Math.max(30,Math.min(W-30,p.x));aiming=true;aim=p;cv.setPointerCapture&&cv.setPointerCapture(e.pointerId);}else{aiming=true;aim=p;}});
 cv.addEventListener('pointermove',e=>{const p=posOf(e);if(aiming)aim=p;if(p.y>H-100)hero.x=Math.max(30,Math.min(W-30,p.x));});
 ['pointerup','pointercancel'].forEach(ev=>cv.addEventListener(ev,e=>{if(!aiming)return;aiming=false;if(!pool.length)return;const b=pool.shift();const ang=Math.atan2(aim.y-hero.y,aim.x-hero.x);balls.push({x:hero.x,y:hero.y-10,vx:Math.cos(ang)*280,vy:Math.sin(ang)*280,c:b.c,pow:b.pow*(1+(prog.dmgLv|0)*0.2),special:b.special,life:6});shots++;beep(700,.05);}));
 function win(){if(state!=='play')return;state='over';const stars=wave>=maxWave?3:wave>maxWave/2?2:1;const prev=prog.stars[lvl]|0;if(stars>prev)prog.stars[lvl]=stars;const gain=35+stars*16+(boss?40:0)+Math.floor(score/8);prog.coins+=gain;if(lvl>=prog.unlock&&lvl<TOTAL)prog.unlock=lvl+1;saveProg(prog);if(score>best){best=score;UI.storageSet(HK,best);$('best').textContent=best;}$('overH').textContent='深潜成功！';$('finalScore').textContent='★'.repeat(stars);$('overText').textContent='关卡 '+lvl+' · +'+gain+'币';show('overScr',true);beep(880,.2);}
-function lose(msg){if(state!=='play')return;state='over';$('overH').textContent='被淹没';$('finalScore').textContent='💀';$('overText').textContent=(msg||'')+' · 得分 '+score;show('overScr',true);beep(160,.35,'triangle');}
-function update(dt){for(let i=balls.length-1;i>=0;i--){const b=balls[i];b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;if(b.x<8||b.x>W-8)b.vx*=-1;if(b.y<8)b.vy*=-1;if(b.y>H-30||b.life<=0){pool.push({c:b.c,pow:1,special:b.special});balls.splice(i,1);continue;}enemies.forEach(e=>{if(Math.hypot(e.x-b.x,e.y-b.y)<e.r+6){e.hp-=b.pow;score+=2;$('score').textContent=score;if(b.special!==1)b.vy=Math.abs(b.vy);if(FX)FX.burst(sparks,b.x,b.y,COLS[b.c],4);}});}
+function lose(msg){
+  if(state!=='play')return;
+  show('nextBtn',false);
+  if(endless){
+    state='over';
+    const points=Math.floor(score),old=record();
+    if(points>old)UI.storageSet(runKey,points);
+    $('best').textContent=record();updateBest();
+    $('overH').textContent=points>old?'新纪录！':'本局结束';
+    $('finalScore').textContent=points;
+    $('overText').textContent=msg+' · 最佳 '+record()+' 分';
+    show('overScr',true);beep(160,.3,'triangle');return;
+  }
+  state='over';$('overH').textContent='被淹没';$('finalScore').textContent='💀';$('overText').textContent=(msg||'')+' · 得分 '+score;show('overScr',true);beep(160,.35,'triangle');}
+function update(dt){for(let i=balls.length-1;i>=0;i--){const b=balls[i];b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;if(b.x<8||b.x>W-8)b.vx*=-1;if(b.y<8)b.vy*=-1;if(b.y>H-30||b.life<=0){pool.push({c:b.c,pow:b.pow,special:b.special});balls.splice(i,1);continue;}enemies.forEach(e=>{if(Math.hypot(e.x-b.x,e.y-b.y)<e.r+6){e.hp-=b.pow;score+=2;$('score').textContent=score;if(b.special!==1)b.vy=Math.abs(b.vy);if(FX)FX.burst(sparks,b.x,b.y,COLS[b.c],4);}});}
 for(let i=enemies.length-1;i>=0;i--){const e=enemies[i];e.x+=e.vx*dt;if(e.x<e.r||e.x>W-e.r)e.vx*=-1;e.y+= (12+wave)*dt*0.15;if(e.hp<=0){enemies.splice(i,1);score+=20;$('score').textContent=score;if(Math.random()<0.4)pool.push({c:(e.boss?4:score)%COLS.length,pow:1,special:e.boss?1:0});beep(900,.08);continue;}if(e.y>H-70){lose('敌群压线');return;}}
-if(!enemies.length){if(wave>=maxWave)win();else{spawnWave();/* upgrade pick */if(pool.length>=2&&pool[0].c===pool[1].c){pool.shift();const a=pool.shift();pool.push({c:a.c,pow:a.pow+1,special:1});toast('融合!');beep(1100,.12);}}}}
-function draw(){if(FX)FX.stage(ctx,W,H,'#0f3256','#03101f');else{ctx.fillStyle='#03101f';ctx.fillRect(0,0,W,H);}if(state!=='play'&&state!=='pause')return;enemies.forEach(e=>{if(FX)FX.orb(ctx,e.x,e.y,e.r,e.boss?'#ff3d6e':'#ff9f2e');else{ctx.fillStyle='#ff9f2e';ctx.beginPath();ctx.arc(e.x,e.y,e.r,0,7);ctx.fill();}ctx.fillStyle='#fff';ctx.font='10px sans-serif';ctx.textAlign='center';ctx.fillText(Math.ceil(e.hp),e.x,e.y+3);});balls.forEach(b=>{if(FX)FX.orb(ctx,b.x,b.y,6,COLS[b.c]);else{ctx.fillStyle=COLS[b.c];ctx.beginPath();ctx.arc(b.x,b.y,6,0,7);ctx.fill();}});if(aiming){ctx.strokeStyle='rgba(255,255,255,.5)';ctx.beginPath();ctx.moveTo(hero.x,hero.y-10);ctx.lineTo(aim.x,aim.y);ctx.stroke();}if(FX)FX.tile(ctx,hero.x-16,hero.y-10,32,20,'#33e1a0',6);else{ctx.fillStyle='#33e1a0';ctx.fillRect(hero.x-16,hero.y-10,32,20);}pool.forEach((b,i)=>{if(FX)FX.orb(ctx,20+i*18,H-18,7,COLS[b.c]);else{ctx.fillStyle=COLS[b.c];ctx.beginPath();ctx.arc(20+i*18,H-18,7,0,7);ctx.fill();}});ctx.fillStyle='#fff';ctx.font='13px sans-serif';ctx.textAlign='left';ctx.fillText('波'+wave+'/'+maxWave+' 球'+pool.length+(boss?' 👑':''),10,22);if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);}
+if(!enemies.length){if(!endless&&wave>=maxWave)win();else{spawnWave();/* upgrade pick */if(pool.length>=2&&pool[0].c===pool[1].c){pool.shift();const a=pool.shift();pool.push({c:a.c,pow:a.pow+1,special:1});toast('融合!');beep(1100,.12);}}}}
+function draw(){if(FX)FX.stage(ctx,W,H,'#0f3256','#03101f');else{ctx.fillStyle='#03101f';ctx.fillRect(0,0,W,H);}if(state!=='play'&&state!=='pause')return;enemies.forEach(e=>{if(FX)FX.orb(ctx,e.x,e.y,e.r,e.boss?'#ff3d6e':'#ff9f2e');else{ctx.fillStyle='#ff9f2e';ctx.beginPath();ctx.arc(e.x,e.y,e.r,0,7);ctx.fill();}ctx.fillStyle='#fff';ctx.font='10px sans-serif';ctx.textAlign='center';ctx.fillText(Math.ceil(e.hp),e.x,e.y+3);});balls.forEach(b=>{if(FX)FX.orb(ctx,b.x,b.y,6,COLS[b.c]);else{ctx.fillStyle=COLS[b.c];ctx.beginPath();ctx.arc(b.x,b.y,6,0,7);ctx.fill();}});if(aiming){ctx.strokeStyle='rgba(255,255,255,.5)';ctx.beginPath();ctx.moveTo(hero.x,hero.y-10);ctx.lineTo(aim.x,aim.y);ctx.stroke();}if(FX)FX.tile(ctx,hero.x-16,hero.y-10,32,20,'#33e1a0',6);else{ctx.fillStyle='#33e1a0';ctx.fillRect(hero.x-16,hero.y-10,32,20);}pool.forEach((b,i)=>{if(FX)FX.orb(ctx,20+i*18,H-18,7,COLS[b.c]);else{ctx.fillStyle=COLS[b.c];ctx.beginPath();ctx.arc(20+i*18,H-18,7,0,7);ctx.fill();}});ctx.fillStyle='#fff';ctx.font='13px sans-serif';ctx.textAlign='left';ctx.fillText('波'+wave+(endless?'':'/'+maxWave)+' 球'+pool.length+(boss?' 👑':''),10,22);if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);}
 window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);enemies=[];wave=maxWave;win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,score,boss,wave,maxWave};}};
 
 
@@ -2317,14 +2340,17 @@ function openShop(){
     row.appendChild(btn);box.appendChild(row);
   }
 }
-$('startBtn').onclick=openLevels;$('backStart').onclick=()=>{show('lvlScr',false);show('startScr',true);};
+$('startBtn').onclick=()=>startLevel(1,true);$('levelsBtn').onclick=openLevels;$('backStart').onclick=()=>{show('lvlScr',false);show('startScr',true);};
 $('shopBtn').onclick=openShop;$('shopBack').onclick=openLevels;
 $('pauseBtn').onclick=()=>{if(state==='play'){state='pause';show('pauseOv',true);}else if(state==='pause'){state='play';last=performance.now();show('pauseOv',false);}};
 $('resumeBtn').onclick=()=>{state='play';last=performance.now();show('pauseOv',false);};
-$('menuBtn').onclick=()=>{show('pauseOv',false);state='menu';openLevels();};
-$('againBtn').onclick=()=>startLevel(lvl);
+$('menuBtn').onclick=$('menu2Btn').onclick=()=>{
+  if(!endless)return openLevels();
+  state='menu';show('pauseOv',false);show('overScr',false);show('startScr',true);
+};
+$('againBtn').onclick=()=>startLevel(lvl,endless);
 $('nextBtn').onclick=()=>{if(lvl<TOTAL)startLevel(lvl+1);else openLevels();};
-$('menu2Btn').onclick=()=>{show('overScr',false);openLevels();};
+
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='play'){state='pause';show('pauseOv',true);}});
 requestAnimationFrame(function frame(t){const dt=Math.min(.05,(t-last)/1000);last=t;if(state==='play'&&typeof update==='function')update(dt);if(typeof draw==='function')draw();requestAnimationFrame(frame);});
 

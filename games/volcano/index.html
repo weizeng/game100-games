@@ -2240,7 +2240,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="stagebox" id="box"><canvas id="cv"></canvas></div>
   <div class="hint">点按左右跳台 · 向上逃离上涨的熔岩</div>
 </div>
-<div class="overlay" id="startScr"><h1>🌋 火山逃生</h1><p>15 关向上跳台：熔岩更快、台更窄更晃，v8（Gemini 优化：3 大熔岩层主题、落台波纹与护盾飘字、1×/2× 倍速）。<br>第 5/10/15 关熔岩巨兽 Boss！可升级弹跳、护盾、额外命。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始逃生</button></div>
+<div class="overlay" id="startScr"><h1>🌋 火山逃生</h1><p id="startP">点左侧或右侧跳上平台，向上逃离不断升高的熔岩。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始经典模式</button><button class="btn ghost" id="levelsBtn">闯关挑战</button></div>
 <div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH">教程</h2><div id="tutPic"></div><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
 <div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><p id="pauseInfo"></p><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="restartBtn">重新开始</button><button class="btn ghost" id="menuBtn">选择关卡</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
@@ -2262,7 +2262,27 @@ const Kit=(function(){
   function save(){try{UI.storageSet(key('prog'),JSON.stringify(P));}catch(e){}}
   K.save=save;
   K.prog=()=>P;
-  K.up=k=>P.up[k]||0;
+  K.up=k=>K.classic?0:P.up[k]||0;
+  const recordKey=()=>key(UI.expert?'classic_expert':'classic');
+  const record=()=>Number(UI.storageGet(recordKey()))||0;
+  function showBest(){$('bestLine').textContent='经典最佳 · '+record()+' 分';}
+  function home(){
+    cfg.stop&&cfg.stop();K.state='menu';K.classic=false;
+    ['lvlScr','pauseOv','overScr'].forEach(id=>show(id,false));
+    showBest();show('startScr',true);
+  }
+  K.finishClassic=function(reason,points,won=false){
+    if(K.state!=='play')return;
+    K.state='over';cfg.stop&&cfg.stop();
+    const old=record(),best=Math.max(old,points);
+    if(best>old)UI.storageSet(recordKey(),best);
+    $('overH').textContent=won?'本局完成':points>old?'新纪录！':'本局结束';
+    $('overStars').textContent=reason;
+    $('finalScore').textContent=points;
+    $('overText').textContent='经典最佳 · '+best+' 分';
+    $('nextBtn').classList.add('hidden');show('overScr',true);
+    K.sfx(won||points>old?'win':'lose');
+  };
   K.totalStars=()=>P.stars.reduce((a,b)=>a+(b||0),0);
   K.hs=()=>+UI.storageGet(key('hs'))||0;
   // ---- 音效 ----
@@ -2309,8 +2329,22 @@ const Kit=(function(){
       s.appendChild(b);});
     s.classList.toggle('hidden',!(cfg.ups||[]).length);
   }
-  K.menu=function(){K.state='menu';cfg.stop&&cfg.stop();['startScr','overScr','pauseOv','tutScr'].forEach(i=>show(i,false));renderLevels();show('lvlScr',true);};
-  function go(i){K.lv=i;['startScr','overScr','pauseOv','lvlScr','tutScr'].forEach(x=>show(x,false));K.state='play';
+  K.menu=function(){K.classic=false;K.state='menu';cfg.stop&&cfg.stop();['startScr','overScr','pauseOv','tutScr'].forEach(i=>show(i,false));renderLevels();show('lvlScr',true);};
+  // A result belongs to the round that scheduled it. Hold it while paused.
+  let resultTimer=0, pendingResult=null;
+  K.afterRound=(finish,delay)=>{
+    clearTimeout(resultTimer);
+    resultTimer=setTimeout(()=>{
+      if(K.state==='pause') pendingResult=finish;
+      else if(K.state==='play') finish();
+    },delay);
+  };
+  function go(i,classic=false){
+    clearTimeout(resultTimer);pendingResult=null;
+    K.classic=classic;K.lv=i;
+    ['menuBtn','menu2Btn'].forEach(id=>$(id).textContent=classic?'返回首页':'选择关卡');
+    $('progI').parentElement.style.display=classic?'none':'';
+    ['startScr','overScr','pauseOv','lvlScr','tutScr'].forEach(x=>show(x,false));K.state='play';
     if(K.isBoss(i))setTimeout(()=>{K.sfx('boss');K.toast('👑 首领关：'+(cfg.bossName?cfg.bossName(i):'强敌来袭'),1800);},60);
     else K.sfx('tap');cfg.start(i);}
   K.go=go;
@@ -2319,8 +2353,8 @@ const Kit=(function(){
   K.tutorial=function(then){tutI=0;tutThen=then;['startScr','lvlScr'].forEach(x=>show(x,false));tutShow();show('tutScr',true);};
   function tutEnd(){show('tutScr',false);P.tut=1;save();(tutThen||K.menu)();}
   // ---- 暂停 ----
-  K.pause=function(){if(K.state!=='play')return;K.state='pause';cfg.pause&&cfg.pause();$('pauseInfo').textContent=(cfg.label?'第 '+cfg.label(K.lv):'第 '+(K.lv+1))+' 关'+(K.isBoss(K.lv)?' · 首领关':'');show('pauseOv',true);};
-  K.resume=function(){if(K.state!=='pause')return;K.state='play';show('pauseOv',false);cfg.resume&&cfg.resume();};
+  K.pause=function(){if(K.state!=='play')return;K.state='pause';cfg.pause&&cfg.pause();$('pauseInfo').textContent=K.classic?'经典模式 · '+$('score').textContent+' 分':(cfg.label?'第 '+cfg.label(K.lv):'第 '+(K.lv+1))+' 关'+(K.isBoss(K.lv)?' · 首领关':'');show('pauseOv',true);};
+  K.resume=function(){if(K.state!=='pause')return;K.state='play';show('pauseOv',false);cfg.resume&&cfg.resume();const finish=pendingResult;pendingResult=null;if(finish)finish();};
   // ---- 结算 ----
   K.win=function(st,score,text){if(K.state!=='play')return;K.state='over';lastWin=true;st=Math.max(1,Math.min(3,st|0));const i=K.lv;
     const old=P.stars[i]||0,gain=st*4+(old?0:6)+(K.isBoss(i)?8:0)+(cfg.coinBonus?cfg.coinBonus(i,st,score):0);P.coins+=gain;
@@ -2336,19 +2370,20 @@ const Kit=(function(){
     $('nextBtn').classList.add('hidden');show('overScr',true);K.sfx('lose');K.vibrate(120);cfg.stop&&cfg.stop();};
   K.init=function(c){cfg=c;load();setMute(UI.storageGet('g100_mute')==='1');
     document.querySelectorAll('.muteBtn,#muteBtn').forEach(b=>b.addEventListener('click',()=>{setMute(!muted);if(!muted)K.sfx('tap');}));
-    $('startBtn').addEventListener('click',()=>{K.sfx('tap');if(!P.tut)K.tutorial(K.menu);else K.menu();});
+    $('startBtn').addEventListener('click',()=>go(0,true));
+    $('levelsBtn').addEventListener('click',()=>P.tut?K.menu():K.tutorial(K.menu));
     $('tutNext').addEventListener('click',()=>{K.sfx('tap');if(tutI<cfg.tut.length-1){tutI++;tutShow();}else tutEnd();});
     $('tutSkip').addEventListener('click',tutEnd);
     $('howBtn').addEventListener('click',()=>K.tutorial(K.menu));
-    $('homeBtn').addEventListener('click',()=>{show('lvlScr',false);show('startScr',true);K.state='menu';});
+    $('homeBtn').addEventListener('click',home);
     $('pauseBtn').addEventListener('click',()=>K.state==='play'?K.pause():K.resume());
     $('resumeBtn').addEventListener('click',K.resume);
-    $('restartBtn').addEventListener('click',()=>go(K.lv));
-    $('menuBtn').addEventListener('click',K.menu);$('menu2Btn').addEventListener('click',K.menu);
-    $('againBtn').addEventListener('click',()=>go(K.lv));
+    $('restartBtn').addEventListener('click',()=>go(K.lv,K.classic));
+    for(const id of ['menuBtn','menu2Btn'])$(id).addEventListener('click',()=>K.classic?home():K.menu());
+    $('againBtn').addEventListener('click',()=>go(K.lv,K.classic));
     $('nextBtn').addEventListener('click',()=>go(Math.min(cfg.levels-1,K.lv+1)));
     document.addEventListener('visibilitychange',()=>{if(document.hidden)K.pause();});
-    const bl=$('bestLine');if(bl)bl.textContent=P.stars.length?('进度 ⭐'+K.totalStars()+'/'+cfg.levels*3+(K.hs()?' · 🏆 '+K.hs():'')):'首次游玩会有简短教程';
+    showBest();
     window.__T=window.__T||{};window.__T.kit=K;};
   return K;
 })();
@@ -2385,16 +2420,8 @@ function upd(dt){if(ended)return;const b=L.boss||L;
   // generate plats above
   while(plats[plats.length-1].y-cam>-100){const last=plats[plats.length-1];plats.push({x:20+Math.random()*(W-20-(b.pw||60)),y:last.y-70-Math.random()*20,w:b.pw||60,mov:(Math.random()-.5)*50});}
   plats=plats.filter(p=>p.y-cam<H+80);
-  if(pl.y<H*.4){const d=H*.4-pl.y;cam+=d;pl.y+=d;height+=d;score=height|0;}
-  lavaY-=b.lava*dt*.15;lavaY=Math.min(lavaY+b.lava*dt,H-20); // rising relative: increase cam-lava
-  // better: lava world Y = cam + H - rise
-  const lavaWorld=cam+H-30-(height*0.15+b.lava* (performance.now()/1000%1000)*0); 
-  // simplify: lava rises with height deficit
-  const lavaScreen=H-20-Math.min(H-80,height*0.08+ (b.lava*0.4)*(Date.now()%100000)/1000);
-  // Use accumulated rise
-  if(!upd._rise)upd._rise=0;upd._rise+=b.lava*dt;const lavaS=H+40-upd._rise+cam*0;
-  // Actually track lava as world coordinate rising
-  if(!upd.lavaW)upd.lavaW=H+20;upd.lavaW-=b.lava*dt*0.35;
+  if(pl.y<H*.4){const d=H*.4-pl.y;cam-=d;pl.y+=d;height+=d;score=height|0;}
+  upd.lavaW=Math.min((upd.lavaW??H+20)-b.lava*dt*.35,cam+H+50);
   const ls=upd.lavaW-cam;
   if(pl.y+pl.h/2>ls)hit();
   if(boss&&boss.rock&&Math.random()<dt*.7)rocks.push({x:Math.random()*W,y:cam-20,vy:120+Math.random()*80,r:10});
@@ -2403,13 +2430,24 @@ function upd(dt){if(ended)return;const b=L.boss||L;
   if(inv>0)inv-=dt;
   waves=waves.filter(w=>{w.r+=dt*90;w.a-=dt*2.4;return w.a>0;});
   pops=pops.filter(p=>{p.y-=dt*28;p.a-=dt*1.5;return p.a>0;});
-  if(height>=need)return endLv(true);
+  if(!Kit.classic&&height>=need)return endLv(true);
   lavaY=ls;hud();}
-function hud(){$('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('hT').textContent=(height|0)+'/'+need;$('score').textContent=score;
+function hud(){
+  if(Kit.classic){
+    drawStats();$('lvT').textContent='∞';
+    $('goalLbl').textContent='高度 '+Math.floor(height);
+    $('hT').textContent=Math.floor(height);
+    return;
+  }
+  drawStats();
+}
+function drawStats(){$('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('hT').textContent=(height|0)+'/'+need;$('score').textContent=score;
   $('goalLbl').textContent=boss?'👑 '+boss.name:'高度 '+need;$('progI').style.width=Math.min(100,height/need*100)+'%';
   $('infoT').textContent='';}
-function endLv(won,why){if(ended)return;ended=true;if(won){const st=lives>=3?3:lives>=2?2:1;setTimeout(()=>Kit.win(st,score,boss?'逃离 '+boss.name:'到达 '+need+'m'),300);}
-  else setTimeout(()=>Kit.lose(why,score),250);}
+function endLv(won,why){if(ended)return;ended=true;
+  if(Kit.classic){hud();return Kit.finishClassic((why||'本局结束')+' · '+('高度 '+Math.floor(height)),Math.floor(score),won);}
+  if(won){const st=lives>=3?3:lives>=2?2:1;Kit.afterRound(()=>Kit.win(st,score,boss?'逃离 '+boss.name:'到达 '+need+'m'),300);}
+  else Kit.afterRound(()=>Kit.lose(why,score),250);}
 function frame(t){const dt=Math.min(.033,(t-last)/1000);last=t;if(Kit.state==='play'&&!ended)for(let k=0;k<fast;k++){if(!ended)upd(dt);}draw();raf=requestAnimationFrame(frame);}
 /* ART T2-3 */var voBg=null,voBgKey='';
 function ensureVoBg(){var ly=LAYERS[Math.min(2,(Kit.lv/5)|0)];var k=W+'x'+H+ly[0]+ly[1];if(voBg&&voBgKey===k)return voBg;voBgKey=k;var c=document.createElement('canvas');c.width=W;c.height=H;var g=c.getContext('2d');if(FX)FX.stage(g,W,H,ly[0],ly[1]);else{g.fillStyle=ly[1];g.fillRect(0,0,W,H);}voBg=c;return voBg;}

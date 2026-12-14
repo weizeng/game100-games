@@ -2230,11 +2230,11 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="stagebox"><canvas id="cv"></canvas></div>
   <p class="hint" id="hint">点选试管倒同色水</p>
 </div>
-<div class="overlay" id="startScr"><h1>🧪 倒水排序</h1><p>把同色液体倒满每支试管即可过关。<br>40 关递进，盲管与冰冻 Boss 等你破解。<br>金币可升级撤销与空管。<br><small style="opacity:.85">v4（Gemini 优化：4大炼金工坊主题、1×/2×倒水倍速与可倒提示高亮）</small></p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button></div>
+<div class="overlay" id="startScr"><h1>🧪 倒水排序</h1><p>把同色液体倒满每支试管即可过关。<br>40 关递进，盲管与冰冻 Boss 等你破解。<br>金币可升级撤销与空管。<br><small style="opacity:.85"></small></p><p id="bestLine"></p><button class="btn" id="startBtn">开始解题</button><button class="btn ghost" id="browseBtn">自由选题</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
-<div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="menuBtn">选关</button></div></div>
+<div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="restartBtn">重新开始</button><button class="btn ghost" id="menuBtn">选关</button></div></div>
 <div class="overlay hidden" id="overScr"><h2 id="overH">过关！</h2><div class="score" id="finalScore">★★★</div><p id="overText"></p><div class="rowbtns"><button class="btn" id="nextBtn">下一关</button><button class="btn ghost" id="againBtn">再玩一次</button><button class="btn ghost" id="menu2Btn">选关</button></div></div>
 
 <div id="toast"></div>
@@ -2525,16 +2525,21 @@ function tutorial(pages,done){ let i=0; function render(){ $('tutH').textContent
   $('tutSkip').onclick=()=>{show('tutScr',false);done();};
 }
 
+function nextPlayable(){
+  const last=TOTAL;
+  for(let n=1;n<=last;n++)if(!prog.stars[n]&&n%5!==0)return n;
+  return last%5===0?Math.max(1,last-1):last;
+}
 function openLevels(){
   show('startScr',false); show('shopScr',false); show('overScr',false); show('pauseOv',false); show('lvlScr',true);
   const stars=Object.values(prog.stars).reduce((a,b)=>a+b,0);
-  $('lvlInfo').textContent=`解锁至第 ${prog.unlock} 关 · 总星 ${stars} · 金币 ${prog.coins}`;
+  $('lvlInfo').textContent='任选 · 建议第 '+nextPlayable()+'题 · 已完成 '+Object.values(prog.stars).filter(Boolean).length+'/'+TOTAL+' · 金币 '+(prog.coins||0);
   const g=$('lvgrid'); g.innerHTML='';
   for(let i=1;i<=TOTAL;i++){
     const b=document.createElement('button'); b.className='btn lvl';
-    const locked=i>prog.unlock; const st=prog.stars[i]|0; const boss=i%5===0;
+    const locked=false; const st=prog.stars[i]|0; const boss=i%5===0;
     b.innerHTML=locked?'🔒':`${boss?'👑':''}${i}<small>${'★'.repeat(st)}${'☆'.repeat(3-st)}</small>`;
-    b.disabled=locked; if(!locked) b.onclick=()=>enterLevel(i);
+    b.disabled=locked;if(i===nextPlayable()){b.style.outline='2px solid currentColor';b.style.outlineOffset='-3px';} if(!locked) b.onclick=()=>enterLevel(i);
     g.appendChild(b);
   }
 }
@@ -2569,14 +2574,20 @@ function openShop(){
   }
 }
 
-$('startBtn').onclick=()=>openLevels();
+$('browseBtn').onclick=openLevels;
+$('startBtn').onclick=()=>{
+  show('startScr',false);
+  const n=nextPlayable();
+  enterLevel(n);
+};
 $('backStart').onclick=()=>{show('lvlScr',false);show('startScr',true);};
 $('shopBtn').onclick=openShop; $('shopBack').onclick=()=>openLevels();
 $('pauseBtn').onclick=()=>{ if(state==='play'){ state='pause'; show('pauseOv',true);} else if(state==='pause'){ state='play'; last=performance.now(); show('pauseOv',false);} };
 $('resumeBtn').onclick=()=>{ state='play'; last=performance.now(); show('pauseOv',false); };
 $('menuBtn').onclick=()=>{ show('pauseOv',false); state='menu'; openLevels(); };
+$('restartBtn').onclick=()=>{show('pauseOv',false);startLevel(lvl);};
 $('againBtn').onclick=()=>startLevel(lvl);
-$('nextBtn').onclick=()=>{ if(lvl<TOTAL) startLevel(lvl+1); else openLevels(); };
+$('nextBtn').onclick=()=>{ const n=lvl+((lvl+1)%5===0?2:1);if(n<=TOTAL)startLevel(n);else openLevels(); };
 $('menu2Btn').onclick=()=>{ show('overScr',false); openLevels(); };
 document.addEventListener('visibilitychange',()=>{ if(document.hidden && state==='play'){ state='pause'; show('pauseOv',true);} });
 $('bestLine').textContent='进度：解锁 '+prog.unlock+' / '+TOTAL+' · 币 '+prog.coins;

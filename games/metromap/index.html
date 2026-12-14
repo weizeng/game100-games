@@ -2232,7 +2232,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="stagebox" id="box"><canvas id="cv"></canvas></div>
   <div class="ctl" id="lines"></div>
 </div>
-<div class="overlay" id="startScr"><h1>地铁迷城</h1><p>城市在长大！从一个车站<b>拖动划线</b>经过其他车站，就建成一条地铁线。<br>乘客想去和头顶图形相同的车站，列车会自动接送并换乘。<br>任何车站拥挤太久城市就会瘫痪。12 座城市 + 无尽模式，每周还能领取新线路、列车或隧道。</p><p id="bestLine" style="text-align:center"></p><button class="btn" id="startBtn">开始规划</button></div>
+<div class="overlay" id="startScr"><h1>地铁迷城</h1><p>从一个车站拖动划线，乘客会前往图形相同的车站。留意拥挤程度，每周选择线路、列车或隧道来扩充运力。</p><p id="bestLine" style="text-align:center"></p><button class="btn" id="startBtn">无限运营</button><button class="btn ghost" id="tasksBtn">城市挑战</button></div>
 <div class="overlay hidden" id="rewScr"><h2>📦 新的一周</h2><p id="rewInfo"></p><div id="rews" style="display:flex;flex-direction:column;gap:10px;width:100%;align-items:center"></div></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo" style="text-align:center"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns" id="lvlBtns"><button class="btn ghost" id="howBtn">玩法说明</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
@@ -2359,7 +2359,7 @@ function step(dt){const L=LV[li];G.t+=dt;const day=Math.floor(G.t/DAY);if(day!==
     // 上车
     const stay=[];for(const p of s.pax){if(t.pax.length<t.cap&&D[p][nxt]<D[p][s.id])t.pax.push(p);else stay.push(p);}s.pax=stay;t.wait=.35+off*.05;}
    t.dir=ndir;if(ndir===1){t.seg=atIdx;t.pos=0;}else{t.seg=atIdx-1;t.pos=1;}}}
- if(G.deliv>=L.goal)win();}
+ if(!L.endless&&G.deliv>=L.goal)win();}
 function weekly(){if(BOT){reward(BOT.reward(G));return;}state='reward';const opts=[['line','🛤 新线路','线路上限 +1（最多 7 条）'],['train','🚇 新列车','备用列车 +1，自动加到最繁忙的线路'],['tunnel','🌉 两条隧道','跨河次数 +2'],['carriage','🚃 加长车厢','所有列车载客量 +2']];
  const pick=[];const pool=opts.filter(o=>o[0]!=='line'||G.lineMax<7);while(pick.length<2&&pool.length)pick.push(pool.splice(Math.floor(Math.random()*pool.length),1)[0]);
  $('rewInfo').textContent='第 '+G.week+' 周 · 已运送 '+G.deliv+' 人 · 选一个奖励';const box=$('rews');box.innerHTML='';pick.forEach(o=>{const b=document.createElement('button');b.className='btn ghost rw';b.innerHTML=o[1]+'<small>'+o[2]+'</small>';b.onclick=()=>{reward(o[0]);show('rewScr',false);state='play';};box.appendChild(b);});show('rewScr',true);tone(700,.1,'triangle');tone(1050,.12,'triangle',.08,null,.1);}
@@ -2396,11 +2396,12 @@ function render(dt){stage(ctx,W,H,'#f4f1ea','#e3ddd0');if(!G)return;
  drawBurst(ctx,sparks);
  if(li===0&&!G.lines.length&&state==='play')otxt(ctx,'从一个车站按住拖到另一个车站，建成第一条线',W/2,H-16,12,'#fff');}
 // ---------- 菜单 ----------
-function openLevels(){state='menu';const open=i=>i===0||(i<12&&(save.stars[i-1]||0)>0)||(save.stars[i]||0)>0||(i===12&&(save.stars[5]||0)>0);
+function openLevels(){state='menu';const open=i=>i>=0&&i<LV.length;
  levelMenu(LV,save,startLevel,'★'+sumStars(save)+' / 36 · 👑 特殊城市 · ∞ 无尽最佳 '+(save.endless||0)+' 人',open);const b=$('lvgrid').lastChild;b.innerHTML=(b.disabled?'🔒':'∞')+'<small>无尽</small>';}
 function showTut(done){tutorial([['🚉 建线路','从一个车站按住，拖过其他车站再松手，就建成一条地铁线。从线路的端点继续拖可以延长线路。'],['👥 乘客','车站旁的小图形是乘客，他们想去<b>同样形状</b>的车站。列车会自动接送，并在交汇站换乘。'],['⏱ 拥挤','车站超过 6 人会出现红色倒计时圈，圈满城市瘫痪。底部按钮点两次可删除线路，用来重新规划。'],['📦 每周奖励','每过一周可选新线路、列车、隧道或加长车厢。跨河需要隧道（灰色桥块）。运送够目标人数就通关！']],done);}
 $('howBtn').onclick=()=>{show('lvlScr',false);showTut(openLevels);};
-$('startBtn').onclick=()=>{audio();show('startScr',false);if(!save.tut){showTut(()=>{save.tut=1;Store.set('save',save);startLevel(0);});}else openLevels();};
+$('startBtn').onclick=()=>{show('startScr',false);audio();startLevel(12);};
+$('tasksBtn').onclick=()=>{audio();show('startScr',false);if(!save.tut){showTut(()=>{save.tut=1;Store.set('save',save);startLevel(0);});}else openLevels();};
 $('bestLine').textContent=sumStars(save)?'已获得 ★'+sumStars(save)+' / 36 · 无尽最佳 '+(save.endless||0)+' 人':'';
 function pause(){if(state==='play'){state='pause';drawing=null;show('pauseOv',true);}}
 $('pauseBtn').onclick=pause;$('resumeBtn').onclick=()=>{show('pauseOv',false);state='play';};$('restartBtn').onclick=()=>startLevel(li);$('menuBtn').onclick=openLevels;

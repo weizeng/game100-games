@@ -2233,11 +2233,11 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <p class="hint" id="hint">点屏幕掷刀插入木桩</p>
   
 </div>
-<div class="overlay" id="startScr"><h1>🔪 飞刀入木</h1><p>把握时机把飞刀插满旋转木桩。已插的刀会跟着转，再插到同一位置就会撞刀失败。<br>40 关递进，每 5 关 Boss 桩。收集苹果解锁刀皮肤。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始游戏</button><button class="btn ghost" id="howBtn">怎么撞刀</button></div>
+<div class="overlay" id="startScr"><h1>🔪 飞刀入木</h1><p>把握时机把飞刀插满旋转木桩。已插的刀会跟着转，再插到同一位置就会撞刀失败。<br>40 关递进，每 5 关 Boss 桩。收集苹果解锁刀皮肤。</p><p id="bestLine"></p><button class="btn" id="startBtn">继续挑战</button><button class="btn ghost" id="browseBtn">关卡与成长</button><button class="btn ghost" id="howBtn">怎么撞刀</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
-<div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="menuBtn">选关</button></div></div>
+<div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="restartBtn">重新开始</button><button class="btn ghost" id="menuBtn">选关</button></div></div>
 <div class="overlay hidden" id="overScr"><h2 id="overH">过关！</h2><div class="score" id="finalScore">★★★</div><p id="overText"></p><div class="rowbtns"><button class="btn" id="nextBtn">下一关</button><button class="btn ghost" id="againBtn">再玩一次</button><button class="btn ghost" id="menu2Btn">选关</button></div></div>
 <div class="overlay hidden" id="howScr"><h2>怎么撞刀</h2><canvas id="howCv" width="360" height="280" style="width:min(100%,320px);aspect-ratio:360/280;border-radius:16px;background:#3a2616;display:block;margin:8px auto"></canvas><p id="howP">已插在木桩上的刀会跟着转。新刀插到同一位置就会「撞刀」失败；对准空隙再点屏幕就能插稳。</p><div class="rowbtns"><button class="btn" id="howOk">我明白了</button></div></div>
 <div id="toast"></div>
@@ -2469,12 +2469,17 @@ function frame(t){ const dt=Math.min(.05,(t-last)/1000); last=t; update(dt); dra
 requestAnimationFrame(frame);
 window.__T={go(n){prog.seenTut=1;prog.seenHitDemo=1;saveProg(prog);startLevel(n|0||1);},how(){openHow(null);},state(){return{state,lvl,left,need,knives:knives.slice(),spikes:spikes.slice()}}};
 
+function nextPlayable(){
+  const last=Math.min(TOTAL,Math.max(1,prog.unlock|0));
+  for(let n=1;n<=last;n++)if(!prog.stars[n])return n;
+  return last;
+}
 function openLevels(){
   show('startScr',false);show('shopScr',false);show('overScr',false);show('lvlScr',true);
   $('lvlInfo').textContent=`解锁 ${prog.unlock}/${TOTAL} · 币 ${prog.coins}`;
   const g=$('lvgrid'); g.innerHTML='';
-  for(let i=1;i<=TOTAL;i++){ const b=document.createElement('button'); b.className='btn lvl'; const locked=i>prog.unlock; const st=prog.stars[i]|0;
-    b.innerHTML=locked?'🔒':`${i%5===0?'👑':''}${i}<small>${'★'.repeat(st)}</small>`; b.disabled=locked;
+  for(let i=1;i<=TOTAL;i++){ const b=document.createElement('button'); b.className='btn lvl'; const locked=i>prog.unlock&&!prog.stars[i]; const st=prog.stars[i]|0;
+    b.innerHTML=locked?'🔒':`${i%5===0?'👑':''}${i}<small>${'★'.repeat(st)}</small>`; b.disabled=locked;if(i===nextPlayable()){b.style.outline='2px solid currentColor';b.style.outlineOffset='-3px';}
     if(!locked) b.onclick=()=>enter(i); g.appendChild(b); }
 }
 function enter(n){ const go=()=>startLevel(n); if(!prog.seenTut){ prog.seenTut=1; saveProg(prog); tutorial([['飞刀入木','点屏幕任意处，把飞刀掷向旋转木桩。'],['小心','撞上已插的刀或木刺会失败；插满指定数量即劈开过关。'],['Boss','每 5 关 Boss 桩转速会反转或脉冲；苹果可收集换刀皮。']],go);} else go(); }
@@ -2486,11 +2491,17 @@ function openShop(){ show('lvlScr',false);show('shopScr',true); $('coinLine').te
     btn.textContent=maxed?'满':' '+it.cost+'币'; btn.disabled=maxed||prog.coins<it.cost;
     btn.onclick=()=>{prog.coins-=it.cost; if(it.k==='skin')prog.skin++; else prog[it.k]++; saveProg(prog);beep(900,.1);openShop();}; row.appendChild(btn); box.appendChild(row); }
 }
-$('startBtn').onclick=openLevels; $('backStart').onclick=()=>{show('lvlScr',false);show('startScr',true);};
+$('browseBtn').onclick=openLevels;
+$('startBtn').onclick=()=>{
+  show('startScr',false);
+  const n=nextPlayable();
+  enter(n,false);
+}; $('backStart').onclick=()=>{show('lvlScr',false);show('startScr',true);};
 $('shopBtn').onclick=openShop; $('shopBack').onclick=openLevels;
 $('pauseBtn').onclick=()=>{if(state==='play'){state='pause';show('pauseOv',true);}else if(state==='pause'){state='play';last=performance.now();show('pauseOv',false);}};
 $('resumeBtn').onclick=()=>{state='play';last=performance.now();show('pauseOv',false);};
 $('menuBtn').onclick=()=>{show('pauseOv',false);state='menu';openLevels();};
+$('restartBtn').onclick=()=>{show('pauseOv',false);startLevel(lvl);};
 $('againBtn').onclick=()=>startLevel(lvl);
 $('nextBtn').onclick=()=>{if(lvl<TOTAL)startLevel(lvl+1);else openLevels();};
 $('menu2Btn').onclick=()=>{show('overScr',false);openLevels();};
