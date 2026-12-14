@@ -20,6 +20,7 @@ class GameRepository(private val context: Context) {
         private const val KEY_SEEN = "seen_games"
         private const val KEY_LAST_BUNDLED_APP = "last_bundled_app_version"
         private const val NEW_DAYS = 7L
+        private val catalog = LaunchCatalog(ManifestFetcher::fetch)
     }
 
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -34,6 +35,10 @@ class GameRepository(private val context: Context) {
     }
 
     fun ensureBundledGames(appVersionCode: Int) {
+        gamesDir.mkdirs()
+        downloadDir.listFiles { f -> f.isDirectory && f.name.endsWith(".old") }?.forEach {
+            runCatching { GameInstaller.recover(gamesDir, downloadDir, it.name.removeSuffix(".old")) }
+        }
         // 升级前先记下已有目录，用于把「本版新增内置游戏」标成 isNew
         val previouslyInstalled = gamesDir.listFiles()
             ?.filter { it.isDirectory }
@@ -177,12 +182,18 @@ class GameRepository(private val context: Context) {
     }
 
     @Throws(Exception::class)
-    fun fetchRemote(): List<RemoteGame> {
+    suspend fun fetchRemote(): List<RemoteGame> {
         // ONLINE_CATALOG=false 时不访问在线游戏库；cn/play/direct 现均为 true（离线保底 + 增量）
         if (!com.game100.center.BuildConfig.ONLINE_CATALOG) return emptyList()
         val url = getManifestUrl()
         if (url.isBlank()) return emptyList()
-        return ManifestFetcher.fetch(url)
+        return catalog.refresh(url)
+    }
+
+    suspend fun findUpdate(id: String, installed: Int): RemoteGame? {
+        if (!com.game100.center.BuildConfig.ONLINE_CATALOG) return null
+        val url = getManifestUrl()
+        return catalog.findUpdate(url, id, installed)?.takeIf { url == getManifestUrl() }
     }
 
     /**

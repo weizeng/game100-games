@@ -17,7 +17,8 @@ data class RemoteGame(
     val premium: Boolean = false,
     /** 首页推荐位序：1=最前，0=未上推荐；由 publish 写入 manifest */
     val featured: Int = 0,
-    val studio: String = ""
+    val studio: String = "",
+    val changelog: String = ""
 ) {
     /** 展示用出品方：缺字段的老游戏默认归属 DEFAULT_STUDIO */
     fun displayStudio(): String = Studio.resolve(studio, null)

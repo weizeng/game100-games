@@ -2,6 +2,8 @@ package com.game100.center
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
@@ -20,6 +22,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import com.game100.center.data.GameRepository
 import com.game100.center.data.HomeRecommend
 import com.game100.center.data.UserData
 import com.game100.center.model.RemoteGame
@@ -27,6 +30,7 @@ import com.game100.center.net.LeaderboardSync
 import com.game100.center.net.ReviewSync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import kotlin.math.abs
@@ -41,6 +45,8 @@ class GameActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var userData: UserData
     private lateinit var gameId: String
+    private val repo by lazy { GameRepository(applicationContext) }
+    private var opening = false
     private var lastCloudScore = 0
     private var sessionStartMs = 0L
     private var menuExpanded = false
@@ -101,10 +107,65 @@ class GameActivity : AppCompatActivity() {
         }
 
         setupQuickMenu()
-        if (!loadGameById(gameId)) {
+        if (!requestGame(gameId)) {
             Toast.makeText(this, "游戏文件缺失", Toast.LENGTH_SHORT).show()
             finish()
         }
+    }
+
+    /** All play paths, including in-game switches, check before loading the WebView. */
+    private fun requestGame(id: String): Boolean {
+        if (opening) return true
+        if (!File(repo.gamesDir, "$id/index.html").isFile) return false
+        opening = true
+        val menu = findViewById<View>(R.id.quick_menu_box)
+        val progress = findViewById<View>(R.id.progress)
+        menu.visibility = View.INVISIBLE
+        progress.visibility = View.VISIBLE
+        val switching = gameId != id
+        fun play() {
+            if (!opening || isFinishing || isDestroyed) return
+            opening = false
+            menu.visibility = View.VISIBLE
+            if (!loadGameById(id)) {
+                Toast.makeText(this, "游戏文件缺失", Toast.LENGTH_SHORT).show()
+                finish()
+            } else if (switching) {
+                JsBridge.triggerHaptic(this, "impact")
+                val title = MainActivity.gameCache[id]?.name ?: id
+                Toast.makeText(this, "🎲 切换到：$title", Toast.LENGTH_SHORT).show()
+            }
+        }
+        lifecycleScope.launch {
+            val installed = withContext(Dispatchers.IO) { repo.getInstalledVersion(id) }
+            val online = runCatching {
+                val network = getSystemService(ConnectivityManager::class.java)
+                network?.getNetworkCapabilities(network.activeNetwork)
+                    ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            }.getOrDefault(false)
+            val remote = if (online) repo.findUpdate(id, installed) else null
+            if (isFinishing || isDestroyed) return@launch
+            if (remote == null) {
+                play()
+                return@launch
+            }
+            MainActivity.gameCache[id] = remote
+            val message = buildString {
+                append(getString(R.string.update_or_play, remote.name, installed, remote.version))
+                if (remote.size > 0) append("\n下载大小 ${gameSize(remote.size)}")
+                if (remote.changelog.isNotBlank()) append("\n\n更新内容\n${remote.changelog}")
+            }
+            AlertDialog.Builder(this@GameActivity)
+                .setTitle("发现游戏更新")
+                .setMessage(message)
+                .setPositiveButton("更新并开始") { _, _ ->
+                    downloadWithDialog(repo, remote, playLocal = ::play, onInstalled = ::play)
+                }
+                .setNegativeButton("先玩当前版本") { _, _ -> play() }
+                .setOnCancelListener { play() }
+                .show()
+        }
+        return true
     }
 
     private fun loadGameById(id: String): Boolean {
@@ -275,11 +336,7 @@ class GameActivity : AppCompatActivity() {
             excludeId = gameId,
             recentIds = userData.getRecentPlayIds()
         )
-        if (next != null && loadGameById(next.id)) {
-            JsBridge.triggerHaptic(this, "impact")
-            Toast.makeText(this, "🎲 切换到：${next.name}", Toast.LENGTH_SHORT).show()
-            return
-        }
+        if (next != null && requestGame(next.id)) return
         val localIds = File(filesDir, "games").listFiles()
             ?.filter { it.isDirectory && File(it, "index.html").exists() && it.name != gameId }
             ?.map { it.name }
@@ -289,16 +346,12 @@ class GameActivity : AppCompatActivity() {
             return
         }
         val pickId = localIds[java.util.Random().nextInt(localIds.size)]
-        if (loadGameById(pickId)) {
-            val title = MainActivity.gameCache[pickId]?.name ?: pickId
-            JsBridge.triggerHaptic(this, "impact")
-            Toast.makeText(this, "🎲 切换到：$title", Toast.LENGTH_SHORT).show()
-        }
+        requestGame(pickId)
     }
 
     private fun requestExitWithOptionalRating() {
         val playedMs = System.currentTimeMillis() - sessionStartMs
-        if (playedMs < POST_PLAY_PROMPT_MIN_MS ||
+        if (sessionStartMs == 0L || playedMs < POST_PLAY_PROMPT_MIN_MS ||
             userData.getRating(gameId) > 0 ||
             userData.hasPromptedRating(gameId)
         ) {

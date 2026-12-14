@@ -1,6 +1,5 @@
 package com.game100.center
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -8,12 +7,10 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.view.Gravity
-import android.view.LayoutInflater
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -34,7 +31,6 @@ import com.game100.center.model.GameItem
 import com.game100.center.model.RemoteGame
 import com.game100.center.model.Studio
 import com.game100.center.net.AppUpdater
-import com.game100.center.net.GameDownloader
 import com.game100.center.net.ReviewSync
 import com.game100.center.ui.CollectionAdapter
 import com.game100.center.ui.FeaturedAdapter
@@ -43,13 +39,11 @@ import com.game100.center.ui.GameRowAdapter
 import com.game100.center.ui.RankRowAdapter
 import com.game100.center.ui.StudioUi
 import com.game100.center.ui.UiMotion
-import com.game100.center.util.ZipUtils
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.appbar.MaterialToolbar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 class MainActivity : AppCompatActivity() {
 
@@ -1335,22 +1329,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun onGameClick(item: GameItem) {
         when {
-            item.hasUpdate -> {
-                val remote = item.remote!!
-                val msg = buildString {
-                    append(getString(R.string.update_or_play, item.name, item.installedVersion, remote.version))
-                    if (remote.desc.isNotBlank()) {
-                        append("\n\n简介：\n")
-                        append(remote.desc)
-                    }
-                }
-                AlertDialog.Builder(this)
-                    .setTitle("发现新版本 v${remote.version}")
-                    .setMessage(msg)
-                    .setPositiveButton(R.string.update_now) { _, _ -> downloadGame(item, launchDirect = false) }
-                    .setNegativeButton(R.string.play_now) { _, _ -> openGameDetail(item.id) }
-                    .show()
-            }
             item.installed -> openGameDetail(item.id)
             item.canDownload -> openGameDetail(item.id)
             else -> toast(item.desc.ifBlank { getString(R.string.not_installed) })
@@ -1359,7 +1337,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun onGameAction(item: GameItem) {
         when {
-            item.hasUpdate -> downloadGame(item, launchDirect = true)
             item.canDownload -> downloadGame(item, launchDirect = true)
             item.installed -> playGameDirect(item.id)
             else -> toast(item.desc.ifBlank { getString(R.string.not_installed) })
@@ -1409,97 +1386,16 @@ class MainActivity : AppCompatActivity() {
         startActivity(intent)
     }
 
-    private fun formatSize(bytes: Long): String {
-        return when {
-            bytes >= 1024 * 1024 -> String.format("%.1fMB", bytes / (1024.0 * 1024.0))
-            bytes >= 1024 -> String.format("%.0fKB", bytes / 1024.0)
-            else -> "$bytes B"
-        }
-    }
-
-    @SuppressLint("InflateParams")
     private fun downloadGame(item: GameItem, launchDirect: Boolean = false) {
         val remote = item.remote ?: return
-        val zip = File(repo.downloadDir, "${item.id}.zip")
-        if (GameDownloader.isDownloading(zip.absolutePath)) {
-            toast("${item.name} 正在下载中")
-            return
-        }
-        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_download, null)
-        val progressBar = dialogView.findViewById<ProgressBar>(R.id.dl_progress)
-        val progressText = dialogView.findViewById<TextView>(R.id.dl_text)
-        val statusText = dialogView.findViewById<TextView>(R.id.dl_status)
-        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("${getString(R.string.downloading)} ${item.name}")
-            .setView(dialogView)
-            .setCancelable(false)
-            .setNegativeButton(R.string.cancel) { _, _ -> cancelled.set(true) }
-            .create()
-        dialog.show()
-
-        lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                val totalSize = remote.size
-                GameDownloader.download(
-                    remote.url, zip, expectedSize = totalSize,
-                    cancelled = { cancelled.get() },
-                    onStatus = { msg -> launch(Dispatchers.Main) { statusText.text = msg } },
-                ) { p ->
-                    launch(Dispatchers.Main) {
-                        progressBar.progress = p
-                        val text = if (totalSize > 0) {
-                            val done = p * totalSize / 100
-                            "${formatSize(done)} / ${formatSize(totalSize)} ($p%)"
-                        } else {
-                            "$p%"
-                        }
-                        progressText.text = text
-                    }
+        downloadWithDialog(repo, remote) {
+            lifecycleScope.launch {
+                val items = withContext(Dispatchers.IO) {
+                    repo.buildGameList(lastRemote.ifEmpty { listOf(remote) })
                 }
-                val staging = File(repo.downloadDir, "${item.id}.staging")
-                staging.deleteRecursively()
-                zip.inputStream().use { ins -> ZipUtils.unzip(ins, staging) }
-                if (!File(staging, "index.html").exists()) {
-                    staging.deleteRecursively()
-                    throw GameDownloader.DownloadException("游戏包损坏：缺少 index.html，请重试", null)
-                }
-                val dest = File(repo.gamesDir, item.id)
-                val old = File(repo.downloadDir, "${item.id}.old")
-                old.deleteRecursively()
-                repo.gamesDir.mkdirs()
-                if (dest.exists() && !dest.renameTo(old)) dest.deleteRecursively()
-                if (!staging.renameTo(dest)) {
-                    staging.copyRecursively(dest, overwrite = true)
-                    staging.deleteRecursively()
-                }
-                old.deleteRecursively()
-                zip.delete()
-                val items = repo.buildGameList(lastRemote.ifEmpty { listOf(remote) })
-                withContext(Dispatchers.Main) {
-                    if (isFinishing || isDestroyed) return@withContext
-                    dialog.dismiss()
-                    showItems(items)
-                    toast(getString(R.string.download_done))
-                    if (launchDirect) playGameDirect(item.id) else openGameDetail(item.id)
-                }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    if (isFinishing || isDestroyed) return@withContext
-                    dialog.dismiss()
-                    if (e is GameDownloader.CancelledException) {
-                        toast("已取消下载")
-                        return@withContext
-                    }
-                    val msg = (e as? GameDownloader.DownloadException)?.userMessage
-                        ?: getString(R.string.download_failed, e.message ?: "未知错误")
-                    AlertDialog.Builder(this@MainActivity)
-                        .setTitle("${item.name} 下载失败")
-                        .setMessage(msg)
-                        .setPositiveButton("重试") { _, _ -> downloadGame(item, launchDirect) }
-                        .setNegativeButton(R.string.cancel, null)
-                        .show()
-                }
+                if (isFinishing || isDestroyed) return@launch
+                showItems(items)
+                if (launchDirect) playGameDirect(item.id) else openGameDetail(item.id)
             }
         }
     }

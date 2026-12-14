@@ -27,9 +27,9 @@ object ManifestFetcher {
         throw lastError ?: IOException("游戏源连接失败")
     }
 
-    /** 10 分钟一档的查询参数，避开 jsDelivr / 运营商对 @main 的长时间缓存。 */
+    /** 1 分钟一档的查询参数，避开 jsDelivr / 运营商对 @main 的长时间缓存。 */
     private fun withCacheBust(url: String): String {
-        val bucket = System.currentTimeMillis() / 600_000L
+        val bucket = System.currentTimeMillis() / 60_000L
         val sep = if (url.contains("?")) "&" else "?"
         return "$url${sep}cb=$bucket"
     }
@@ -69,7 +69,8 @@ object ManifestFetcher {
                         size = o.optLong("size", 0),
                         premium = o.optBoolean("premium", false),
                         featured = o.optInt("featured", 0),
-                        studio = o.optString("studio", "")
+                        studio = o.optString("studio", ""),
+                        changelog = o.optString("changelog", "")
                     )
                 )
             }

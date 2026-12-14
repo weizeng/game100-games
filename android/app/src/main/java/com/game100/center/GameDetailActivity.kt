@@ -62,17 +62,6 @@ class GameDetailActivity : AppCompatActivity() {
         val installedVer = repo.getInstalledVersion(game.id)
         findViewById<TextView>(R.id.detail_name).text = game.name
         findViewById<TextView>(R.id.detail_category).text = game.category
-        findViewById<TextView>(R.id.detail_version).text =
-            if (installedVer > 0 && game.version > installedVer) "v$installedVer → v${game.version}" else "v${game.version}"
-        findViewById<TextView>(R.id.detail_size).text = when {
-            installedVer > 0 && game.version > installedVer -> "已装 v$installedVer · 最新 v${game.version}（${formatSize(game.size)}）"
-            installedVer > 0 -> "v$installedVer · ✔ 已下载到本机 · 没网也能玩"
-            game.size > 0 -> "v${game.version} · ${formatSize(game.size)} · 下载后离线可玩"
-            else -> "v${game.version} · ✔ 已下载到本机 · 没网也能玩"
-        }
-        findViewById<TextView>(R.id.detail_desc).text =
-            game.desc.ifBlank { "离线可玩小游戏，点开即玩。" }
-
         // 快捷事实条初始化
         findViewById<TextView>(R.id.detail_fact_offline).text =
             if (installedVer > 0) "✔ 已就绪" else if (game.size > 0) "⬇ ${formatSize(game.size)}" else "✔ 离线可玩"
@@ -445,9 +434,25 @@ class GameDetailActivity : AppCompatActivity() {
         adapter.submit(similar)
     }
 
+    private fun bindVersion(installed: Int) {
+        val newer = installed > 0 && game.version > installed
+        findViewById<TextView>(R.id.detail_version).text =
+            if (newer) "v$installed → v${game.version}" else "v${maxOf(installed, game.version)}"
+        findViewById<TextView>(R.id.detail_size).text = when {
+            newer -> "已装 v$installed · 最新 v${game.version}（${formatSize(game.size)}）"
+            installed > 0 -> "v$installed · ✔ 已下载到本机 · 没网也能玩"
+            game.size > 0 -> "v${game.version} · ${formatSize(game.size)} · 下载后离线可玩"
+            else -> "v${game.version} · ✔ 已下载到本机 · 没网也能玩"
+        }
+        findViewById<TextView>(R.id.detail_desc).text =
+            game.desc.ifBlank { "离线可玩小游戏，点开即玩。" }
+    }
+
     override fun onResume() {
         super.onResume()
         if (::game.isInitialized) {
+            MainActivity.gameCache[game.id]?.let { game = it }
+            bindVersion(GameRepository(this).getInstalledVersion(game.id))
             refreshBestScore(game.id)
             if (lbLoadedOnce) bindLeaderboard(game.id)
             bindCloudReviews(game.id)
