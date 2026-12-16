@@ -171,7 +171,8 @@ class GameRepository(private val context: Context) {
                         category = meta.optString("category", "经典重温"),
                         premium = meta.optBoolean("premium", false),
                         featured = meta.optInt("featured", 0),
-                        studio = meta.optString("studio", "")
+                        studio = meta.optString("studio", ""),
+                        series = meta.optString("series", "")
                     )
                 )
             } catch (e: Exception) {
@@ -260,7 +261,8 @@ class GameRepository(private val context: Context) {
                         ins.featured > 0 -> ins.featured
                         else -> 0
                     },
-                    studio = Studio.resolve(rem?.studio, ins.studio)
+                    studio = Studio.resolve(rem?.studio, ins.studio),
+                    series = rem?.series?.takeIf { it.isNotBlank() } ?: ins.series
                 )
             )
         }

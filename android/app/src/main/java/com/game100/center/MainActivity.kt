@@ -34,6 +34,7 @@ import com.game100.center.net.AppUpdater
 import com.game100.center.net.ReviewSync
 import com.game100.center.ui.CollectionAdapter
 import com.game100.center.ui.FeaturedAdapter
+import com.game100.center.ui.ScenicAdapter
 import com.game100.center.ui.FeedbackDialog
 import com.game100.center.ui.GameRowAdapter
 import com.game100.center.ui.RankRowAdapter
@@ -68,6 +69,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var repo: GameRepository
     private lateinit var adapter: GameRowAdapter
     private lateinit var featAdapter: FeaturedAdapter
+    private lateinit var scenicAdapter: ScenicAdapter
     private lateinit var newAdapter: FeaturedAdapter
     private lateinit var continueAdapter: FeaturedAdapter
     private lateinit var discoverColAdapter: CollectionAdapter
@@ -336,6 +338,15 @@ class MainActivity : AppCompatActivity() {
             },
         )
         featRecycler.adapter = featAdapter
+
+        scenicAdapter = ScenicAdapter { onGameAction(it) }
+        findViewById<RecyclerView>(R.id.scenic_recycler).apply {
+            layoutManager = LinearLayoutManager(this@MainActivity, LinearLayoutManager.HORIZONTAL, false)
+            adapter = scenicAdapter
+        }
+        findViewById<View>(R.id.scenic_all).setOnClickListener {
+            openCollection(GameCollections.HERITAGE)
+        }
 
         val newRecycler = findViewById<RecyclerView>(R.id.new_recycler)
         newRecycler.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
@@ -1160,8 +1171,12 @@ class MainActivity : AppCompatActivity() {
             featRecycler.visibility = View.GONE
         }
 
-        // 3) 8 大主题歌单（发现页横滑 + 专题页双列墙）
+        // 3) 独立景区推荐及主题合集
         val collections = GameCollections.buildAll(allItems)
+        val sites = collections.firstOrNull { it.spec.id == GameCollections.HERITAGE.id }?.games.orEmpty()
+        findViewById<View>(R.id.scenic_section).visibility = if (sites.isEmpty()) View.GONE else View.VISIBLE
+        findViewById<TextView>(R.id.scenic_all).text = "全部 ${sites.size} 站 ›"
+        scenicAdapter.submitList(HomeRecommend.scenicPicks(sites, signals))
         findViewById<View>(R.id.discover_col_header).visibility = if (collections.isNotEmpty()) View.VISIBLE else View.GONE
         findViewById<View>(R.id.discover_col_recycler).visibility = if (collections.isNotEmpty()) View.VISIBLE else View.GONE
         discoverColAdapter.submit(collections)

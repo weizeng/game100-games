@@ -18,7 +18,8 @@ data class RemoteGame(
     /** 首页推荐位序：1=最前，0=未上推荐；由 publish 写入 manifest */
     val featured: Int = 0,
     val studio: String = "",
-    val changelog: String = ""
+    val changelog: String = "",
+    val series: String = ""
 ) {
     /** 展示用出品方：缺字段的老游戏默认归属 DEFAULT_STUDIO */
     fun displayStudio(): String = Studio.resolve(studio, null)
@@ -36,7 +37,8 @@ data class InstalledGame(
     val premium: Boolean = false,
     /** 首页推荐位序（来自本地 meta；离线/cn 内置包会写入） */
     val featured: Int = 0,
-    val studio: String = ""
+    val studio: String = "",
+    val series: String = ""
 ) {
     fun displayStudio(): String = Studio.resolve(studio, null)
 }
@@ -56,7 +58,8 @@ data class GameItem(
     /** 首页推荐位序：1=最前，0=未上推荐（来自远端 manifest） */
     val featuredRank: Int = 0,
     /** 出品方（已规范化，见 [Studio.resolve]） */
-    val studio: String = DEFAULT_STUDIO
+    val studio: String = DEFAULT_STUDIO,
+    val series: String = remote?.series.orEmpty()
 ) {
     val installed: Boolean get() = installedVersion > 0
     val hasUpdate: Boolean get() = installed && remote != null && remote.version > installedVersion

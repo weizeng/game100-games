@@ -34,6 +34,21 @@ class GameCollectionsTest {
     }
 
     @Test
+    fun scenicShelfUsesSeriesAndRotatesWithoutChangingCuratedOrder() {
+        val pool = listOf(
+            game("racer", category = "3D 空间"), game("future").copy(series = "heritage3d"),
+            game("gugong"), game("yuanmingyuan"), game("xihu"), game("mogao")
+        )
+        val sites = GameCollections.gamesForCollection(pool, GameCollections.HERITAGE)
+        assertEquals(listOf("yuanmingyuan", "gugong", "mogao", "xihu", "future"), sites.map { it.id })
+        val signals = HomeRecommend.Signals(daySeed = 0, recentIds = listOf("yuanmingyuan"))
+        assertEquals(listOf("gugong", "mogao", "xihu", "future"),
+            HomeRecommend.scenicPicks(sites, signals).map { it.id })
+        assertEquals("mogao", HomeRecommend.scenicPicks(sites, signals.copy(daySeed = 2)).first().id)
+        assertTrue(HomeRecommend.scenicPicks(emptyList(), signals).isEmpty())
+    }
+
+    @Test
     fun buildsAllCollectionsAndOrdersSeedsFirst() {
         val pool = listOf(
             game("zzz_shoot", category = "射击"),

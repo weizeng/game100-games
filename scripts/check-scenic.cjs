@@ -1,0 +1,58 @@
+// Browser regression for the local scenic games. Same NODE_PATH and CHROME_PATH as check-game.cjs.
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const { pathToFileURL } = require('node:url');
+const { chromium } = require('playwright');
+const root = path.resolve(__dirname, '..');
+const games = fs.readdirSync(path.join(root, 'games')).filter(id => {
+  const file = path.join(root, 'games', id, 'meta.json');
+  return fs.existsSync(file) && JSON.parse(fs.readFileSync(file)).series === 'heritage3d';
+});
+
+async function check(browser, id) {
+  const page = await browser.newPage({
+    viewport: { width: 360, height: 640 }, isMobile: true, hasTouch: true, offline: true,
+  });
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  try {
+    await page.goto(pathToFileURL(path.join(root, 'games', id, 'index.html')).href);
+    await page.tap('#startBtn');
+    await page.tap('#fieldBtn');
+    await page.locator('#onSite').evaluate(img => img.decode());
+    await page.tap('#mapTab');
+    const map = () => page.locator('#terrain').evaluate(cv => cv.toDataURL());
+    const initial = await map();
+    await page.tap('#bigger');
+    assert.notEqual((await map()) === initial, true, 'Zoom should change the map');
+    await page.tap('#resetZoom');
+    assert.ok((await map()) === initial, 'Reset should restore the map');
+    await page.tap('#returnWalk');
+    await page.tap('#tour');
+    await page.tap('#speed');
+    assert.match(await page.innerText('#speed'), /1\.6/);
+    await page.tap('#atlas');
+    assert.ok(await page.locator('#sites button').count() >= 6);
+    await page.tap('#resumeBtn');
+    await page.keyboard.down('w');
+    await page.waitForFunction(() => document.querySelector('#tour').textContent === '导游');
+    await page.keyboard.up('w');
+    await page.tap('#pauseBtn');
+    await page.tap('#restartBtn');
+    assert.equal(await page.innerText('#score'), '0');
+    assert.deepEqual(errors, []);
+    console.log('PASS', id);
+  } finally {
+    await page.close();
+  }
+}
+(async () => {
+  assert.ok(games.length >= 8);
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+  try {
+    for (const id of games) await check(browser, id);
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

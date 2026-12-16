@@ -70,6 +70,7 @@ object ManifestFetcher {
                         premium = o.optBoolean("premium", false),
                         featured = o.optInt("featured", 0),
                         studio = o.optString("studio", ""),
+                        series = o.optString("series", ""),
                         changelog = o.optString("changelog", "")
                     )
                 )

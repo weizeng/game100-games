@@ -33,6 +33,7 @@ try {
 const root = path.resolve(__dirname, '../android/app/src/main');
 const resources = new Map();
 const idsByLayout = new Map();
+const includes = new Map();
 const xmlFiles = [];
 const add = (type, name) => {
   if (!resources.has(type)) resources.set(type, new Set());
@@ -40,7 +41,14 @@ const add = (type, name) => {
 };
 function walk(dir) { return fs.readdirSync(dir, { withFileTypes:true }).flatMap(e => e.isDirectory() ? walk(path.join(dir,e.name)) : [path.join(dir,e.name)]); }
 function visit(node, fn) { fn(node); (node.elements || []).forEach(e => visit(e,fn)); }
-for (const file of walk(path.join(root,'res')).filter(f => f.endsWith('.xml'))) {
+for (const file of walk(path.join(root,'res'))) {
+  if (!file.endsWith('.xml')) {
+    const type = path.basename(path.dirname(file)).split('-')[0];
+    if (['drawable','mipmap'].includes(type) && /\.(png|jpg|jpeg|webp)$/.test(file)) {
+      add(type, path.parse(file).name.replace(/\.9$/, ''));
+    }
+    continue;
+  }
   const source = fs.readFileSync(file,'utf8');
   const tree = xml2js(source); // Reject malformed XML before checking references.
   const folder = path.basename(path.dirname(file)).split('-')[0];
@@ -48,6 +56,10 @@ for (const file of walk(path.join(root,'res')).filter(f => f.endsWith('.xml'))) 
   if (folder !== 'values') add(folder,name);
   const ids = new Set();
   visit(tree, node => {
+    if (folder === 'layout' && node.name === 'include' && node.attributes?.layout?.startsWith('@layout/')) {
+      if (!includes.has(name)) includes.set(name, []);
+      includes.get(name).push(node.attributes.layout.slice(8));
+    }
     if (folder === 'values' && node.attributes?.name && ['color','string','style','dimen','bool','integer'].includes(node.name)) add(node.name,node.attributes.name);
     const id = node.attributes?.['android:id'];
     if (id?.startsWith('@+id/')) {
@@ -58,6 +70,12 @@ for (const file of walk(path.join(root,'res')).filter(f => f.endsWith('.xml'))) 
   xmlFiles.push({file,source});
 }
 let referenceCount=0;
+function layoutIds(name, visited = new Set()) {
+  if (visited.has(name)) return [];
+  visited.add(name);
+  assert.ok(idsByLayout.has(name), 'Missing layout ' + name);
+  return [...idsByLayout.get(name), ...(includes.get(name) || []).flatMap(child => layoutIds(child, visited))];
+}
 for (const {file,source} of xmlFiles) for(const match of source.matchAll(/@(?!android:|null)(color|string|drawable|layout|menu|style|xml)\/([\w.]+)/g)) {
   assert.ok(resources.get(match[1])?.has(match[2]),`Missing @${match[1]}/${match[2]} in ${file}`); referenceCount++;
 }
@@ -68,6 +86,9 @@ const homeScrollIds = new Set();
 visit(homeTree, node => {
   if (node.attributes?.['android:id'] === '@+id/home_scroll') {
     visit(node, child => {
+      if (child.name === 'include' && child.attributes?.layout?.startsWith('@layout/')) {
+        for (const id of layoutIds(child.attributes.layout.slice(8))) homeScrollIds.add(id);
+      }
       const id = child.attributes?.['android:id'];
       if (id) homeScrollIds.add(id.slice(5));
     });
@@ -77,10 +98,11 @@ for (const id of ['tab_panel_discover','tab_panel_library','tab_panel_topics','t
   assert.ok(homeScrollIds.has(id), `${id} must scroll with the homepage content`);
 }
 assert.ok(idsByLayout.get('activity_main')?.has('bottom_nav'), 'activity_main must include bottom_nav');
+assert.ok(homeScrollIds.has('scenic_section'), 'Scenic shelf must scroll with the discovery page');
 const activities = { MainActivity:['activity_main','dialog_download'], ScienceLabActivity:['activity_science_lab','item_science_card'], GameDetailActivity:['activity_game_detail'], SettingsActivity:['activity_settings'], GameActivity:['activity_game'] };
 for(const [activity,layouts] of Object.entries(activities)) {
   const source=fs.readFileSync(path.join(root,'java/com/game100/center',activity+'.kt'),'utf8');
-  const ids=new Set(layouts.flatMap(l=>[...idsByLayout.get(l)]));
+  const ids=new Set(layouts.flatMap(l=>layoutIds(l)));
   for(const m of source.matchAll(/findViewById(?:<[^>]+>)?\(R\.id\.(\w+)\)/g)) assert.ok(ids.has(m[1]),`${activity} has no view ${m[1]}`);
 }
 for(const file of walk(path.join(root,'java')).filter(f=>f.endsWith('.kt'))) {

@@ -15,6 +15,15 @@ object HomeRecommend {
     const val CONTINUE_CAP = 8
     const val MAX_PER_CATEGORY = 2
 
+    /** 独立的景区推荐位，按日轮换，优先展示最近没逛过的景区。 */
+    fun scenicPicks(sites: List<GameItem>, signals: Signals): List<GameItem> {
+        if (sites.isEmpty()) return emptyList()
+        val start = signals.daySeed.mod(sites.size)
+        val recent = signals.recentIds.take(3).toSet()
+        return (sites.drop(start) + sites.take(start))
+            .sortedBy { it.id in recent }.take(4)
+    }
+
     data class Signals(
         val favoriteIds: Set<String> = emptySet(),
         /** 本机置顶游戏（最新置顶在前） */

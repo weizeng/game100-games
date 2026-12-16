@@ -50,7 +50,16 @@ object GameCollections {
         QuickTag(TAG_PINNED, "📌 已置顶"),
     )
 
+    val HERITAGE = CollectionSpec(
+        id = "heritage3d", emoji = "🏞️", title = "3D 景区漫游",
+        subtitle = "跟随导游 · 实景对照 · 自由探索",
+        colorHex = "#148477", categories = emptySet(),
+        seedIds = listOf("yuanmingyuan", "gugong", "gulangyu", "changan",
+            "mogao", "zhuozheng", "xihu", "fenghuang"),
+    )
+
     val ALL_SPECS: List<CollectionSpec> = listOf(
+        HERITAGE,
         CollectionSpec(
             id = "quick_blast",
             emoji = "⚡",
@@ -139,6 +148,7 @@ object GameCollections {
     /** 判断某款游戏是否归属指定合集 */
     fun matchesCollection(item: GameItem, spec: CollectionSpec): Boolean {
         if (item.id in spec.seedIds) return true
+        if (spec.id == HERITAGE.id) return item.series == HERITAGE.id
         if (item.category in spec.categories) return true
         if (spec.keywords.isNotEmpty()) {
             val hay = "${item.name} ${item.desc}"
