@@ -125,49 +125,50 @@ def tile_end():
     sphere((0,0,.028),(.064,.066,.015),"dc9c36",10,5)
     sphere((0,0,.043),(.028,.028,.011),"e4b44e",8,4)
 
-# Keep the editable Blender collections and export each mesh asset as one array.
-assets = {}
-for name, build in [("visitor",person),("bird",pigeon),("wing",wing),
-                    ("finial",finial),("baluster",baluster),("merlon",merlon),
-                    ("eaveBracket",eave_bracket),("tileEnd",tile_end)]:
-    existing = set(bpy.data.objects)
-    build()
-    created = sorted(set(bpy.data.objects)-existing,key=lambda o:o.name)
-    collection = bpy.data.collections.new(name)
-    bpy.context.scene.collection.children.link(collection)
-    for obj in created:
-        for former in list(obj.users_collection):
-            former.objects.unlink(obj)
-        collection.objects.link(obj)
-    depsgraph = bpy.context.evaluated_depsgraph_get()
-    triangles = []
-    for obj in created:
-        evaluated = obj.evaluated_get(depsgraph)
-        data = evaluated.to_mesh()
-        data.calc_loop_triangles()
-        for tri in data.loop_triangles:
-            values = [data.materials[tri.material_index].name]
-            for i in tri.vertices:
-                x,y,z = obj.matrix_world @ data.vertices[i].co
-                values.extend(round(v,4) for v in (x,z,-y))
-            triangles.append(values)
-        evaluated.to_mesh_clear()
-    assets[name] = triangles
-    # Lay out the editable source pieces side by side after exporting local coordinates.
-    offset = (len(assets) - 1) * 2.2
-    for obj in created:
-        obj.location.x += offset
-bpy.ops.wm.save_as_mainfile(filepath=str(OUTPUT/"scenic-details.blend"))
-packed = json.dumps(assets, separators=(",", ":"))
-(OUTPUT/"mesh.json").write_text(packed, encoding="utf8")
+if __name__ == '__main__':
+    # Keep the editable Blender collections and export each mesh asset as one array.
+    assets = {}
+    for name, build in [("visitor",person),("bird",pigeon),("wing",wing),
+                        ("finial",finial),("baluster",baluster),("merlon",merlon),
+                        ("eaveBracket",eave_bracket),("tileEnd",tile_end)]:
+        existing = set(bpy.data.objects)
+        build()
+        created = sorted(set(bpy.data.objects)-existing,key=lambda o:o.name)
+        collection = bpy.data.collections.new(name)
+        bpy.context.scene.collection.children.link(collection)
+        for obj in created:
+            for former in list(obj.users_collection):
+                former.objects.unlink(obj)
+            collection.objects.link(obj)
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        triangles = []
+        for obj in created:
+            evaluated = obj.evaluated_get(depsgraph)
+            data = evaluated.to_mesh()
+            data.calc_loop_triangles()
+            for tri in data.loop_triangles:
+                values = [data.materials[tri.material_index].name]
+                for i in tri.vertices:
+                    x,y,z = obj.matrix_world @ data.vertices[i].co
+                    values.extend(round(v,4) for v in (x,z,-y))
+                triangles.append(values)
+            evaluated.to_mesh_clear()
+        assets[name] = triangles
+        # Lay out the editable source pieces side by side after exporting local coordinates.
+        offset = (len(assets) - 1) * 2.2
+        for obj in created:
+            obj.location.x += offset
+    bpy.ops.wm.save_as_mainfile(filepath=str(OUTPUT/"scenic-details.blend"))
+    packed = json.dumps(assets, separators=(",", ":"))
+    (OUTPUT/"mesh.json").write_text(packed, encoding="utf8")
 
-if "--embed" in sys.argv:
-    for game_id in ("tiananmen", "greatwall"):
-        filename = ROOT / "games" / game_id / "index.html"
-        html = filename.read_text(encoding="utf8")
-        html, replacements = re.subn(
-            r"(?m)^const baked=\{.*\};$", lambda _: f"const baked={packed};", html,
-        )
-        if replacements != 1:
-            raise ValueError(f"Could not locate one Blender mesh block in {filename}")
-        filename.write_text(html, encoding="utf8", newline="\n")
+    if "--embed" in sys.argv:
+        for game_id in ("tiananmen", "greatwall"):
+            filename = ROOT / "games" / game_id / "index.html"
+            html = filename.read_text(encoding="utf8")
+            html, replacements = re.subn(
+                r"(?m)^const baked=\{.*\};$", lambda _: f"const baked={packed};", html,
+            )
+            if replacements != 1:
+                raise ValueError(f"Could not locate one Blender mesh block in {filename}")
+            filename.write_text(html, encoding="utf8", newline="\n")

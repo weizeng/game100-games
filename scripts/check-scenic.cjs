@@ -31,6 +31,12 @@ async function check(browser, id) {
     assert.equal(await page.innerText('#geoName'), '全景');
     await page.tap('#exitGeo');
     await page.tap('#startBtn');
+    if (id === 'gulangyu') {
+      await page.tap('#camera');
+      assert.equal(await page.innerText('#camera'), '跟随视角');
+      await page.tap('#camera');
+      assert.equal(await page.innerText('#camera'), '第一人称');
+    }
     await page.tap('#openGeo');
     await page.tap('#exitGeo');
     assert.ok(await page.isVisible('#tour'));
