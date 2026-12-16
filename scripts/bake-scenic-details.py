@@ -108,10 +108,28 @@ def merlon():
     for side in (-1,1):
         bevel_box((side*.195,.176,.023),(.048,.044,.45),"747b6f",.012,1)
 
+def eave_bracket():
+    # Layered timber arms, painted end grain, and the gold cap below the eaves.
+    bevel_box((0,.08,0),(.37,.16,.33),"4f4235",.018,1)
+    bevel_box((0,.22,0),(.64,.16,.38),"316257",.021,1)
+    bevel_box((0,.34,0),(.44,.12,.69),"325a60",.017,1)
+    bevel_box((0,.47,0),(.79,.14,.48),"2f655f",.022,1)
+    bevel_box((0,.59,0),(.67,.105,.77),"987345",.018,1)
+    for side in (-1,1):
+        bevel_box((side*.274,.22,.197),(.11,.077,.026),"bb9456",.008,1)
+        bevel_box((side*.343,.47,.247),(.095,.067,.026),"c29c5e",.008,1)
+        bevel_box((0,.37,side*.35),(.27,.055,.026),"b58b50",.006,1)
+
+def tile_end():
+    sphere((0,0,0),(.083,.084,.034),"b77629",10,5)
+    sphere((0,0,.028),(.064,.066,.015),"dc9c36",10,5)
+    sphere((0,0,.043),(.028,.028,.011),"e4b44e",8,4)
+
 # Keep the editable Blender collections and export each mesh asset as one array.
 assets = {}
 for name, build in [("visitor",person),("bird",pigeon),("wing",wing),
-                    ("finial",finial),("baluster",baluster),("merlon",merlon)]:
+                    ("finial",finial),("baluster",baluster),("merlon",merlon),
+                    ("eaveBracket",eave_bracket),("tileEnd",tile_end)]:
     existing = set(bpy.data.objects)
     build()
     created = sorted(set(bpy.data.objects)-existing,key=lambda o:o.name)
