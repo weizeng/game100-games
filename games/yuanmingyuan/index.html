@@ -40,6 +40,22 @@ html,body{margin:0;overflow:hidden}
 #garden #sites button{padding:0 4px;border-radius:8px}
 #garden #sites .done{background:#9e3826}
 @media(max-height:520px){#garden #startScr>.ui-panel{padding:3vh 0}#garden #startScr h1{font-size:36px}#garden #chart{display:none}}
+#garden #openGeo{position:absolute;left:54%;bottom:calc(10% + 12px);transform:translateX(-50%);padding:0 9px}
+#garden #enterGeo{display:block;margin:10px auto 0;background:#163936e8;color:#ffedc2}
+@media(max-height:480px){#garden #enterGeo{position:absolute;right:4%;bottom:12%}}
+#garden #survey{position:absolute;inset:0;z-index:3000;color:#fff8df;touch-action:none;background:#c3d2d2}
+#garden #landscape{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#survey .geoHead,#survey footer>div{display:flex;align-items:center;justify-content:space-between;gap:5px}
+#survey .geoHead,#survey footer,#survey .geoSide,#survey #geoBearing{position:absolute}
+#survey .geoHead{left:12px;right:12px;top:max(14px,env(safe-area-inset-top))}
+#survey #geoName,#survey #geoScale,#survey #geoBearing{background:#143331eb;padding:6px 12px;border-radius:20px;font-size:14px}
+#survey #geoBearing{left:15px;top:82px}
+#survey .geoSide{right:12px;top:35%;display:grid;gap:8px}
+#survey footer{bottom:0;left:0;right:0;text-align:center;padding:20px 8px max(8px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#102e2dfc 63%)}
+#survey footer>div{justify-content:center;gap:10px}
+#survey #geoScale{display:inline-block;margin-bottom:8px}
+#survey footer small{display:block;font-size:11px;line-height:1.55;margin-top:8px}
+@media(max-height:500px){#garden #openGeo{left:67%;bottom:34%}#survey footer{padding-top:0}#survey #geoScale{display:none}#survey .geoSide{top:24%}}
 </style>
 <style>
 #garden #tour{position:absolute;bottom:calc(10% + 76px);right:8%;width:64px;background:#133e39;border:1px solid #ffe5ad}
@@ -2260,12 +2276,13 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
 <canvas id="cv"></canvas>
 <div id="play" class="hidden">
 <div class="topbar"><button id="atlas">导览图　<b id="score">0</b> / 6</button><button id="light">暮色</button><button id="sound">静音</button><button id="pauseBtn" aria-label="暂停">Ⅱ</button></div>
-<div id="stick"><div id="nub"></div></div><button id="tour">导游</button><button id="fly">鸟瞰</button>
+<div id="stick"><div id="nub"></div></div><button id="tour">导游</button><button id="openGeo">实地鸟瞰</button><button id="fly">鸟瞰</button>
 <button id="fieldBtn"><img id="thumb" alt="">实景</button><button id="speed" class="hidden">步速 1×</button>
 <div id="msg"></div></div>
 <div class="overlay" id="startScr"><div class="ui-panel">
 <small>北 京　·　古 迹 复 原　壹</small><h1>圆明园</h1><p>梦游福海</p>
 <button class="btn" id="startBtn">入园漫游</button>
+<button id="enterGeo">实地鸟瞰</button>
 <button id="about">古迹复原系列　/　关于本景</button></div></div>
 <div id="sheet" class="hidden"><div id="paper"><h2 id="heading"></h2><p id="note"></p>
 <div id="guide"><canvas id="chart"></canvas><div id="sites"></div></div>
@@ -2282,11 +2299,20 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
 <div id="mapView" class="hidden">
 <canvas id="terrain" width="800" height="800" aria-label="景区实地参考图，北方朝上"></canvas>
 <div id="scaleTools"><button id="smaller" aria-label="缩小地图">−</button><button id="resetZoom">复位</button><button id="bigger" aria-label="放大地图">＋</button></div>
-<small>拖动查看 · 北向上 · 现状参考图，非游戏路线<br>© OpenStreetMap 贡献者 · ODbL 1.0<br>openstreetmap.org/copyright</small>
+<small>拖动查看 · 北向上 · 红点为漫游位置 · 非实地导航<br>© OpenStreetMap 贡献者 · ODbL 1.0<br>openstreetmap.org/copyright</small>
 </div>
 <button id="returnWalk">返回漫游</button>
 </div>
 </aside>
+<section class="hidden" id="survey" aria-label="实地鸟瞰">
+<canvas id="landscape"></canvas>
+<div class="geoHead"><button id="exitGeo">返回</button><b id="geoName"></b><button id="allGeo">全景</button></div>
+<div id="geoBearing">北 ↑</div>
+<div class="geoSide"><button id="inGeo" aria-label="放大">＋</button><button id="outGeo" aria-label="缩小">−</button></div>
+<footer><div id="geoScale"></div>
+<div><button id="prevGeo">上一景</button><button id="panGeo" aria-pressed="false">拖动旋转</button><button id="nextGeo">下一景</button></div>
+<small>福海现状 · 地图按米投影，部分楼高与屋顶为估算<br>© OpenStreetMap 贡献者 · ODbL 1.0</small></footer>
+</section>
 </main>
 <script>
 (()=>{
@@ -2402,88 +2428,111 @@ function tree(x,z,r,blossom=false){
  tri([u-.08,top,v],[u+.08,top,v],[u+.16,low,v+.12],j%2?'8faa46':'598852')
  }
 }
-// Shore, paths and the three islands. Positive Z is south.
+// © OpenStreetMap contributors (ODbL). Local metres east/south of 116.299,40.0083.
+// Relation 18108375, outer 210654679, inners 654980156–8, paths 1352934934/33.
+const [lake,west,main,east,westLink,eastLink]=[[[93.6,-241.2],[98.9,-232.1],[129.0,-202.5],[158.5,-174.4],[170.7,-134.5],[174.9,-61.8],[177.7,-32.5],[181.0,-32.1],[181.7,-27.2],[183.1,-17.5],[180.4,-9.1],[178.0,-6.5],[179.3,0.2],[183.1,1.3],[188.1,26.8],[186.2,30.8],[187.4,42.7],[193.8,41.7],[195.1,50.2],[200.8,49.8],[202.3,60.1],[198.1,61.3],[200.0,72.7],[204.1,72.4],[205.5,82.6],[200.0,84.1],[204.9,117.1],[194.1,138.8],[194.7,216.9],[190.4,221.9],[184.7,228.4],[118.4,261.9],[101.2,273.1],[86.7,280.2],[21.5,297.1],[-56.1,316.1],[-104.6,320.1],[-158.0,318.5],[-205.6,307.1],[-278.7,307.5],[-289.6,299.2],[-285.3,294.2],[-287.5,271.8],[-309.7,221.6],[-300.8,210.8],[-301.7,186.9],[-310.2,129.6],[-309.2,62.1],[-319.1,29.7],[-325.2,-3.1],[-332.2,-59.4],[-334.6,-102.1],[-335.9,-127.6],[-327.1,-148.2],[-317.2,-158.9],[-305.5,-168.1],[-292.9,-183.5],[-296.7,-196.2],[-291.4,-206.7],[-270.3,-212.4],[-248.7,-226.9],[-226.7,-242.4],[-195.8,-246.2],[-165.8,-248.7],[-157.7,-252.7],[-80.7,-272.3],[-20.9,-284.6],[6.4,-278.2],[79.6,-243.6],[104.1,-281.9],[66.8,-306.9],[53.8,-317.9],[65.4,-324.8],[69.0,-339.4],[60.1,-369.0],[72.6,-392.2],[80.7,-389.2],[76.4,-372.7],[85.2,-359.7],[93.9,-375.6],[110.3,-379.6],[117.0,-373.4],[119.9,-366.6],[107.8,-355.7],[117.5,-345.0],[127.3,-343.3],[137.7,-347.2],[142.2,-355.7],[135.6,-364.5],[127.5,-364.9],[124.6,-374.4],[133.2,-382.1],[149.8,-384.1],[157.5,-389.6],[153.5,-376.1],[162.2,-370.4],[168.7,-377.3],[162.4,-391.3],[174.1,-401.9],[187.9,-403.8],[200.1,-375.6],[217.7,-355.3],[210.7,-344.7],[196.5,-347.4],[188.8,-335.1],[190.2,-294.3],[175.6,-275.4],[180.9,-260.1],[190.8,-255.5],[216.4,-259.8],[261.8,-267.1],[263.1,-274.1],[330.5,-281.0],[342.8,-268.1],[343.1,-247.5],[339.5,-236.2],[326.8,-224.6],[322.9,-209.0],[322.3,-197.4],[316.2,-192.1],[311.6,-205.4],[311.9,-220.7],[331.2,-240.6],[334.8,-249.2],[328.2,-252.8],[300.6,-251.2],[262.1,-249.1],[219.0,-241.9],[171.6,-247.9],[136.1,-260.8],[114.2,-273.7],[93.6,-241.2]],[[-114.1,-38.0],[-142.5,-28.0],[-135.1,2.2],[-122.8,9.0],[-109.1,3.1],[-108.0,-0.1],[-104.1,-11.5],[-114.1,-38.0]],[[-91.3,-8.8],[-96.7,6.1],[-97.2,7.7],[-89.5,46.5],[-36.0,38.3],[-43.3,-4.7],[-63.4,-12.0],[-91.3,-8.8]],[[-17.7,0.8],[-31.9,8.1],[-33.3,21.8],[-29.3,31.5],[-28.2,34.1],[-11.3,37.8],[4.7,30.0],[6.0,17.2],[-0.8,5.8],[-17.7,0.8]],[[-93.6,6.5],[-96.7,6.1],[-99.2,2.2],[-105.7,1.8],[-108.0,-0.1],[-109.5,-1.4]],[[-27.7,30.7],[-29.3,31.5],[-30.8,31.3],[-32.5,30.2],[-35.1,33.0],[-38.5,31.4],[-41.3,33.9],[-42.9,33.9]]];
+const islands=[west,main,east],links=[westLink,eastLink],rings=[lake,...islands];
+function inside(X,Z,line){
+ let hit=false;
+ for(let i=1;i<line.length;i++){
+  const [a,b]=line[i-1],[c,d]=line[i];
+  if((b>Z)!==(d>Z)&&X<a+(Z-b)*(c-a)/(d-b))hit=!hit
+ }
+ return hit
+}
+function overLink(X,Z){
+ for(const path of links)for(let i=1;i<path.length;i++){
+  const [a,b]=path[i-1],[c,d]=path[i],u=c-a,v=d-b;
+  const t=clamp(((X-a)*u+(Z-b)*v)/(u*u+v*v),0,1);
+  if((X-a-t*u)**2+(Z-b-t*v)**2<1.44)return true
+ }
+ return false
+}
+function water(X,Z){
+ return inside(X,Z,lake)&&!islands.some(p=>inside(X,Z,p))&&!overLink(X,Z)
+}
+// Split at shoreline vertices. Alternating spans fill land, including the island holes.
+const levels=new Set([-900,900]),edges=[];
+for(const path of rings)for(let i=1;i<path.length;i++){
+ const [a,b]=path[i-1],[c,d]=path[i];
+ levels.add(b);
+ if(b!==d)edges.push({lo:min(b,d),hi:max(b,d),at:z=>a+(c-a)*(z-b)/(d-b)});
+ quad([a,0,b],[c,0,d],[c,.54,d],[a,.54,b],'8a816e');
+ const n=Math.ceil(hypot(a-c,b-d)/2);
+ for(let j=0;j<n;j++){
+  const t=j/n,X=a+(c-a)*t,Z=b+(d-b)*t;
+  if(!overLink(X,Z))ring(X,.03,Z,.39+rand()*.37,.31,.4+rand()*.27,'958e80',6)
+ }
+}
+const rows=[...levels].sort((a,b)=>a-b);
+for(let i=1;i<rows.length;i++){
+ const a=rows[i-1],b=rows[i],m=(a+b)/2;
+ const active=edges.filter(e=>e.lo<m&&e.hi>m).sort((u,v)=>u.at(m)-v.at(m));
+ active.unshift({at:()=>-900});active.push({at:()=>900});
+ for(let j=0;j<active.length;j+=2){
+  const L=active[j],R=active[j+1];
+  quad([L.at(a),.54,a],[R.at(a),.54,a],[R.at(b),.54,b],[L.at(b),.54,b],'91a869')
+ }
+}
+function strip([a,b],[c,d],width,h,color){
+ const f=width*.5/hypot(c-a,d-b),u=(d-b)*f,v=(a-c)*f;
+ quad([a-u,h,b-v],[a+u,h,b+v],[c+u,h,d+v],[c-u,h,d-v],color)
+}
+for(const path of links){
+ for(let i=1;i<path.length;i++){
+  const A=path[i-1],B=path[i];
+  strip(A,B,2.6,.66,stone);
+  const n=Math.ceil(hypot(B[0]-A[0],B[1]-A[1])/.38);
+  for(let j=0;j<n;j++){
+   const at=t=>A.map((v,k)=>v+(B[k]-v)*t/n);
+   strip(at(j),at(j+.95),2.54,.68,j%2?'c9bba2':'d5c6ae')
+  }
+ }
+ for(const [a,b] of path)ring(a,0,b,1.32,1.32,.66,stone,12)
+}
+// Historical masses are interpretive. Anchors follow the named OSM points.
+hall(-62,18.6,17,9,2,'c8953c');
+hall(-123,-17,8,7,1,jade,true);hall(-14,15,8,6,1,jade,true);
+hall(217.7,130.5,14,7,1,jade);
+hall(-271.3,-238.3,13,7,1,jade,true);
+hall(121.6,-383.2,17,8,3,'c8953c');
 for(const s of [-1,1]){
- box(0,-.1,45*s,120,.6,32,'83a553');
- box(46*s,-.1,0,28,.6,58,'87aa57');
- box(0,.04,29*s,65,.49,.35,stone);
- box(32*s,.04,0,.35,.49,58,stone);
- for(let i=-17;i<=17;i++){
- box(i*2,.5,32*s,1.98,.035,4,'d4c7aa');
- if(abs(i)<15)box(35*s,.5,i*2,4,.035,1.98,'d4c7aa')
- }
- for(let i=0;i<52;i++){
- let u=rand()*100-50,v=s*(42+rand()*13);
- tree(u,v,1.1+rand()*2.4,i%7===0);tree(v,u,1+rand()*2.2,i%8===0)
- }
- for(let i=-5;i<=5;i++){
- if(i!==0)tree(i*5.4,s*30,1.15+rand()*.68,i%3!==0);
- if(abs(i)>0)tree(s*33,i*5,1.14+rand()*.75,i%4===0)
+ hall(-62+s*17,14,7,5,1,jade,true);
+ for(let i=0;i<7;i++)tree(-62+s*13,22+i*2.6,1.5+rand(),i%3===0)
+}
+strip([-62,23],[-62,41],6,.565,'d5c9b1');
+strip([-88,32],[-43,32],3,.56,'c8bca3');
+for(const [a,b] of [[-128,-24],[-133,-15],[-116,-25],[-120,-30],[-84,1],[-74,-3],[-55,-2],[-48,4],[-8,8],[-24,13],[-6,22],[-16,31]]){
+ tree(a,b,2.2+rand(),rand()<.35)
+}
+for(let i=0;i<lake.length-1;i++){
+ const [a,b]=lake[i],[c,d]=lake[i+1],n=Math.ceil(hypot(a-c,b-d)/9);
+ for(let j=0;j<n;j++){
+  const X=a+(c-a)*j/n+rand()*26-13,Z=b+(d-b)*j/n+rand()*26-13;
+  if(!inside(X,Z,lake)&&!blocks.some(([u,v])=>hypot(u-X,v-Z)<16))tree(X,Z,2+rand()*3)
  }
 }
-for(let i=0;i<76;i++){
- let a=i*.38,r=70+rand()*29;
- ring(r*cos(a),0,r*sin(a),12+rand()*17,2,6+rand()*20,'53867c',8)
-}
-function island(x,z,r){
- ring(x,0,z,r+.34,r,.49,'8d8776',40);
- ring(x,.49,z,r,r,.04,'91ac57',40);
- for(let i=0;i<32;i++){
- let a=i*PI/16;
- ring(x+r*cos(a),.01,z+r*sin(a),.68,.31,.32+rand()*.35,'999987',6)
+for(let i=0;i<200;i++){
+ const X=rand()*95-112,Z=rand()*15+39;
+ if(water(X,Z)){
+  ring(X,.015,Z,.18+rand()*.32,0,.045,'698449',8);
+  if(i%5===0)for(let j=0;j<6;j++)ring(X+.086*cos(j),.06,Z+.086*sin(j),.09,.02,.21+rand()*.11,'ed9baf',5)
  }
-}
-island(0,0,10);
-hall(0,-1.5,10,5.6,2,'d79027');
-box(0,.535,5.6,5,.05,8.8,'d6c8a8');
-for(const s of [-1,1]){
- island(18*s,0,4.5);hall(18*s,-1,3.5,3.5,1,jade,true);
- tree(19.8*s,2,1.24,true);
- tree(6*s,4,1.7,true);tree(7*s,-3,2);
- for(let i=0;i<14;i++){
- let a=i*.12,X=s*(4+4*cos(a)),Z=2+5*sin(a);
- ring(X,.55,Z,.56,.39,.56+.63*rand(),'808673',6);
- ring(X-.3,.55,Z+.42,.75,.38,.44,'548044',7)
- }
- hall(s*42,0,5,7,1,jade);
- hall(s*22,38,8,4,1,'45606a');
- hall(s*29,-38,5,4,1,jade,true);
- for(let i=0;i<4;i++)hall(s*(9+i*5),-39,4.6,3,1,jade,true);
-}
-hall(0,-39,12,6,3,'cb8929');
-hall(-17,-35.8,7,3.8,1,'377578',true);
-hall(0,39,7,4,1,jade,true);
-function bridgeY(t){return .55+1.38*sin(PI*t)}
-function bridge(x,z,len,alongX=false){
- function part(u,v,y,w,d,h,c){box(x+(alongX?v:u),y,z+(alongX?u:v),alongX?d:w,h,alongX?w:d,c)}
- const N=Math.ceil(len*2);
- for(let i=0;i<N;i++){
- let y=bridgeY((i+.5)/N),v=(i+.5)*len/N;
- part(0,v,y-.39,3.6,len/N+.008,.39,stone);
- for(let s of [-1,1]){
- part(s*1.7,v,y+.55,.17,len/N+.025,.15,'f6e9cc');
- part(s*1.7,v,y+.12,.12,len/N+.015,.24,stone);
- if(i%3===0){
- part(s*1.7,v,y-.26,.26,.26,1.22,stone);
- part(s*1.7,v,y+.96,.31,.31,.1,'f8e5ba')
- }
- }
- }
-}
-bridge(0,9,21);bridge(-14,0,5,true);bridge(9,0,5,true);
-// Lotus beds, folded petals and stone beacons.
-for(let i=0;i<195;i++){
- let s=i%2?1:-1,x=s*(3+rand()*11),z=23+rand()*5;
- if(i<100){x=s*(21+rand()*10);z=rand()*48-24}
- ring(x,.015,z,.18+rand()*.35,0,.045,'699647',8);
- if(i%4===0)for(let j=0;j<6;j++)ring(x+.086*cos(j),.06,z+.086*sin(j),.09,.02,.21+rand()*.11,'ffa8af',5)
-}
-for(const [x,z] of [[15,-20],[23,-20],[19,-15]]){
- ring(x,0,z,.49,.27,.86,stone);ring(x,.86,z,.38,.23,.44,stone);ring(x,1.3,z,.51,.05,.38,'6d7773')
 }
 const count=verts.length/6;
-quad([-130,0,-130],[130,0,-130],[130,0,130],[-130,0,130],'ffffff');
+quad([-900,0,-900],[900,0,-900],[900,0,900],[-900,0,900],'ffffff');
 quad([-1,-1,0],[1,-1,0],[1,1,0],[-1,1,0],'ffffff');
+// The bow is local to the viewer while afloat.
+for(let i=0;i<12;i++){
+ const w=t=>.85*(1-t*t),a=i/12,b=(i+1)/12;
+ const p=(t,k,h=0)=>[k*w(t),.48+t*t*.35+h,1+t*2.55];
+ quad(p(a,-1),p(a,1),p(b,1),p(b,-1),i%2?'95613e':'885838');
+ for(const k of [-1,1]){
+  quad(p(a,k),p(a,k,.19),p(b,k,.19),p(b,k),'68372a');
+  quad(p(a,k,.19),p(a,k*.91,.19),p(b,k*.91,.19),p(b,k,.19),gold)
+ }
+}
+const bow=verts.length/6-count-12;
 const program=gl.createProgram();
 function shader(kind,source){
  const sh=gl.createShader(kind);gl.shaderSource(sh,source);gl.compileShader(sh);
@@ -2491,6 +2540,7 @@ function shader(kind,source){
  gl.attachShader(program,sh)
 }
 shader(gl.VERTEX_SHADER,`
+uniform vec2 slopeLight;
 attribute vec3 pos,col;
 uniform vec3 eye,right,up,front;
 uniform vec2 scale;
@@ -2498,15 +2548,37 @@ uniform float pass,time;
 varying vec3 c,p;
 void main(){
  c=col;p=pos;
+ if(pass==6.){gl_Position=vec4((pos.xz-pos.y*slopeLight)*2./218.,.5-pos.y/80.,1.);return;}
  if(pass==3.0){gl_Position=vec4(pos.xy,0.,1.);return;}
  vec3 q=pos;
  if(pass==1.0)q.y=-q.y;
+ if(pass==4.0){
+  q=vec3(eye.x,pos.y,eye.z)+right*pos.x;
+  q+=vec3(right.z,0.,-right.x)*pos.z;p=q;
+ }
  vec3 rel=q-eye;
  float z=dot(front,rel);
- gl_Position=vec4(dot(right,rel)*scale.x,dot(up,rel)*scale.y,z*1.0008-.16,z);
+ gl_Position=vec4(dot(right,rel)*scale.x,dot(up,rel)*scale.y,z*1.00014-.16,z);
 }`);
 shader(gl.FRAGMENT_SHADER,`
 precision highp float;
+uniform sampler2D shadeMap;
+uniform vec2 slopeLight;
+uniform float texel;
+float shadeAt(vec3 point){
+ vec2 uv=.5+(point.xz-point.y*slopeLight)/218.;
+ if(min(uv.x,uv.y)<.002||max(uv.x,uv.y)>.998)return 0.;
+ float sum=0.;
+ for(int i=0;i<2;i++)for(int j=0;j<2;j++){
+  vec2 offset=vec2(float(i)-.5,float(j)-.5)*texel;
+  vec2 encoded=texture2D(shadeMap,uv+offset).rg;
+  float blocker=(encoded.x+encoded.y/255.)*160.-40.;
+  sum+=smoothstep(.21,.55,blocker-point.y);
+ }
+ return sum*.25;
+}
+
+
 uniform float pass,time,dusk;
 uniform vec3 eye,right,up,front;
 uniform vec2 scale;
@@ -2517,6 +2589,7 @@ float noise(vec2 v){
  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
 }
 void main(){
+ if(pass==6.){float h=clamp((p.y+40.)/160.,0.,1.);float f=fract(h*255.);gl_FragColor=vec4(h-f/255.,f,0.,1.);return;}
  vec3 haze=mix(vec3(1.,.907,.757),vec3(.99,.55,.39),dusk);
  vec3 sun=normalize(vec3(.25,.285,-1.));
  if(pass==3.){
@@ -2535,16 +2608,26 @@ void main(){
  if(pass==2.){
  vec2 uv=p.xz;
  float wave=noise(uv*vec2(1.7,13.)+vec2(time*.53,time*.93))*.65+noise(uv*vec2(4.,23.)-time*.62)*.35;
- vec3 lake=mix(vec3(.085,.54,.55),vec3(.12,.29,.4),dusk)+vec3(.23,.25,.21)*(wave-.4);
+ vec3 lake=mix(vec3(.18,.425,.415),vec3(.12,.29,.4),dusk)+vec3(.23,.25,.21)*(wave-.4);
  float sparkle=pow(max(0.,dot(normalize(p-eye),reflect(sun,vec3(0,1,0)))),16.);
- lake+=vec3(1.,.78,.44)*smoothstep(.68,.87,wave)*(.6+sparkle*2.);
+ lake+=vec3(1.,.78,.44)*smoothstep(.68,.87,wave)*(.16+sparkle*.8);
  gl_FragColor=vec4(lake,.56+.24*wave);return;
  }
  // Fine grain on the nearby stone, timber and plaster.
  float grain=(hash(floor(p.xz*45.+p.y*31.))-.5)*.044*(1.-smoothstep(1.,25.,dist));
+ float nearDetail=1.-smoothstep(6.,35.,dist);
+ if(c.g>c.r*1.08&&c.g>c.b*1.14){
+  grain+=(noise(p.xz*2.6)*.12+noise(p.xz*.5)*.08-.1)*(.3+.7*nearDetail);
+ }else if(abs(c.r-c.g)<.16&&c.r>.38&&p.y<3.){
+  vec2 slab=p.xz*vec2(1.15,2.3);slab.x+=mod(floor(slab.y),2.)*.5;
+  vec2 edge=abs(fract(slab)-.5);
+  grain+=((hash(floor(slab))-.5)*.064-smoothstep(.472,.498,max(edge.x,edge.y))*.12)*nearDetail;
+ }
  vec3 paint=(c+grain)*mix(vec3(1.),vec3(.74,.58,.63),dusk);
  if(c.r>.89&&c.g>.28&&c.b<.65)paint+=dusk*vec3(.42,.22,.045);
- paint=mix(paint,haze,smoothstep(3.,106.,dist)*.81);
+ float occlusion=shadeAt(p);
+ paint*=mix(vec3(1.),vec3(.63,.70,.77),occlusion*(1.-.57*dusk));
+ paint=mix(paint,haze,smoothstep(22.,730.,dist)*.62);
  if(pass==1.)paint=mix(paint,vec3(.1,.39,.39),.19);
  gl_FragColor=vec4(paint,1.);
 }`);
@@ -2560,6 +2643,38 @@ for(let i=0;i<2;i++){
 const loc={};
 for(const key of ['eye','right','up','front','scale','pass','time','dusk'])loc[key]=gl.getUniformLocation(program,key);
 gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+// Orthographic height map along the light direction. Cache between sun changes.
+const shadowSize=min(1536,gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+const shadeBuffer=gl.createFramebuffer(),shadeTexture=gl.createTexture(),depthBuffer=gl.createRenderbuffer();
+gl.bindFramebuffer(gl.FRAMEBUFFER,shadeBuffer);
+gl.bindTexture(gl.TEXTURE_2D,shadeTexture);
+gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,shadowSize,shadowSize,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.NEAREST);
+for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE);
+gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,shadeTexture,0);
+gl.bindRenderbuffer(gl.RENDERBUFFER,depthBuffer);
+gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,shadowSize,shadowSize);
+gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depthBuffer);
+const shadeOK=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;
+gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+const dummy=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,dummy);
+gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));
+gl.uniform1f(gl.getUniformLocation(program,'texel'),1/shadowSize);
+const lightSlope=gl.getUniformLocation(program,'slopeLight');
+let lastShadow=-10;
+function castShade(angle,sx,sz){
+ if(!shadeOK||abs(lastShadow-angle)<.018)return;
+ lastShadow=angle;
+ gl.uniform2f(lightSlope,sx,sz);
+ gl.bindTexture(gl.TEXTURE_2D,dummy);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,shadeBuffer);gl.viewport(0,0,shadowSize,shadowSize);
+ gl.enable(gl.DEPTH_TEST);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ gl.uniform1f(loc.pass,6);gl.drawArrays(gl.TRIANGLES,0,count);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,cv.width,cv.height);
+ gl.bindTexture(gl.TEXTURE_2D,shadeTexture)
+}
+
+
 function resize(){
  const d=min(devicePixelRatio||1,2,1600/max(innerWidth,innerHeight));
  cv.width=Math.round(innerWidth*d);cv.height=Math.round(innerHeight*d);
@@ -2574,22 +2689,23 @@ function render(X,Y,Z,yaw,pitch,t){
  gl.uniform3f(loc.up,-sin(yaw)*sin(pitch),cos(pitch),cos(yaw)*sin(pitch));
  gl.uniform1f(loc.time,t);gl.uniform1f(loc.dusk,dusk);
  function draw(pass,start,n){gl.uniform1f(loc.pass,pass);gl.drawArrays(gl.TRIANGLES,start,n)}
+ castShade(0,.25/.285,-1/.285);
  gl.disable(gl.DEPTH_TEST);draw(3,count+6,6);
  gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT);draw(1,0,count);
  gl.clear(gl.DEPTH_BUFFER_BIT);gl.enable(gl.BLEND);draw(2,count,6);gl.disable(gl.BLEND);
- draw(0,0,count)
+ draw(0,0,count);if(mode==='walk'&&water(X,Z))draw(4,count+12,bow)
 }
 const spots=[
- [0,5,'蓬岛瑶台','湖中三岛，寄托了海上仙山的想象。',0],
- [35,0,'接秀山房','在东岸西望，三岛楼阁映入福海。',-PI/2],
- [19,-31,'三潭印月','循水面看去，三座小石塔遥相呼应。',PI],
- [0,-32,'方壶胜境','北岸层楼高起，取意海上仙山。',0],
- [-17,-31,'平湖秋月','凭栏南望，赏湖光与天色。',PI],
- [-35,0,'廓然大公','转到西岸，隔水回望蓬岛。',PI/2]
+ [-122,-4,'西北岛','沿折桥向东南走，便是蓬岛瑶台。'],
+ [-62,34,'蓬岛瑶台','主岛南侧面向福海，另两岛分居西北和东面。'],
+ [-15,26,'东岛','回望西侧的曲桥，桥头接在主岛东南角。'],
+ [207,130,'接秀山房','东岸回望，三岛在西北方向。'],
+ [122,-359,'方壶胜境','从水上向北看，楼阁临水而立。'],
+ [-271,-225,'平湖秋月','从西北岸望向湖心，三岛在东南方。']
 ];
-let x=0,z=31,yaw=0,pitch=.065,mode='title',dusk=0,night=0,bird=false,height=0,muted=false,ac;
+let x=-62,z=39,yaw=0,pitch=.065,mode='title',dusk=0,night=0,bird=false,height=0,muted=false,ac;
 let stamps=new Set(),elapsed=0,best=0,until=0,clock=0,goal=-1,finished=false;
-try{best=Number(localStorage.getItem('yuanmingyuan-time'))||0}catch{}
+try{best=Number(localStorage.getItem('yuanmingyuan-time-v3'))||0}catch{}
 function chime(notes){
  if(muted||!window.AudioContext)return;
  ac=ac||new AudioContext();ac.resume();
@@ -2601,25 +2717,28 @@ function chime(notes){
 }
 function msg(s,n=4){$('msg').innerText=s;until=clock+n}
 function ground(X,Z){
- if(abs(X)>38||abs(Z)>35)return -1;
+ if(X < -386||X > 362||Z < -430||Z > 360)return -1;
  for(const [a,b,w,d] of blocks)if(abs(X-a)<w+.24&&abs(Z-b)<d+.24)return -1;
- if(abs(X)<1.45&&Z>=9&&Z<=30)return bridgeY((Z-9)/21);
- if(abs(Z)<1.45&&abs(X)>=9&&abs(X)<=14)return bridgeY((abs(X)-9)/5);
- if(abs(X)>32.35||abs(Z)>29.35||hypot(X,Z)<9.72||hypot(abs(X)-18,Z)<4.27)return .54;
- return -1
+ return overLink(X,Z)?.68:water(X,Z)?0:.54
 }
 const chart=$('chart'),ctx=chart.getContext('2d');
 function map(){
  const fx=window.GameUI?.fx;
  if(fx?.hidpi)fx.hidpi(chart,ctx,300,174);else{chart.width=300;chart.height=174}
  ctx.fillStyle='#d8dcb3';ctx.fillRect(0,0,300,174);
- ctx.fillStyle='#70bbb9';ctx.fillRect(38,25,224,124);
- ctx.fillStyle='#d8dcb3';ctx.fillRect(146,90,8,64);ctx.fillRect(88,84,124,6);
+ const place=(a,b)=>[150+(a+38)*.193,87+(b+35)*.193];
+ function area(line,color){
+  ctx.beginPath();for(const p of line)ctx.lineTo(...place(...p));
+  ctx.fillStyle=color;ctx.fill()
+ }
+ area(lake,'#70bbb9');
+ for(const p of islands)area(p,'#d8dcb3');
  const dot=(a,b,r,c)=>{ctx.fillStyle=c;ctx.beginPath();ctx.arc(a,b,r,0,7);ctx.fill()};
- for(let i=-1;i<=1;i++)dot(150+i*63,87,i?12:25,'#d8dcb3');
+ ctx.fillStyle='#22443b';ctx.font='bold 11px sans-serif';ctx.textAlign='left';
+ ctx.fillText('北 ↑',263,19);ctx.fillText('100 米',9,161);ctx.fillRect(10,165,19.3,2);
  if(tour&&route.length){
  ctx.save();ctx.lineWidth=2.4;ctx.strokeStyle='#9d3027';ctx.setLineDash([4,2]);
- const place=(a,b)=>[150+a*3.5,87+b*2.1];
+
  ctx.beginPath();ctx.moveTo(...place(x,z));
  for(const [a,b] of route)ctx.lineTo(...place(a,b));
  ctx.stroke();ctx.restore()
@@ -2627,15 +2746,31 @@ function map(){
  ctx.textAlign='center';ctx.font='bold 12px sans-serif';
  $('sites').replaceChildren();
  spots.forEach(([a,b,name],i)=>{
- let X=150+a*3.5,Y=87+b*2.1,done=stamps.has(i);
+ let [X,Y]=place(a,b),done=stamps.has(i);
+ const offset=[[-15,-17],[0,23],[16,-13],[18,0],[0,0],[-16,0]][i];
+ ctx.strokeStyle='#254c45';ctx.lineWidth=1;
+ dot(X,Y,2,'#254c45');ctx.beginPath();ctx.moveTo(X,Y);X+=offset[0];Y+=offset[1];ctx.lineTo(X,Y);ctx.stroke();
  dot(X,Y,10,done?'#aa3920':'#143d38');ctx.fillStyle='white';ctx.fillText(i+1,X,Y+4);
  let btn=document.createElement('button');btn.textContent=(done?'✓ ':'')+(i+1)+' '+name;btn.className=done?'done':'';
  if(tour&&visit===i)btn.textContent='▶ '+name;
  btn.onclick=()=>{bird=false;height=0;resume();guide(i,true)};
  $('sites').append(btn)
  });
- const X=150+x*3.5,Y=87+z*2.1;
+ const [X,Y]=place(x,z);
  dot(X,Y,6,'white');dot(X,Y,4,'#c63a25');
+ // Island detail at a uniform scale, with both surveyed link paths.
+ ctx.save();ctx.fillStyle='#f9f2db';ctx.fillRect(4,4,96,80);
+ ctx.fillStyle='#21483e';ctx.textAlign='left';ctx.fillText('三岛局部',11,17);
+ ctx.fillStyle='#70bbb9';ctx.fillRect(7,22,90,56);
+ const lens=(u,v)=>[90+u*.56,47+v*.56];
+ for(const line of islands){
+  ctx.beginPath();for(const p of line)ctx.lineTo(...lens(...p));ctx.fillStyle='#d8dcb3';ctx.fill()
+ }
+ for(const line of links){
+  ctx.beginPath();for(const p of line)ctx.lineTo(...lens(...p));ctx.strokeStyle='#744e29';ctx.lineWidth=1.7;ctx.stroke()
+ }
+ if(x>=-143&&x<=7&&z>=-39&&z<=47)dot(...lens(x,z),3,'#c63a25');
+ ctx.restore();
  ctx.strokeStyle='#c63a25';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(X,Y);ctx.lineTo(X+10*sin(yaw),Y-10*cos(yaw));ctx.stroke()
 }
 let keys={},move=null,look=null,dx=0,dy=0;
@@ -2655,17 +2790,17 @@ function resume(){
  $('fly').textContent=bird?'落地':'鸟瞰'
 }
 function start(){
- stamps.clear();elapsed=0;freeLookUntil=0;focus=null;visit=-1;finished=false;stopTour();x=0;z=31;yaw=0;pitch=.055;goal=0;bird=false;height=0;
+ stamps.clear();elapsed=0;freeLookUntil=0;focus=null;visit=-1;finished=false;stopTour();x=-130;z=-7;yaw=1.93;pitch=.035;goal=0;bird=false;height=0;
  $('score').textContent='0';resume();chime([392,523,587]);
- msg('左手摇杆行走 · 滑动画面环顾\n点导游沿路集印，推摇杆自由漫游',5)
+ msg('推摇杆漫游 · 入水自动乘船\n点导游过桥登岛、巡游湖岸',5)
 }
 function pause(){if(mode==='walk')sheet('pause','小憩片刻','已集 '+stamps.size+' / 6 枚园印　·　'+Math.floor(elapsed)+' 秒\n'+(best?'最快集齐 '+best+' 秒\n':'')+'摇杆或 WASD 行走，拖动视角。\n点导览图选景，或点导游沿途集印。')}
 $('pauseBtn').onclick=pause;$('startBtn').onclick=$('restartBtn').onclick=start;
 $('resumeBtn').onclick=resume;
-$('about').onclick=()=>sheet('about','古迹复原 · 3D 漫游','第一站　北京圆明园 · 福海\n\n以福海三岛与沿岸名胜为线索，想象旧时的湖光楼影。参考圆明园遗址公园的福海景区介绍。\n\n本作是艺术复原。尺度、道路、桥梁及建筑细节均为游玩而调整。');
-$('atlas').onclick=()=>sheet('map','福海导览','上北下南 · 红点为你的位置\n点景名自动前往，推摇杆接手。');
+$('about').onclick=()=>sheet('about','古迹复原 · 3D 漫游','第一站　北京圆明园 · 福海\n\n以福海三岛与沿岸名胜为线索，想象旧时的湖光楼影。参考圆明园遗址公园的福海景区介绍。\n\n本作是艺术复原。福海岸线、三岛及岛间小径取自 OpenStreetMap 现状数据。楼阁形制、植被、桥面与乘船路线为推想，周边水系简化。');
+$('atlas').onclick=()=>sheet('map','福海导览','北向上 · 红点是你 · 跨湖自动乘船\n点景名自动前往，推摇杆接手。');
 $('light').onclick=()=>{night=1-night;$('light').textContent=night?'日景':'暮色'};
-$('fly').onclick=()=>{bird=!bird;$('fly').textContent=bird?'落地':'鸟瞰';pitch=bird?-.65:.04};
+$('fly').onclick=()=>{bird=!bird;$('fly').textContent=bird?'落地':'鸟瞰';pitch=bird?-1.04:.04};
 $('sound').onclick=()=>{muted=!muted;$('sound').textContent=muted?'开声':'静音';if(!muted)chime([523,784]);else ac?.suspend()};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
 addEventListener('blur',pause);
@@ -2690,37 +2825,7 @@ cv.onpointermove=e=>{
  freeLookUntil=clock+3;let [u,v]=point(e);yaw-=(u-look[1])*3.6/cv.width;pitch=clamp(pitch+(v-look[2])*2.7/cv.height,-1.4,1.1);look=[e.pointerId,u,v]
 };
 cv.onlostpointercapture=e=>{if(e.pointerId===look?.[0])look=null};
-// Route across the walkable surface. Reuse the next visible waypoint between grid searches.
-let routeKey='',waypoint;
-function direction(id){
- const [a,b,name]=spots[id],X=Math.round(x),Z=Math.round(z);
- const key=[X,Z,id].join();
- if(key!==routeKey){
- routeKey=key;
- const queue=[[X,Z,null]],seen=new Set([X+Z*100]);
- waypoint=[a,b,name];
- for(let k=0;k<queue.length;k++){
- const node=queue[k],[u,v]=node;
- if(u===a&&v===b){
- let n=node;
- while(n[2]){
- let len=hypot(n[0]-x,n[1]-z),clear=true;
- for(let t=.25;t<len;t+=.25)if(ground(x+(n[0]-x)*t/len,z+(n[1]-z)*t/len)<0){clear=false;break}
- if(clear){waypoint=[n[0],n[1],name];break}
- n=n[2]
- }
- break
- }
- for(const [i,j] of [[u+1,v],[u-1,v],[u,v+1],[u,v-1]]){
- const code=i+j*100;
- if(!seen.has(code)&&ground(i,j)>=0){seen.add(code);queue.push([i,j,node])}
- }
- }
- }
- return waypoint
-}
-// One-metre navigation grid. Shorten the path only across walkable ground.
-const views=[[0,0.43],[-1.57,0.18],[3.14,-0.1],[0,0.56],[3.14,0.07],[1.57,0.06]];
+const views=[[0,.16],[0,.18],[-1.86,.02],[1.57,.22],[0,.15],[0,.18]];
 let route=[],tour=false,rest=0,visit=-1,oneStop=false;
 let focus=null;
 function lookAtSite(i){
@@ -2737,29 +2842,57 @@ function stopTour(){
 }
 function clearWay(a,b,c,d){
  const n=Math.ceil(hypot(c-a,d-b)*5);
- for(let i=1;i<=n;i++)if(ground(a+(c-a)*i/n,b+(d-b)*i/n)<0)return false;
+ for(let i=1;i<=n;i++)if(blocks.some(([u,v,w,h])=>abs(a+(c-a)*i/n-u)<w+.25&&abs(b+(d-b)*i/n-v)<h+.25))return false;
  return true
 }
+// Keep walking routes on the island surfaces. Longer journeys include virtual boat travel.
 function pathTo(id){
- const [tx,tz]=spots[id],queue=[[tx,tz,null]],seen=new Set([tx*256+tz]);
- let end=null;
- for(let k=0;k<queue.length;k++){
- const node=queue[k],[a,b]=node;
- if(hypot(a-x,b-z)<1.8&&clearWay(x,z,a,b)){end=node;break}
- for(const [u,v] of [[a+1,b],[a-1,b],[a,b+1],[a,b-1]]){
- const key=u*256+v;
- if(!seen.has(key)&&ground(u,v)>=0&&clearWay(a,b,u,v)){
- queue.push([u,v,node]);seen.add(key)
+ const [tx,tz]=spots[id];
+ const local=(a,b)=>a>=-144&&a<=7&&b>=-39&&b<=47&&!water(a,b);
+ if(local(x,z)&&local(tx,tz)){
+  const queue=[[tx,tz,null]],seen=new Set([tx*256+tz]);
+  const dry=(a,b,c,d)=>{
+   const n=Math.ceil(hypot(c-a,d-b)*4);
+   for(let i=1;i<=n;i++)if(ground(a+(c-a)*i/n,b+(d-b)*i/n)<=0)return false;
+   return true
+  };
+  for(let k=0;k<queue.length;k++){
+   let node=queue[k];
+   const [a,b]=node;
+   if(hypot(a-x,b-z)<1.8&&dry(x,z,a,b)){
+    const result=[];let u=x,v=z;
+    while(node){
+     while(node[2]&&dry(u,v,node[2][0],node[2][1]))node=node[2];
+     result.push([node[0],node[1]]);u=node[0];v=node[1];node=node[2]
+    }
+    return result
+   }
+   for(const [u,v] of [[a+1,b],[a-1,b],[a,b+1],[a,b-1]]){
+    const key=u*256+v;
+    if(!seen.has(key)&&local(u,v)&&ground(u,v)>0&&dry(a,b,u,v)){
+     queue.push([u,v,node]);seen.add(key)
+    }
+   }
+  }
  }
+ // Visibility graph around closed halls, allowing boat crossings.
+ const points=[[x,z],[tx,tz]];
+ for(const [a,b,w,d] of blocks)for(const i of [-1,1])for(const j of [-1,1])points.push([a+i*(w+2),b+j*(d+2)]);
+ const cost=points.map(()=>Infinity),prev=[],done=new Set();cost[0]=0;
+ while(true){
+  let i=-1;
+  for(let j=0;j<points.length;j++)if(!done.has(j)&&cost[j]<(cost[i]??Infinity))i=j;
+  if(i<0)return [];
+  if(i===1){
+   const path=[];while(i){path.unshift(points[i]);i=prev[i]}return path
+  }
+  done.add(i);
+  const [a,b]=points[i];
+  points.forEach(([c,d],j)=>{
+   const q=cost[i]+hypot(c-a,d-b);
+   if(q<cost[j]&&clearWay(a,b,c,d)){cost[j]=q;prev[j]=i}
+  })
  }
- }
- const result=[];
- let u=x,v=z;
- while(end){
- while(end[2]&&clearWay(u,v,end[2][0],end[2][1]))end=end[2];
- result.push([end[0],end[1]]);u=end[0];v=end[1];end=end[2]
- }
- return result
 }
 function guide(id,single=false){
  stopTour();goal=id;visit=id;oneStop=single;
@@ -2792,13 +2925,22 @@ function follow(dt){
  }
  const angle=Math.atan2(a-x,z-b);
  if(!look&&clock>freeLookUntil)turnTo(angle,.065,dt);
- const t=min(1,dt*5.4*pace/d,route.length===1?dt*4:1);
+ const t=min(1,dt*(water(x,z)?12:5.4)*pace/d,route.length===1?dt*4:1);
  x+=(a-x)*t;z+=(b-z)*t
 }
 
-// The geographic reference stays separate from the compressed playable layout.
+// The overview uses the same north-up metre projection at lower resolution.
 // Paths are simplified local metre projections, north up, © OpenStreetMap contributors (ODbL).
 const geography={"size":1420,"labels":[["蓬岛瑶台",456,513],["方壶胜境",586,230],["海岳开襟",818,445],["天然图画",82,753],["大水法",958,201]],"paths":{"stream":"M292,3195 285,3131 241,2506 195,2103 187,2045 182,1993 163,1838 163,1824 165,1814 221,1670 224,1642 225,1563 228,1499 233,1484 239,1479 247,1477 475,1466 527,1452 599,1446 624,1438 646,1421 687,1366 703,1348 730,1328 758,1316 878,1281 944,1275 1014,1272 1080,1275 1122,1279 1234,1274 1239,1271 1243,1266 1249,1253 1250,1241 1238,1130 1237,1107 1238,1100 1246,1082 1245,1014 1249,1001 1255,994 1262,989 1270,986 1322,979 1360,968 1399,967 1411,968 1527,943 1595,937 1745,930 1761,927 1773,919 1782,901 1792,870 1794,853 1792,835 1781,782 1780,754 1772,731 1762,718 1711,634 1696,620 1683,612 1670,599 1666,587 1665,534 1666,521 1662,438 1670,413 1674,406 1729,340 1767,287 1772,278 1814,163 1830,95 1831,42 1828,-85 1859,-125 1904,-402 1928,-469M82,654 68,637 55,630 36,623 22,622 -7,629 -100,638 -108,626 -118,616M120,892 111,903 95,914 74,915 57,918 47,924 31,927 14,943M631,821 603,825 594,825 589,814 587,796 582,775 579,739 583,724 572,695 571,692M253,252 235,254 219,258 142,269 153,338 164,441 166,448 184,466 190,488 199,511 202,531 208,551 209,588 209,590M142,269 116,272 103,277 90,292 66,300 57,306 63,337 10,346 -46,353 -66,354 -76,353 -88,343 -97,343 -104,340 -149,340 -185,337 -215,345 -231,357 -247,374 -253,391 -255,418 -253,438 -245,479 -241,516 -272,524M628,481 664,493 675,527 677,620 676,644 662,665 666,678 669,696 664,706 646,707 634,719 612,722 585,746 551,744 508,759 466,753 440,764 424,765 398,763 374,759 313,763 286,761 266,771 252,775M131,885 139,891 145,907 155,914M662,665 646,665 634,656M184,466 194,464 203,465 208,470 215,490 218,495 248,492 252,498 254,512 257,519 266,521 275,521M213,653 197,661 151,662 131,660 133,642 114,637 113,640M1,729 6,704 13,700 15,686 3,672 -4,651 -7,629M54,596 68,596 89,593 121,608 192,599 203,601 213,609 218,615 224,619 239,621 291,614M29,842 56,875 64,876 76,885 77,893 75,906 74,915M103,277 75,277 60,281 55,295 57,306M45,567 68,538 69,534 65,500 58,494 47,491 35,492 13,501 4,501 -11,498 -22,494 -33,495 -58,493 -81,497 -124,507 -134,508M374,759 374,751 378,742 384,736 389,728 389,724M428,264 444,264 477,257 495,258 510,261 538,276M-1552,851 -1514,854 -1497,849 -1490,839 -1489,830 -1490,772 -1474,744 -1444,729 -1424,703 -1421,667 -1438,575 -1425,475 -1408,397 -1396,352 -1371,317 -1350,296 -1312,277 -1214,256 -743,167 -630,138 -544,124 73,54 152,27 349,-54 460,-83 1192,-223 1384,-263 1493,-291 1634,-339 1836,-424 1928,-469 2409,-651 2538,-692 2687,-729 2865,-765 2972,-782 3485,-886 3729,-932 4020,-960 4080,-969 4872,-1176 5713,-1249 5862,-1292 5993,-1372 6576,-1856 6634,-1942 6791,-2271 6833,-2344 6877,-2389 7041,-2477 7181,-2575 7220,-2625 7494,-3130 7585,-3259 7746,-3397 7936,-3489 8132,-3528 8915,-3520 9060,-3524 9172,-3529 9252,-3537 9328,-3551 9385,-3568 9432,-3588 9464,-3609 9512,-3647 9541,-3673 9579,-3716 9606,-3756 9628,-3793 9656,-3851 9684,-3940 9690,-4000 9692,-4061 9690,-4168 9690,-4364 9692,-4505 9699,-4707 9705,-4754 9713,-4794 9727,-4840 9741,-4880 9761,-4918 9792,-4965 9819,-5000 9854,-5035 9888,-5064 9925,-5089 9965,-5112 10041,-5145 10084,-5158 10368,-5195 10840,-5152 12172,-5020M209,600 206,603M209,590 209,600","park":"M-541,213 124,143 720,83 737,185 895,167 893,147 976,138 979,157 1263,126 1320,702 1316,716 1309,728 1299,736 1279,743 1144,746 996,764 995,748 973,748 978,772 1001,781 1006,905 1016,939 1059,1118 988,1128 1010,1207 1012,1219 1000,1222 997,1211 983,1214 979,1197 968,1200 967,1197 925,1208 926,1212 916,1215 919,1230 909,1232 910,1237 808,1258 804,1264 792,1257 747,1265 715,1283 669,1326 623,1385 605,1399 583,1410 457,1421 449,1410 437,1386 429,1261 440,1260 439,1216 495,1210 510,1192 532,1189 565,1155 572,1142 577,1126 584,1119 590,1115 594,1108 577,923 611,920 601,853 587,855 577,782 520,790 399,804 274,821 279,863 280,886 285,923 294,967 297,997 287,1000 288,1006 241,1010 239,1005 -442,1083 -541,213ZM459,1003 465,998 507,994 505,1012 506,1019 470,1023 458,1005 459,1003ZM636,12 633,-18 636,-27 650,-51 596,-35 460,13 455,5 172,94 -13,131 -161,157 -247,173 -282,177 -293,175 -307,170 -541,213 124,143 335,114 333,89 455,76 588,59 586,27 598,21 636,12ZM755,-71 661,-55 643,-33 638,-18 649,85 720,78 724,96 738,183 894,166 894,146 986,135 981,101 956,77 943,-56 898,-52 895,-90 755,-71ZM-154,-359 -132,-349 -82,-358 101,-408 132,-315 179,-30 175,-20 123,1 62,19 19,27 -162,47 -173,43 -188,44 -193,39 -210,-149 -220,-163 -260,-189 -275,-290 -291,-487 -252,-494 -240,-446 -229,-371 -231,-342 -221,-346 -167,-357 -154,-359Z","path":"M727,389 731,387 733,387M722,368 732,364M1054,421 1048,417 1034,417 1020,415 1005,419 990,417 971,424 941,427 935,428M870,411 869,433 874,439 875,453 880,466 895,473 901,481 903,491 899,510 893,529 892,555 887,562 878,566M935,428 926,432M926,432 896,428 884,424 879,404 872,361 870,347M878,566 867,569M867,569 845,555 838,554 830,555 803,572 795,575 785,574 771,557 766,554 764,561M750,563 746,564M764,561 750,563M815,773 802,783 790,784 764,793 741,786 707,798 660,808 607,822 598,821 591,812 589,787 598,779 596,773 589,761 586,751 598,743 601,735M671,335 694,494 717,722 721,761M709,195 695,198 694,201 685,202 685,198 709,195 710,192 712,193 714,181 716,180 729,180M919,231 914,194 932,191M1285,193 1269,193 1239,200 1165,206 1071,220 1003,227 999,223 997,206 995,185M995,185 978,184 974,156 929,162 932,191M914,194 717,217 700,219M665,255 655,259 643,261 641,264 640,296 634,303 633,313 637,317 657,314 670,309M589,769 601,776 942,732 958,731 968,732 991,741 1063,741 1070,742 1074,737 1055,681 1058,674M257,781 276,777 282,790 291,805M258,767 257,781M257,781 240,810 243,848 244,860M242,837 239,838M239,838 229,839M229,839 226,839 222,785 223,760M217,760 202,763 202,758 191,759 192,766 173,768 172,763 159,764M158,764 154,738 149,739M48,704 38,701 34,691 21,674 24,666 30,642M50,726 48,704M141,741 128,747M149,739 141,741M128,747 116,748M116,748 104,748 100,724 50,726M163,793 177,793 176,789 194,787 196,793 206,792 206,787 218,785M631,475 670,490 694,494 704,492 714,483 728,478 737,471M732,364 730,357 735,344 745,330 746,313 756,307 768,303 784,300 796,307 803,312M462,10 449,-29M108,994 103,986 98,982 81,976 76,972 68,955 64,951 59,928 41,931M276,777 294,768 318,770 349,769 371,775 396,778 401,774 406,770M-420,1077 -339,1066 -309,1067 -258,1053 -192,1052 -128,1045 -79,1038 16,1029 70,1021 76,1012 110,1009 108,994 120,993 130,995 139,988 153,981 158,967 161,944 158,934 161,921 225,914 239,903 244,897 244,864 244,860M476,5 462,10M664,892 666,903 657,923 661,957 658,963 664,970 668,970 702,959 709,965M869,878 878,881 881,878 886,880 889,878 894,880 898,877 901,879 906,876 911,879M745,918 744,921 745,928 742,938 732,954 725,973 731,989 747,989 751,983 751,966 756,961 754,944 751,938 742,938M830,1013 824,1004 826,995 826,974 823,960 815,949 811,940 809,931 799,925 797,920 809,915 811,911 811,903 818,894M830,1013 843,1002 845,990 844,974 841,957 835,947 834,941 835,935 842,927 842,921 847,918 849,903 854,886 856,861 862,855 864,851M657,889 648,883M864,851 860,839M740,912 734,911M818,894 800,895M860,839 851,807 851,797 848,788 842,777 829,771 815,773 790,771 783,767 781,753 778,745 780,739 780,733 776,723 762,705 759,698 749,633 749,599 744,584 748,575 748,569 746,564 737,471 732,429 727,404 727,380 714,347 725,327 685,330 671,335M699,904 669,923 659,945M754,994 753,1002 755,1016M819,956 828,951 835,947M843,882 854,876M763,1016 759,993 756,961M809,915 820,921 826,917M752,927 751,931 751,938M800,895 797,901 775,906 745,918 744,914M800,895 796,890 771,893 757,897 749,902 744,907 744,914M818,894 821,906 829,921 837,922 842,921M648,883 644,878 641,871 639,833 641,831M668,970 669,982 676,992 675,997 679,1004 668,1017M851,797 863,793 865,786 865,771 874,758 889,754M734,911 730,888 718,881 662,885 657,889M860,839 878,844 880,838 882,818 872,818 862,811 851,807M818,894 813,884 813,877 820,869 830,864 843,862 855,865M734,911 721,911 699,904 691,897 677,893 664,892 657,889M844,902 849,903 852,909 861,904 872,895 868,869 870,854 862,855M756,961 761,965 802,967 807,985 784,991 754,994 754,990 748,987M752,927 769,927 801,905 797,901M1031,690 951,702 922,703 894,708 860,711 844,715 837,715 822,712 786,722 776,723M878,566 884,573 892,575 906,565 916,555 915,544 909,533 907,520 908,509 914,490 915,470 918,459 929,439 926,432M1051,624 1038,634 1016,638 997,645 992,652 988,661 975,666 967,661 961,647 954,644 923,648 901,646 897,640 892,625 892,614M941,427 938,451 946,464 953,498 959,510 956,530 961,553 948,565 944,577 950,607 939,616 914,607 898,610 892,614M942,212 968,211M924,216 917,215M870,347 884,339M987,207 1029,202 1030,183 1034,180M884,339 884,336M892,614 881,610M1028,431 952,442M732,364 737,374 741,373 750,354 762,342 773,318 788,311 803,312 826,317 858,314 884,336 885,325 880,308 895,300 921,292 960,292 982,287 998,273 1020,274 1068,280 1075,269 1087,261 1101,256M867,569 885,587 881,603 881,610 877,623 881,644 878,648 872,647 850,627 824,634 803,661 799,669 792,688 788,692 784,692 782,688 788,676 795,639 795,633 790,621 790,602 786,591 779,584 771,571 765,567 764,561M850,627 867,619 873,620 877,623M1055,681 1031,690 1007,711 1015,729 991,741M762,705 771,697 777,693 784,692M652,817 660,808 665,797 665,790 663,785 665,778 748,767 783,767M938,206 942,212 941,219 935,223 928,222 924,216 925,209 931,205 938,206M983,201 987,207 986,214 980,218 973,217 968,211 970,204 976,199 983,201M870,411 859,372 863,353 859,346 849,337 854,332 870,347M1051,624 1043,619 984,610 965,604 954,618 949,622 919,622 892,614M995,185 1066,176 1070,175M115,887 105,901 95,910 85,912 80,908 84,888 81,879 73,872 58,872 49,860M631,475 627,452 623,393 616,375 601,357 580,336 575,329 582,315 620,331 653,335 671,335M-83,866 -86,875 -88,899 -85,912 -73,930 -68,933 -56,932 -48,938 -33,935 -27,937 -13,932 7,931 15,926 25,917 42,915M386,318 373,320 361,321M635,664 645,652M575,329 556,322M268,504 271,526M9,718 -8,716M293,350 285,358M633,489 631,475M671,335 670,309M173,656 175,666M131,894 115,887M670,309 665,255M49,860 41,864M158,764 161,793M42,915 41,931M567,701 580,695M406,770 402,756M601,735 601,728M52,822 48,843M144,602 144,609M48,843 45,845 43,849 49,860M144,609 147,616 158,624 171,642 172,649 173,656M361,321 337,325 324,332 315,343 296,347 293,350M48,763 52,790 52,822M38,701 27,715 9,718M665,255 654,169 647,86M115,145 117,167 98,195 96,201 98,229 103,265 61,272 15,271 -12,274 -41,272 -69,272 -187,278 -305,289 -319,285 -436,298 -446,298 -466,306 -510,313 -516,316M402,756 458,732 480,726 567,701M21,674 60,668 56,657 24,666M110,1009 239,994 240,923 244,897M161,921 150,921 137,908 131,894M271,526 277,545 278,589 281,611 249,611M556,322 510,302 490,295 416,308 386,318M285,358 268,370 256,386 260,477 268,504M154,738 151,726 149,697 160,686 170,681M104,748 99,757 83,762 48,763 42,728 50,726M282,621 284,645 280,655 288,680 293,694M645,652 641,621 644,592 649,572 652,548 637,520 633,489M41,864 38,859 5,859 -27,853 -34,858 -54,863 -83,866M175,666 175,669 170,681 182,678 192,678 205,682 212,692 223,747 223,760M41,864 51,878 63,882 67,887 70,900 65,913 55,915 42,915M601,728 594,729 589,738 587,734 586,720 580,695 597,694 618,680 632,666 635,664M382,728 355,719 304,720 293,711 293,694M219,855 217,862 211,865 185,866 172,858 170,853 165,816 161,799 161,793M469,255 471,263M377,224 388,227 421,227 447,238 469,255M471,263 489,278 490,295M201,348 201,342 204,341 204,337 210,334 211,336 215,336 216,339 220,339 220,346M183,351 193,350M134,311 129,290 114,285 107,286 96,295 96,304 84,313 89,325 134,311 135,316 143,326 145,325M103,265 105,267M157,324 145,325M105,267 108,273M-65,500 -65,505 -59,524 -59,539 -56,560 -53,564 -44,565 38,555 45,556 47,557M60,525 59,531 44,548 38,555M63,521 73,520M60,566 55,562M47,557 55,562M38,617 39,610 45,606 67,605 83,599 90,599 95,599M62,606 62,589M68,571 65,580 62,589M141,590 144,602M139,588 135,591 112,592 60,566 59,557 71,540 73,533 73,520 70,500 71,493 75,487 81,485 96,486 121,479 129,474M281,611 282,621M402,756 385,757 379,756 379,750 389,736 391,732M458,732 420,731 403,732 391,732M391,732 382,728M639,833 635,825 628,824 603,830 592,828 586,819 577,779 566,772M652,817 641,831M744,914 740,912M729,1015 731,989M837,922 836,913M842,878 844,912 827,913 821,880 842,878M832,696 836,700 838,709 837,715M822,696 820,700 821,703 825,702 828,696 825,691 822,690 820,692 822,696M805,717 805,710 812,700 818,696 822,696 827,699 831,699 832,696 830,693 824,694 822,696M914,878 911,879M914,878 914,870 916,864 935,861 940,862 942,868 942,875 931,886 927,888 921,887 915,883 914,878M868,869 862,871 861,879M692,252 692,263 682,273 679,289 680,302 686,303 739,298 740,284 731,265 722,262 718,249M703,251 718,249 717,217M471,263 482,261 507,264 527,275 566,301 556,322M344,286 348,287 358,282 365,282 369,297 365,306 361,321M285,358 275,347 272,336 273,322 280,303 278,292 270,279 269,275 259,261 245,260 198,268 169,288 168,293 178,310 178,320 175,329 174,334M193,350 220,348 221,350 227,349 234,343 243,339 248,335 253,320 260,309 269,310 276,312M157,324 169,328 174,334 178,349 180,351 183,351M566,772 569,765 577,761 578,749 552,748 510,762 491,761 469,756 445,769 420,770 406,770M240,923 213,944 153,981M179,919 177,926 213,944M396,778 398,792M230,499 229,486M229,486 237,478 240,470 239,461 232,439 230,428 213,411 209,398 211,391 206,379 202,356 200,349M230,499 246,526 253,545 253,560 249,605 249,611M253,625 282,621M73,533 95,551 139,588M93,550 136,538 152,504 151,499 130,482M130,477 160,444 151,345 146,337 145,325M84,313 76,322 69,327 67,330 72,341 74,350 69,354 81,426 81,441 83,451 86,464M341,276 336,271 337,251 337,238M223,760 217,760M222,785 218,785M222,849 219,855M226,839 224,846 222,849M341,281 344,286M341,276 341,281M733,215 724,134 718,106M698,207 698,202M665,255 703,251 700,219 698,207M683,149 696,147M684,154 684,159M672,163 711,158M695,167 696,165 705,164 704,166M705,199 715,200 701,203 717,203 711,162 701,163 679,166M680,167 673,167M690,168 689,166 680,167 681,169M678,203 678,199 680,197 684,197 683,198M689,146 689,141M672,165 688,163M678,173 679,181 677,182 676,176 675,183M711,156 697,158M697,152 710,151 700,154 710,154 711,160 701,161 695,161M673,167 670,148 709,143 710,149 699,150 707,147 696,147 697,158 674,161 682,158 673,157 684,154 683,149 672,150 682,151 674,153M696,191 703,191 705,189 704,184 707,189 705,192 688,194 686,192 685,187 687,186 687,190 689,192 696,191M688,184 688,188 690,189M683,184 688,184 688,178 690,175M712,193 711,185 713,183M712,178 710,177 709,169M710,192 711,182 707,169 711,169 712,178 713,181M698,174 701,177 703,187 702,188M694,173 686,173 684,176 684,181 687,175 702,174 703,179 704,174 702,172 694,173M694,171 685,172 682,176 684,194 681,188 676,188 677,196 679,195 678,190 681,195M694,177 694,173 701,170M696,195 696,191 696,187M696,187 693,187 690,182 691,179 694,177 700,180 699,186 696,187M704,166 685,169 681,169M684,197 686,194 687,196 706,194 708,190 706,173 704,171 706,168 683,170 682,171M698,202 680,204 694,204 695,206 678,208 678,204M698,202 705,201M673,167 674,172 678,173 681,181 679,185 673,185 656,186M695,198 685,200M709,197 700,200 698,198M101,596 108,590M95,599 101,596M473,1041 471,1039 469,1020 458,1005 457,999M507,1039 505,1006 507,994M589,860 590,853 586,829 590,825M654,169 516,182 487,196 416,199 395,215 355,233 337,238 333,219 315,193 285,170 279,168 272,168 212,178 186,181 160,180 151,175 147,175 110,176M132,504 152,502M-19,214 51,208 55,234 98,229M0,470 -3,439 2,439 -4,364 34,360M-2,378 27,375 36,376M172,649 196,620 206,608M227,426 232,415 240,411 247,412 257,413M221,350 219,354 230,366 234,367 236,381M335,231 310,237 302,241 297,247 300,256 316,271 325,276 333,274 336,271M732,436 728,434 716,437 710,442 705,451 700,455 693,456 689,457M748,573 757,576 764,581 764,586 746,590 739,593 734,593 734,585M1016,616 1005,543 991,447M480,522 477,521 475,523 473,522 471,524 470,524M434,505 424,500 423,499M627,443 634,451 648,456 657,462 677,459 689,457M288,680 279,702 276,715 269,727M283,668 272,671 267,669 258,660M-29,874 -21,877 -2,876 6,878 11,888 20,897 27,901 42,898 53,901 57,908 67,910M79,974 84,999 87,1011M172,895 176,903 193,905 193,917M156,898 148,887M632,666 641,678 646,680 668,672 675,683 687,685 701,679 713,678M717,722 738,720 750,723 763,742 778,745M726,721 729,746 763,742M163,898 172,895M156,898 163,898M111,278 114,285M108,273 111,278M1,428 7,428 14,427M-1,396 36,392M775,129 774,135 770,143 762,152 753,156 751,161 753,172","water":"M861,322 888,346 890,333 884,310 922,304 963,304 994,296 1006,285 1014,282 1024,282 1055,296 1069,284 1077,290 1095,318 1093,342 1101,364 1096,401 1101,404 1110,402 1131,404 1145,399 1152,407 1116,415 1093,417 1087,413 1063,409 1055,411 1069,425 1065,428 1049,413 1026,412 1004,416 983,409 973,411 973,418 965,423 941,421 933,424 936,437 933,439 923,425 902,420 889,419 881,395 876,369 876,349 873,342 857,329 861,322ZM28,730 36,752 41,773 48,788 44,809 47,814 46,829 38,850 30,854 3,852 -26,845 -32,848 -44,858 -82,860 -88,868 -92,865 -93,858 -100,852 -104,842 -97,836 -102,811 -111,803 -112,795 -104,784 -100,763 -105,735 -101,729 -91,732 -80,732 -77,735 -69,733 -33,719 -24,722 -4,722 11,720 22,721 28,730ZM28,730 22,721 40,711 70,710 80,708 89,703 94,697 94,683 74,646 78,645 83,649 97,647 113,640 116,644 96,650 88,650 87,654 88,660 97,672 97,677 100,681 107,682 121,706 121,720 126,750 131,757 131,768 129,771 135,791 132,797 140,812 139,824 144,834 138,836 132,844 128,855 129,862 132,869 131,875 132,882 129,888 119,899 112,895 119,888 120,868 126,839 133,832 131,822 128,822 124,826 122,831 109,828 102,821 96,820 76,822 67,835 59,838 44,836 46,829 65,826 75,818 89,813 102,816 113,824 120,825 123,819 130,816 125,800 126,795 123,780 125,770 124,759 118,747 116,732 113,728 107,725 107,719 115,716 112,704 105,694 100,698 96,707 90,713 71,714 69,713 61,716 43,715 34,721 28,730ZM215,773 214,785 222,834 218,854 208,862 198,864 188,864 176,858 171,851 155,710 158,697 166,690 177,686 191,685 204,690 211,709 218,754 214,762 215,773ZM933,439 918,465 918,486 909,517 910,531 918,545 919,556 897,575 889,577 876,571 875,564 868,563 876,574 888,583 880,622 885,645 881,650 871,649 852,633 847,633 848,636 833,638 833,635 823,640 800,669 798,682 789,695 782,696 779,690 787,672 793,640 789,625 786,604 783,593 773,580 764,588 752,593 754,635 764,633 768,644 763,644 765,655 756,657 762,701 780,712 782,716 780,721 789,720 821,709 847,713 868,705 872,696 905,692 905,695 902,696 902,701 907,703 926,699 960,699 1025,686 1037,685 1047,672 1053,671 1048,633 1038,640 1009,643 1000,651 986,668 974,670 964,662 959,649 949,647 923,650 903,649 894,643 889,625 889,613 894,604 913,602 930,608 941,609 945,603 941,588 940,574 945,562 955,552 953,540 949,528 953,516 952,505 946,493 945,474 940,463 934,459 931,449 936,437 933,439ZM39,919 35,930 28,938 35,976 28,977 19,974 -3,977 -15,984 -26,986 -34,982 -45,987 -50,977 -50,955 -58,951 -61,945 -60,937 -49,942 -35,940 -25,941 -3,935 9,936 18,932 22,922 33,919 39,919ZM218,615 213,627 214,645 217,653 217,675 230,700 236,717 241,753 241,769 244,773 252,772 252,775 241,781 234,803 240,859 235,864 229,867 229,885 223,894 216,909 208,912 181,912 164,917 151,916 152,911 161,911 162,901 168,900 171,907 199,908 212,904 217,884 220,855 218,854 220,848 231,854 231,829 229,808 226,794 232,776 230,752 226,735 228,719 218,695 210,671 210,660 207,651 209,647 207,636 208,624 213,609 218,615ZM428,264 428,246 415,235 392,236 378,241 374,246 377,264 371,269 346,277 346,280 328,292 308,300 295,299 273,264 274,260 281,255 283,249 282,247 270,246 253,248 253,257 259,258 271,274 283,296 283,305 277,315 274,330 278,346 291,362 295,354 286,347 292,339 290,318 292,308 308,300 328,293 346,281 348,283 370,276 375,282 375,287 362,327 383,325 380,310 381,297 389,281 411,270 423,267 428,264ZM-160,70 13,51 44,46 81,38 124,25 170,7 331,-65 388,-82 445,-91 446,-95 457,-98 468,-98 513,-107 525,-111 542,-111 557,-116 565,-121 570,-122 579,-128 590,-131 604,-125 616,-128 617,-130 660,-133 685,-142 707,-143 732,-147 739,-152 758,-154 767,-158 782,-158 805,-166 823,-170 852,-171 880,-179 909,-182 913,-181 918,-183 927,-182 934,-187 945,-191 980,-198 987,-203 1000,-208 1054,-212 1214,-243 1223,-239 1248,-243 1251,-251 1516,-310 1535,-317 1537,-315 1560,-322 1574,-332 1715,-389 1828,-437 1854,-456 1872,-466 2393,-678 2470,-705 2538,-725 2609,-741 2802,-780 2883,-794 2898,-794 3015,-814 3021,-813 3099,-829 3167,-841 3180,-840 3290,-862 3320,-874 3470,-901 3639,-934 3650,-938 3671,-942 3672,-944 3694,-949 3907,-969 3986,-979 4027,-986 4153,-1016 4872,-1198 4896,-1200 4897,-1162 4884,-1161 4831,-1150 4690,-1113 4548,-1078 4500,-1069 4481,-1067 4469,-1061 4461,-1055 4265,-1004 4055,-953 3969,-940 3963,-938 3711,-912 3655,-903 3341,-840 3298,-836 3210,-819 3213,-814 3204,-812 3202,-818 3184,-815 3174,-810 3137,-800 3025,-776 2751,-724 2574,-688 2521,-675 2463,-657 2394,-633 1998,-471 1970,-467 1957,-463 1936,-448 1908,-434 1877,-422 1834,-409 1764,-382 1586,-309 1563,-303 1537,-289 1486,-274 1380,-250 1255,-224 1249,-229 1223,-223 1219,-217 500,-77 485,-76 452,-69 447,-70 376,-55 340,-43 290,-22 209,16 136,45 74,63 12,74 -309,110 -308,86 -160,70ZM240,304 229,304 227,307 221,303 209,303 200,305 195,312 181,315 184,317 184,320 181,321 179,329 180,337 182,340 182,349 186,349 186,354 178,364 179,370 182,373 181,376 184,383 183,389 190,393 190,398 192,400 202,387 203,382 202,370 199,364 200,360 199,356 195,356 192,354 190,348 222,345 229,343 228,337 236,337 236,334 239,334 238,320 240,317 240,312 240,304ZM52,577 54,596 56,603 8,600 -31,603 -38,600 -50,585 -43,572 -18,570 -4,566 48,567 50,574 52,577ZM427,982 422,983 417,992 418,997 421,1001 426,1003 443,1006 447,1003 447,998 434,982 427,982ZM462,1004 462,1008 468,1015 480,1015 489,1010 497,1011 498,1007 491,1001 483,1003 472,1003 466,1000 462,1004ZM882,22 876,25 870,20 869,13 874,5 873,-2 866,0 870,-9 869,-13 872,-18 878,-18 885,-15 887,-10 889,5 885,19 882,22ZM668,692 677,693 680,704 679,714 668,721 610,731 606,727 612,722 634,719 646,707 664,706 669,696 668,692ZM432,765 443,746 466,750 474,741 481,736 489,740 498,756 497,758 466,753 440,764 432,765ZM528,1294 527,1267 529,1238 535,1220 538,1206 544,1192 564,1162 578,1134 604,1104 637,1096 666,1095 676,1075 673,1056 648,1007 625,937 653,877 646,857 646,830 640,823 631,821 635,818 642,817 652,821 677,811 730,802 731,797 734,793 745,788 756,792 763,797 803,783 816,784 826,780 833,781 847,799 845,805 845,813 851,824 852,830 856,839 878,844 886,838 888,829 892,820 892,810 897,797 892,782 912,783 919,781 951,784 962,790 968,796 973,810 974,825 990,881 990,890 1012,962 1014,975 955,976 909,984 881,993 872,999 846,1010 838,1018 835,1018 825,1027 840,1071 847,1099 868,1128 877,1145 883,1166 886,1183 882,1186 886,1198 886,1209 880,1218 870,1220 838,1219 822,1211 812,1202 809,1193 807,1167 811,1157 806,1150 788,1138 771,1141 766,1146 756,1150 749,1148 736,1152 726,1152 718,1141 710,1138 706,1142 708,1148 701,1164 692,1179 691,1200 693,1217 657,1230 650,1228 632,1211 625,1208 588,1206 573,1203 558,1197 550,1199 545,1205 554,1270 557,1281 565,1297 581,1312 586,1315 637,1311 647,1313 650,1316 650,1327 643,1337 620,1358 598,1363 576,1363 570,1365 563,1364 557,1361 550,1354 538,1314 530,1302 528,1294ZM857,329 847,330 844,337 860,357 856,371 861,395 867,414 863,433 876,464 885,473 894,478 900,488 897,502 888,521 887,556 875,564 868,563 842,550 826,554 805,567 795,571 784,570 775,558 769,553 760,553 759,561 773,580 769,584 754,571 754,553 747,527 739,483 740,458 733,418 731,381 723,365 727,361 734,380 743,376 746,367 755,355 767,344 770,330 781,320 796,316 810,320 824,318 837,320 851,318 861,322 857,329ZM566,330 570,337 612,377 620,405 625,477 628,481 629,488 627,494 625,495 626,500 629,501 632,519 631,522 632,530 636,529 637,535 641,535 642,542 639,543 641,551 644,551 645,558 641,559 644,582 637,598 637,653 630,661 583,684 561,697 460,723 426,725 389,724 355,716 304,717 296,711 299,707 298,691 282,656 288,648 288,632 282,591 282,544 275,521 266,458 263,410 270,396 277,388 285,382 294,371 291,362 295,354 310,350 340,329 383,325 389,322 443,308 485,300 504,304 556,328 573,301 547,284 538,276 546,271 549,261 542,240 551,224 557,226 554,238 560,247 566,236 578,233 582,237 584,242 576,250 583,257 590,258 597,255 600,249 595,243 590,243 588,236 594,231 605,230 611,226 608,235 614,239 619,234 614,224 623,217 632,216 641,236 653,250 648,257 638,255 633,264 634,293 624,306 627,317 634,320 684,312 685,307 733,302 741,311 742,326 739,334 730,342 727,353 727,361 723,365 719,355 720,345 733,331 736,325 731,322 685,325 654,330 621,325 596,316 580,307 566,330Z","road":"M574,771 589,769M574,771 272,808 265,818 267,857 265,863 244,864M267,757 258,767M-1027,274 -13,123 102,103 169,88 258,63 434,4 533,-32 644,-67 737,-88 898,-118 935,-126M933,-136 895,-130 734,-98 642,-76 529,-41 254,54 167,79 100,93 -15,112 -163,132 -817,231 -1026,264M1161,-153 833,-83 736,-72 666,-59 594,-37 531,-13 476,5M253,625 249,611M249,611 232,610 215,599 203,590 198,588 148,595 139,588 136,538 129,474 119,469 105,465 65,464 -43,474 -50,472M267,757 273,749 260,680 256,646 253,625M751,-73 753,-42 749,-12 755,30 772,62 777,69 785,85 787,94 813,90 832,91M656,-56 646,-42 640,-30 636,-15 639,18 601,25 593,28M1463,-258 1386,-240 1244,-211 816,-129 759,-114 556,-69 494,-60 459,-51 414,-45 360,-33 153,57 54,85 -23,96 -206,116 -240,121 -320,125 -600,165 -725,191 -774,194 -794,206 -849,217 -893,224 -913,223 -928,225 -1066,256M-436,298 -445,212 -439,208 -104,169 115,145 174,137 539,97 647,86M389,1040 393,1039 391,1015 378,1015 377,998 398,986 412,984 417,1007 391,1015M412,984 426,975 422,889 443,874 460,858 494,854 510,867 514,871M514,871 521,962 523,993M419,1213 450,1204 453,1191 467,1185 496,1188 505,1191 529,1187 535,1177 528,1157 526,1138 529,1113 531,1108 532,1089 529,1063 523,993M535,1177 561,1153 573,1128 589,1111 573,924 571,907M517,913 571,907 608,903M514,871 530,867 524,802M530,867 598,859 604,888 606,889 608,903M439,1022 457,999 507,994 523,993M521,962 576,958M443,874 440,847M426,975 440,975 451,984 457,999M241,1015 304,1007 285,867 287,863 365,855M904,92 888,-67 895,-75 934,-82 930,-103M833,79 832,91 861,95 941,90 962,92 971,98 1011,95M936,90 944,80 982,77 983,86M944,80 930,68 902,71 833,79M755,30 653,37M833,79 828,71 818,-20 812,-80M-194,52 -6,33 68,20 128,2 190,-24M241,1015 241,1010 239,994M963,93 970,106 990,125 1001,130 1025,128 1031,125 1030,120 1025,113 1020,97 1009,13M787,94 786,97 788,128 775,129 739,131M836,91 835,98 837,124","river":"M131,660 137,697 146,724 144,735 150,769 152,798 156,813 154,845 158,874 173,909","house":"M144,577 171,576 171,590 165,591 165,581 144,582 144,577ZM187,581 187,586 177,586 177,582 187,581ZM189,581 189,586 199,585 198,580 189,581ZM724,705 725,720 731,719 730,705 724,705ZM721,689 721,696 741,693 739,676 728,677 727,667 719,668 720,682 730,681 731,688 721,689ZM764,637 765,643 759,644 760,653 755,654 752,638 764,637ZM921,147 896,150 898,176 904,175 903,158 916,157 917,174 923,173 921,147ZM666,414 677,413 679,441 668,442 666,414ZM660,384 672,384 673,408 662,408 660,384ZM646,361 669,359 671,378 647,381 646,361ZM445,250 455,247 456,252 446,254 445,250ZM194,541 196,555 202,555 201,540 194,541ZM737,725 738,739 730,740 729,725 737,725ZM738,739 752,738 751,728 737,729 738,739ZM250,871 252,894 267,893 265,870 250,871ZM695,185 699,184 697,181 694,182 695,185ZM400,990 401,999 411,999 410,989 400,990ZM394,969 395,981 416,980 414,968 394,969ZM515,873 520,910 605,899 604,888 601,886 598,863 575,865 578,887 550,891 547,869 515,873ZM573,867 575,880 550,883 548,870 573,867ZM527,968 528,980 575,976 574,964 527,968ZM530,993 531,1006 577,1002 576,989 530,993ZM526,941 535,940 534,932 554,931 552,916 541,917 540,912 568,910 572,951 527,955 526,941ZM523,920 546,919 546,928 531,929 531,936 524,936 523,920ZM574,908 575,924 611,920 609,904 574,908ZM345,852 352,851 351,840 358,839 360,851 368,850 364,812 341,815 345,852ZM219,409 219,414 225,415 226,410 219,409ZM236,367 237,381 232,381 232,384 240,383 238,366 236,367ZM961,451 1024,443 1038,539 974,547 961,451ZM981,588 978,562 980,555 986,550 996,547 997,555 1015,552 1014,545 1021,544 1029,546 1037,554 1040,580 1011,584 981,588ZM39,352 -7,357 -7,362 35,358 36,363 2,367 3,374 37,370 38,380 3,384 4,390 38,386 40,399 5,403 5,409 45,405 39,352ZM2,460 2,467 61,461 61,454 52,455 50,439 44,439 45,455 10,459 2,460Z","island":"M739,794 732,801 734,805 739,806 757,800 757,797 748,792 742,792 739,794ZM971,897 968,899 966,910 976,934 977,946 980,959 980,967 982,970 988,973 1005,970 1007,968 1006,960 993,919 987,905 981,898 971,897ZM950,860 952,878 968,876 966,858 950,860ZM908,870 914,861 942,856 946,873 926,898 912,896 908,889 908,870ZM874,851 856,851 835,857 809,872 810,889 807,910 798,916 791,932 797,941 820,965 822,983 821,1006 825,1027 834,1018 834,1015 857,995 861,988 859,964 854,933 855,916 870,904 876,896 872,887 870,875 874,860 874,851ZM803,885 798,882 783,885 766,886 749,894 741,905 735,936 723,962 717,979 719,995 706,1003 683,999 673,982 674,976 698,969 709,971 719,963 731,935 737,906 734,888 725,878 705,876 665,879 656,884 630,935 629,942 642,969 651,993 662,1017 669,1021 705,1024 716,1023 739,1024 754,1023 767,1020 766,998 801,995 813,986 813,974 806,962 784,960 764,960 755,936 760,933 783,929 791,918 800,910 804,904 804,899 803,885ZM813,418 832,425 840,443 834,462 816,471 797,464 788,446 794,427 813,418ZM488,501 478,506 477,515 480,524 492,527 503,521 504,512 499,504 488,501ZM436,494 432,504 437,533 475,527 470,497 455,492 436,494ZM420,473 400,480 405,502 414,506 423,502 427,492 420,473Z"}};
+// Replace simplified overview shapes with the exact metre outlines used for the mesh.
+function mapPath(line){
+ return 'M'+line.map(([a,b])=>[500+a*1000/geography.size,500+b*1000/geography.size].join(',')).join(' ')
+}
+geography.paths.water=geography.paths.water.replace(/M566,330[^Z]*Z/,mapPath(lake)+'Z');
+for(const [i,start] of ['420,473','436,494','488,501'].entries()){
+ geography.paths.island=geography.paths.island.replace(new RegExp('M'+start+'[^Z]*Z'),mapPath(islands[i])+'Z')
+}
+geography.paths.path=geography.paths.path.replace(/M434,505[^M]*/,mapPath(westLink)).replace(/M480,522[^M]*/,mapPath(eastLink));
 const terrain=$('terrain'),pen=terrain.getContext('2d');
 let zoom=1,ox=0,oy=0,pan=null;
 const shapes={};
@@ -2821,6 +2963,11 @@ function paintMap(){
  layer('path','#bc9861',2.2);layer('path','#fff5ce',1.1);
  pen.restore();
  const occupied=[];
+ const px=400+ox+x*800/geography.size*zoom,py=400+oy+z*800/geography.size*zoom;
+ pen.save();pen.translate(px,py);pen.rotate(yaw);
+ pen.fillStyle='#bc3529';pen.strokeStyle='white';pen.lineWidth=4;
+ pen.beginPath();pen.moveTo(0,-23);pen.lineTo(13,12);pen.lineTo(0,7);pen.lineTo(-13,12);pen.closePath();pen.fill();pen.stroke();pen.restore();
+ occupied.push([px,py,18]);
  for(const [name,u,v] of geography.labels){
  const X=400+ox+(u-500)*scale,Y=400+oy+(v-500)*scale;
  if(X<0||X>800||Y<0||Y>800)continue;
@@ -2845,7 +2992,9 @@ function boundMap(){
 }
 function changeScale(value){
  const next=clamp(value,1,5);
- ox*=next/zoom;oy*=next/zoom;zoom=next;boundMap()
+ if(zoom===1){ox=-x*800/geography.size*next;oy=-z*800/geography.size*next}
+ else{ox*=next/zoom;oy*=next/zoom}
+ zoom=next;boundMap()
 }
 $('smaller').onclick=()=>changeScale(zoom/1.5);
 $('bigger').onclick=()=>changeScale(zoom*1.5);
@@ -2885,8 +3034,8 @@ function update(dt){
  if(!finished)elapsed+=dt;
  let u=dx+Number(!!keys.KeyD)-Number(!!keys.KeyA),v=-dy+Number(!!(keys.KeyW||keys.ArrowUp))-Number(!!(keys.KeyS||keys.ArrowDown));
  yaw+=dt*1.8*(Number(!!keys.ArrowRight)-Number(!!keys.ArrowLeft));
- height+=((bird?17:0)-height)*min(1,dt*4);
- let step=dt*4.8/max(1,hypot(u,v)),X=x+(cos(yaw)*u+sin(yaw)*v)*step,Z=z+(sin(yaw)*u-cos(yaw)*v)*step;
+ height+=((bird?110:0)-height)*min(1,dt*4);
+ let step=dt*(water(x,z)?10:4.8)/max(1,hypot(u,v)),X=x+(cos(yaw)*u+sin(yaw)*v)*step,Z=z+(sin(yaw)*u-cos(yaw)*v)*step;
  if(u||v||keys.ArrowLeft||keys.ArrowRight){
   focus=null;if(tour)stopTour()
  }
@@ -2894,15 +3043,15 @@ function update(dt){
  if(focus)turnTo(focus[0],focus[1],dt);
  if(tour)follow(dt);else{if(ground(X,z)>=0)x=X;if(ground(x,Z)>=0)z=Z}
  const dist=i=>hypot(x-spots[i][0],z-spots[i][1]);
- let nearest=spots.map((_,i)=>i).filter(i=>!stamps.has(i)).sort((a,b)=>dist(a)-dist(b))[0];
+ let nearest=tour&&!stamps.has(visit)?visit:spots.map((_,i)=>i).filter(i=>!stamps.has(i)).sort((a,b)=>dist(a)-dist(b))[0];
  if(!tour&&goal<0)goal=nearest??-1;
- if(nearest!=null&&(!tour||visit!==nearest||dist(nearest)<.05)&&dist(nearest)<3.2-stamps.size*.32){
+ if(nearest!=null&&(!tour||(visit===nearest&&dist(nearest)<.05))&&dist(nearest)<3.2-stamps.size*.32){
  const [,,name,desc]=spots[nearest];
  stamps.add(nearest);$('score').textContent=stamps.size;goal=-1;
  chime([523,659,784,1046]);msg('印记 '+stamps.size+' · '+name+'\n'+desc,5);
  if(stamps.size===spots.length){
  if(tour&&visit===nearest)lookAtSite(nearest);stopTour();finished=true;let secs=Math.ceil(elapsed);best=best?min(best,secs):secs;
- try{localStorage.setItem('yuanmingyuan-time',best)}catch{}
+ try{localStorage.setItem('yuanmingyuan-time-v3',best)}catch{}
  sheet('end','福海六景 · 集印成卷','最后一印　'+name+'\n'+desc+'\n\n游历 '+secs+' 秒　·　最快 '+best+' 秒\n六枚园印已集齐，可继续自由漫游。')
  }
  }
@@ -2910,9 +3059,9 @@ function update(dt){
  let label='';
  if(tour){
  const metres=route.reduce((sum,[a,b],i)=>sum+hypot(a-(i?route[i-1][0]:x),b-(i?route[i-1][1]:z)),0);
- label='导游 · '+spots[visit][2]+(metres?'　约 '+Math.ceil(metres)+' 米':'')
+ label=(water(x,z)?'乘船 · ':'导游 · ')+spots[visit][2]+(metres?'　约 '+Math.ceil(metres)+' 米':'')
  }else if(goal>=0){
- let [a,b,name]=direction(goal),angle=Math.atan2(a-x,z-b)-yaw;
+ let [a,b,name]=spots[goal],angle=Math.atan2(a-x,z-b)-yaw;
  label=['↑','↗','→','↘','↓','↙','←','↖'][(Math.round(angle*4/PI)%8+8)%8]+' '+name+'　直距 '+Math.ceil(dist(goal))+' 米'
  }
  if($('msg').textContent!==label)$('msg').textContent=label
@@ -2920,12 +3069,260 @@ function update(dt){
  $('msg').classList.toggle('hidden',!$('msg').textContent)
 }
 let last=0;
+// Scenic geographic view. Local metres, east +X, south +Z. Loaded only on demand.
+(()=>{
+const data={"size":1420,"sites":[["蓬岛瑶台",-62,18.6],["方壶胜境",121.6,-383.2],["平湖秋月",-271.3,-238.3],["接秀山房",217.6,130.5]],"houses":[[0,[[-505.8,108.8],[-467.8,107.3],[-466.9,128.3],[-475,128.6],[-475.5,115.4],[-505.5,116.6]]],[0,[[-444.7,115.4],[-444.4,122.2],[-458.3,122.8],[-458.6,116]]],[0,[[-441.4,115.3],[-441,121.7],[-427.9,120.7],[-428.4,114.3]]],[0,[[317.6,291.7],[319.1,311.9],[328.3,311.2],[326.8,291]]],[0,[[313.4,268.4],[314.5,277.7],[341.6,274.5],[338.7,249.9],[323.6,251.6],[322,237.8],[310.4,239.2],[312.7,259.1],[326.4,257.5],[327.5,266.8]]],[0,[[374.9,194],[376.2,202.7],[367.8,203.9],[369.8,217.6],[361.8,218.8],[358.4,196.5]]],[0,[[598,-500.6],[561.8,-497.5],[565.1,-460.1],[573.8,-460.9],[571.7,-485],[590.5,-486.7],[592.5,-463.6],[601.2,-464.4]]],[0,[[235.5,-122.7],[250.8,-123.9],[254.1,-83.9],[238.8,-82.6]]],[0,[[227.6,-164.5],[244.1,-165.3],[245.8,-130.8],[229.3,-129.9]]],[0,[[206.6,-197.6],[239.7,-200.7],[242.3,-172.8],[209.2,-169.7]]],[0,[[-78.5,-355.4],[-63.6,-359.3],[-61.9,-352.9],[-76.9,-349]]],[0,[[-433.9,57.7],[-431.8,78.6],[-422.9,77.7],[-425,56.8]]],[0,[[336.5,319.3],[336.9,324.9],[338,339.9],[326.6,340.8],[325.1,320.1]]],[0,[[338,339.9],[357.5,338.4],[356.3,323.4],[336.9,324.9]]],[0,[[-355,526.9],[-352.6,560.2],[-331.6,558.7],[-333.9,525.4]]],[0,[[277.1,-447.4],[279.8,-447.1],[281.9,-448.9],[282.1,-451.6],[280.4,-453.7],[277.7,-453.9],[275.6,-452.2],[275.4,-449.5]]],[0,[[-141.7,696.5],[-140,709.1],[-125.8,708.1],[-127.2,694.9]]],[0,[[-149.9,666.4],[-148.4,683.4],[-119.7,680.9],[-121.5,664.3]]],[0,[[21.2,529.7],[27.9,582.3],[149.4,566.9],[147.4,551.2],[143.1,548.6],[138.8,514.9],[107.2,518.9],[111.1,550],[70.6,555.1],[66.7,524]]],[0,[[103.7,520.6],[105.8,539],[70.4,543.2],[68.2,524.8]]],[0,[[39,663.9],[40.4,681.6],[106.5,676.2],[105,658.5]]],[0,[[42,700.4],[43.5,718.2],[109.5,712.7],[108,695]]],[0,[[36.2,626.5],[49.7,625.3],[48.7,614.1],[76,611.7],[74.2,590.8],[66.6,591.5],[57.8,592.3],[57.1,585.1],[97.2,581.6],[102.4,640.4],[37.9,646.1]]],[0,[[33.1,595.9],[65.4,594.3],[65.9,607.7],[44.2,608.6],[44.6,618.5],[33.9,618.5]]],[0,[[104.5,579.3],[106.8,601.6],[109.6,601.3],[157,596.3],[154.7,574]]],[0,[[-220.1,500.1],[-209.8,499],[-211.7,482.3],[-201.1,481.1],[-199.1,498.9],[-186.9,497.6],[-192.9,443.4],[-225.9,447.1]]],[0,[[-398.4,-129],[-399.5,-121.7],[-390.4,-120.4],[-389.7,-128]]],[0,[[-375.1,-189.6],[-372.8,-169.3],[-375.3,-169],[-380.5,-168.4],[-380,-164.3],[-368.7,-165.6],[-371.5,-190]]],[0,[[654.2,-69.2],[697.4,-74.9],[743.8,-81],[764.6,55],[717.4,61.1],[673.6,66.8]]],[0,[[-654.5,-210.5],[-720.5,-202.9],[-719.6,-195.3],[-659.6,-202.1],[-658.7,-194.3],[-707.1,-188.7],[-706,-179],[-657.9,-184.5],[-656.3,-171],[-705.3,-165.4],[-704.3,-156.5],[-655.9,-162],[-653.9,-144],[-703.5,-138.3],[-702.4,-128.9],[-645.9,-135.4]]],[0,[[-707.5,-56.6],[-706.5,-47.1],[-622.9,-56.1],[-623.9,-65.3],[-636.2,-64],[-638.6,-87],[-641.8,-86.7],[-648.1,-86],[-645.6,-63.3],[-695.5,-57.9]]]],"walls":[],"dem":[],"layers":{},"id":"yuanmingyuan"};
+const {sites,dem,houses,walls,size}=data;
+const layers=geography.paths;
+const panel=$('survey'),canvas=$('landscape'),title=$('geoName');
+let previous,draw,index=-1,tx=0,tz=0,range=size*.65,heading=0,tilt=.96,drag;
+function terrain(){
+ const g=canvas.getContext('webgl',{antialias:true,alpha:false});
+ if(!g)throw Error('WebGL');
+ const program=g.createProgram();
+ function compile(type,src){
+  const sh=g.createShader(type);g.shaderSource(sh,src);g.compileShader(sh);
+  if(!g.getShaderParameter(sh,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(sh));
+  g.attachShader(program,sh)
+ }
+ compile(g.VERTEX_SHADER,`
+ attribute vec3 position,shade;
+ uniform vec3 eye,right,up,front;
+ uniform vec2 lens;
+ varying vec3 tint;
+ varying vec2 uv;
+ uniform float span;
+ void main(){
+  tint=shade;uv=.5+position.xz/span;
+  vec3 v=position-eye;float z=dot(front,v);
+  gl_Position=vec4(dot(right,v)*lens.x,dot(up,v)*lens.y,z*1.00006-.55,z);
+ }`);
+ compile(g.FRAGMENT_SHADER,`
+ precision highp float;
+ varying vec3 tint;
+ varying vec2 uv;
+ uniform sampler2D base;
+ void main(){
+  vec3 c=tint;
+  if(tint.r<0.){
+   vec3 ground=texture2D(base,uv).rgb;
+   float grain=fract(sin(dot(floor(uv*3500.),vec2(21.51,87.2)))*4315.);
+   c=ground*(-tint.r)*(.96+.08*grain);
+  }
+  gl_FragColor=vec4(c,1.);
+ }`);
+ g.linkProgram(program);if(!g.getProgramParameter(program,g.LINK_STATUS))throw Error(g.getProgramInfoLog(program));
+ g.useProgram(program);
+ const map=document.createElement('canvas');map.width=map.height=2048;
+ const pen=map.getContext('2d');pen.scale(2.048,2.048);
+ const alpine=data.id==='greatwall',royal=['gugong','tiananmen'].includes(data.id);
+ pen.fillStyle=layers.land?'#689fa7':alpine?'#698254':data.id==='mogao'?'#cbae82':'#d1c6aa';
+ pen.fillRect(0,0,1000,1000);
+ function layer(key,color,width){
+  if(!layers[key])return;
+  const path=new Path2D(layers[key]);
+  if(width){pen.lineCap='round';pen.lineJoin='round';pen.strokeStyle=color;pen.lineWidth=width*1000/size;pen.stroke(path)}
+  else{pen.fillStyle=color;pen.fill(path)}
+ }
+ layer('land','#c4be9d');layer('park',alpine?'#608051':'#8da56f');layer('water','#64979c');
+ layer('island','#8eaa79');layer('stream','#64979c',5);layer('river','#659ca8',39);
+ layer('road','#a59d8a',9);layer('road','#e7ddc3',7);layer('path','#e7d4aa',2.3);
+ const waterMask=pen.getImageData(0,0,2048,2048).data;
+ function isWater(a,b){
+  const i=(clamp(Math.floor((b/size+.5)*2048),0,2047)*2048+clamp(Math.floor((a/size+.5)*2048),0,2047))*4;
+  return waterMask[i+2]>waterMask[i]+23
+ }
+ const floor=dem.length?Math.min(...dem):0;
+ const samples=[];
+ for(let j=0;j<=64;j++)for(let i=0;i<=64;i++){
+  const u=i/64-.5,v=j/64-.5;
+  let y=dem.length?dem[j*65+i]-floor:0;
+  if(['xihu','gulangyu'].includes(data.id))y=isWater(u*size,v*size)?0:max(0,y+floor-(data.id==='xihu'?5:0));
+  samples.push(y)
+ }
+ function elevation(a,b){
+  const u=clamp(32+64*a/size,0,63.9999),v=clamp(32+64*b/size,0,63.9999),i=Math.floor(u),j=Math.floor(v);
+  const row=k=>samples[k*65+i]*(1-u+i)+samples[k*65+i+1]*(u-i);
+  return row(j)*(1-v+j)+row(j+1)*(v-j)
+ }
+ const mesh=[];
+ function face(a,b,c,rgb,light=1){
+  for(const p of [a,b,c])mesh.push(...p,rgb[0]*light,rgb[1]*light,rgb[2]*light)
+ }
+ function panelFace(a,b,c,d,rgb,f=1){face(a,b,c,rgb,f);face(a,c,d,rgb,f)}
+ const N=dem.length?128:1,step=size/N;
+ function vertex(i,j){const a=i*step-size/2,b=j*step-size/2;return [a,elevation(a,b),b]}
+ for(let j=0;j<N;j++)for(let i=0;i<N;i++){
+  const a=vertex(i,j),b=vertex(i+1,j),c=vertex(i+1,j+1),d=vertex(i,j+1);
+  for(const p of [a,b,c,a,c,d]){
+   const [u,,v]=p;
+   const slope=elevation(u+step,v)-elevation(u-step,v)+.7*(elevation(u,v+step)-elevation(u,v-step));
+   mesh.push(...p,-clamp(.99+.35*slope/step,.58,1.24),0,0)
+  }
+ }
+ pen.setTransform(2048/size,0,0,2048/size,1024,1024);
+ pen.fillStyle='#28362948';
+ // Vegetation is indicative, restricted to green map surfaces.
+ let seed=52817;
+ function random(){seed=seed*16807%2147483647;return seed/2147483647}
+ for(let i=0;i<(alpine?9200:5400);i++){
+  const a=random(),b=random(),pixel=(Math.floor(b*2048)*2048+Math.floor(a*2048))*4;
+  if(waterMask[pixel+1]<waterMask[pixel]+14||waterMask[pixel+2]>=waterMask[pixel+1])continue;
+  const u=(a-.5)*size,v=(b-.5)*size,y=elevation(u,v),r=1.3+random()*2.1;
+  const leaf=[.19+random()*.14,.32+random()*.17,.18+random()*.09];
+  for(let k=0;k<5;k++){
+   const at=j=>[u+r*cos(j*PI*.4),y+r*.45,v+r*sin(j*PI*.4)];
+   face(at(k),at(k+1),[u,y+r*2.5,v],leaf,.75+.35*sin(k*PI*.4))
+  }
+  pen.beginPath();pen.arc(u+r,v+r,r*1.25,0,PI*2);pen.fill()
+ }
+ // Landmark silhouettes at mapped centres. Tier proportions are illustrative.
+ function tiered(a,b,width,depth,levels,rise,style){
+  const ground=elevation(a,b);
+  const color=style==='palace'?[.89,.61,.19]:[.28,.32,.31];
+  const sides=style==='tower'?8:4;
+  function point(i,w,d,h){
+   const t=PI*(2*i+1)/sides;
+   return [a+cos(t)*w*.5/cos(PI/sides),ground+h,b+sin(t)*d*.5/cos(PI/sides)]
+  }
+  for(let i=0;i<levels;i++){
+   const y=i*rise,w=width*(1-i*.48/levels),d=depth*(1-i*.48/levels);
+   for(let k=0;k<sides;k++){
+    const shade=.81+.17*cos(k*2*PI/sides);
+    const p=(j,r,h)=>point(j,w*r,d*r,y+h*rise);
+    panelFace(p(k,.84,0),p(k+1,.84,0),p(k+1,.84,.76),p(k,.84,.76),[.65,.22,.12],shade);
+    panelFace(p(k,.86,.24),p(k+1,.86,.24),p(k+1,.86,.58),p(k,.86,.58),[.31,.19,.13],shade);
+    panelFace(p(k,1.1,.72),p(k+1,1.1,.72),p(k+1,.68,1),p(k,.68,1),color,shade);
+    face(p(k,.68,1),p(k+1,.68,1),[a,ground+y+rise*(i===levels-1?1.45:1),b],color,shade)
+   }
+  }
+ }
+ for(const [name,a,b] of sites){
+  if(name==='九层楼')tiered(a,b,23,17,9,4.6,'cliff');
+  if(name==='雷峰塔')tiered(a,b,32,32,5,11,'tower');
+  if(name==='万名塔')tiered(a,b,8,8,7,3,'tower');
+  if(name==='天安门')tiered(a,b,74,29,2,15,'palace');
+  if(name==='太和殿')tiered(a,b,65,36,2,13,'palace')
+ }
+ for(const [known,poly] of houses){
+  const n=poly.length;
+  if(n<3)continue;
+  const a=poly.reduce((s,p)=>s+p[0],0)/n,b=poly.reduce((s,p)=>s+p[1],0)/n;
+  const base=elevation(a,b),area=abs(poly.reduce((s,[u,v],i)=>s+u*poly[(i+1)%n][1]-v*poly[(i+1)%n][0],0))*.5;
+  if(area<3||area>120000)continue;
+  if(sites.some(([name,x,z])=>['九层楼','雷峰塔','万名塔','天安门','太和殿'].includes(name)&&hypot(a-x,b-z)<8))continue;
+  const h=known||clamp(Math.sqrt(area)*.48,3,royal?21:12);
+  const roof=royal&&area>100&&area<15500?[.82,.54,.19]:data.id==='gulangyu'?[.68,.32,.21]:[.33,.36,.34];
+  const wall=royal?[.68,.29,.2]:[.85,.79,.66];
+  pen.beginPath();for(const [u,v] of poly)pen.lineTo(u+h*.43,v+h*.55);pen.fill();
+  const top=base+h*.8;
+  for(let i=0;i<n;i++){
+   const [u,v]=poly[i],[q,r]=poly[(i+1)%n],A=[u,top,v],B=[q,top,r];
+   const shade=.65+.34*abs(q-u)/max(.01,hypot(q-u,r-v));
+   panelFace([u,min(base,elevation(u,v))-1,v],[q,min(base,elevation(q,r))-1,r],B,A,wall,shade);
+  }
+  // Fill horizontal spans rather than fanning across concave courtyards.
+  const cuts=[...new Set(poly.map(p=>p[1]))].sort((l,r)=>l-r);
+  const edges=[];
+  for(let i=0;i<n;i++){
+   const [u,v]=poly[i],[q,r]=poly[(i+1)%n];
+   if(v!==r)edges.push({lo:min(v,r),hi:max(v,r),at:y=>u+(q-u)*(y-v)/(r-v)})
+  }
+  const ridge=(cuts[0]+cuts[cuts.length-1])/2;
+  cuts.push(ridge);cuts.sort((l,r)=>l-r);
+  const roofY=v=>top+.2*h*(1-abs(v-ridge)/max(.01,ridge-cuts[0]));
+  for(let i=1;i<cuts.length;i++){
+   const v=cuts[i-1],r=cuts[i],m=(v+r)/2;
+   if(v===r)continue;
+   const active=edges.filter(e=>e.lo<m&&e.hi>m).sort((l,r)=>l.at(m)-r.at(m));
+   for(let j=1;j<active.length;j+=2){
+    const l=active[j-1],k=active[j],A=[l.at(v),roofY(v),v],B=[k.at(v),roofY(v),v],C=[k.at(r),roofY(r),r],D=[l.at(r),roofY(r),r];
+    panelFace(A,B,C,D,roof,m<ridge?.81:1.06);
+    for(const [U,V] of [[A,D],[B,C]])panelFace(U,V,[V[0],top,V[2]],[U[0],top,U[2]],wall,.66)
+   }
+  }
+ }
+ for(const path of walls)for(let i=1;i<path.length;i++){
+  const [a,b]=path[i-1],[c,d]=path[i],len=hypot(c-a,d-b);
+  if(!len||len>size*.5)continue;
+  const count=Math.ceil(len/3);
+  const p=(t,k,h)=>{const u=a+(c-a)*t+(d-b)*k/len,v=b+(d-b)*t-(c-a)*k/len;return [u,elevation(a+(c-a)*t,b+(d-b)*t)+h,v]};
+  for(let j=0;j<count;j++){
+   const m=j/count,n=(j+1)/count;
+   panelFace(p(m,-3,6),p(m,3,6),p(n,3,6),p(n,-3,6),[.8,.73,.58]);
+   for(const k of [-3,3]){
+    panelFace(p(m,k,-3),p(n,k,-3),p(n,k,7),p(m,k,7),[.53,.48,.37]);
+    panelFace(p(m,k,7),p((m+n)/2,k,7),p((m+n)/2,k,7.8),p(m,k,7.8),[.77,.71,.58])
+   }
+  }
+ }
+ g.bindTexture(g.TEXTURE_2D,g.createTexture());g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,map);
+ g.generateMipmap(g.TEXTURE_2D);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.LINEAR_MIPMAP_LINEAR);
+ g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,new Float32Array(mesh),g.STATIC_DRAW);
+ const count=mesh.length/6;mesh.length=0;
+ for(const [i,key] of ['position','shade'].entries()){
+  const a=g.getAttribLocation(program,key);g.enableVertexAttribArray(a);g.vertexAttribPointer(a,3,g.FLOAT,false,24,i*12)
+ }
+ const loc=k=>g.getUniformLocation(program,k);
+ g.uniform1f(loc('span'),size);g.enable(g.DEPTH_TEST);g.clearColor(.76,.83,.82,1);
+ return ()=>{
+  const W=canvas.clientWidth,H=canvas.clientHeight,dpr=min(devicePixelRatio,2);
+  if(!W||!H)return;
+  if(canvas.width!==Math.round(W*dpr)||canvas.height!==Math.round(H*dpr)){canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr)}
+  g.viewport(0,0,canvas.width,canvas.height);g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT);
+  const c=cos(heading),s=sin(heading),u=cos(tilt),v=sin(tilt);
+  g.uniform3f(loc('eye'),tx-range*s*u,elevation(tx,tz)+range*v,tz+range*c*u);
+  g.uniform3f(loc('front'),s*u,-v,-c*u);g.uniform3f(loc('up'),s*v,u,-c*v);g.uniform3f(loc('right'),c,0,s);
+  g.uniform2f(loc('lens'),1.48*H/W,1.48);g.drawArrays(g.TRIANGLES,0,count);
+  $('geoBearing').style.transform='rotate('+(-heading)+'rad)';
+  $('geoScale').textContent='视距 '+Math.round(range)+' 米';
+ }
+}
+function select(i){
+ index=(i+sites.length)%sites.length;
+ const [name,a,b]=sites[index];tx=a;tz=b;title.textContent=name;
+ range=clamp(size*.27,105,740);tilt=.91;heading=0;
+ if(data.id==='greatwall'){heading=.8;tilt=.72}
+ if(data.id==='mogao'){heading=-1.3;tilt=.64}
+ draw()
+}
+function open(){
+ previous=mode;$(mode==='walk'?'play':'startScr').classList.add('hidden');resetInput();mode='survey';ac?.suspend();panel.classList.remove('hidden');
+ try{draw=draw||terrain();select(index<0?0:index)}
+ catch(e){close();console.error(e);msg('设备无法加载实地鸟瞰')}
+}
+function close(){panel.classList.add('hidden');mode=previous;$(mode==='walk'?'play':'startScr').classList.remove('hidden');drag=null;if(!muted&&mode==='walk')ac?.resume()}
+$('openGeo').onclick=$('enterGeo').onclick=open;
+$('exitGeo').onclick=close;
+$('prevGeo').onclick=()=>select(index-1);$('nextGeo').onclick=()=>select(index+1);
+function alpineLimit(){return data.id==='greatwall'?65:85}
+function zoom(f){range=clamp(range*f,alpineLimit(),size*2.3);draw()}
+$('inGeo').onclick=()=>zoom(.72);$('outGeo').onclick=()=>zoom(1/.72);
+$('allGeo').onclick=()=>{tx=tz=heading=0;tilt=1.49;range=size*.8*max(1,canvas.clientHeight/canvas.clientWidth);title.textContent='全景';draw()};
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.pointerId,e.clientX,e.clientY]};
+canvas.onlostpointercapture=()=>drag=null;
+canvas.onpointermove=e=>{
+ if(!drag||drag[0]!==e.pointerId)return;
+ const u=e.clientX-drag[1],v=e.clientY-drag[2];drag=[e.pointerId,e.clientX,e.clientY];
+ if($('panGeo').getAttribute('aria-pressed')==='true'){
+  const f=range*1.35/canvas.clientHeight;
+  tx=clamp(tx-(u*cos(heading)-v*sin(heading)/sin(tilt))*f,-size*.49,size*.49);
+  tz=clamp(tz-(u*sin(heading)+v*cos(heading)/sin(tilt))*f,-size*.49,size*.49);
+  title.textContent='自由查看'
+ }else{heading-=u*.008;tilt=clamp(tilt+v*.006,.38,1.55)}
+ draw()
+};
+$('panGeo').onclick=()=>{const b=$('panGeo'),pan=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',pan);b.textContent=pan?'拖动平移':'拖动旋转'};
+canvas.onwheel=e=>{e.preventDefault();zoom(e.deltaY>0?1.18:.84)};
+addEventListener('resize',()=>{if(mode==='survey')draw()});
+addEventListener('keydown',e=>{if(mode==='survey'&&e.key==='Escape')close()})
+})();
 function frame(ms){
  requestAnimationFrame(frame);
  let dt=min(.08,(ms-last)*.001);last=ms;
  if(mode!=='walk'&&mode!=='title')return;
  clock+=dt;dusk+=(night-dusk)*min(1,dt*2.5);
- if(mode==='title')render(-8+sin(clock*.18)*2,4.5,23,.32,-.006,clock);
+ if(mode==='title')render(-95+sin(clock*.18)*3,17,76,.49,-.21,clock);
  else{update(dt);render(x,ground(x,z)+1.68+height,z,yaw,pitch,clock)}
 }
 requestAnimationFrame(frame)

@@ -18,7 +18,22 @@ async function check(browser, id) {
   page.on('pageerror', e => errors.push(e.message));
   try {
     await page.goto(pathToFileURL(path.join(root, 'games', id, 'index.html')).href);
+    await page.tap('#enterGeo');
+    await page.locator('#survey').waitFor({ state: 'visible' });
+    const first = await page.innerText('#geoName');
+    assert.ok(first);
+    await page.tap('#nextGeo');
+    assert.notEqual(await page.innerText('#geoName'), first);
+    const distance = await page.innerText('#geoScale');
+    await page.tap('#inGeo');
+    assert.notEqual(await page.innerText('#geoScale'), distance);
+    await page.tap('#allGeo');
+    assert.equal(await page.innerText('#geoName'), '全景');
+    await page.tap('#exitGeo');
     await page.tap('#startBtn');
+    await page.tap('#openGeo');
+    await page.tap('#exitGeo');
+    assert.ok(await page.isVisible('#tour'));
     if (id === 'tiananmen' || id === 'greatwall') {
       await page.tap('#light');
       assert.equal(await page.innerText('#light'), '日景');
