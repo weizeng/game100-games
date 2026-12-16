@@ -19,16 +19,23 @@ async function check(browser, id) {
   try {
     await page.goto(pathToFileURL(path.join(root, 'games', id, 'index.html')).href);
     await page.tap('#startBtn');
-    await page.tap('#fieldBtn');
-    await page.locator('#onSite').evaluate(img => img.decode());
-    await page.tap('#mapTab');
-    const map = () => page.locator('#terrain').evaluate(cv => cv.toDataURL());
-    const initial = await map();
-    await page.tap('#bigger');
-    assert.notEqual((await map()) === initial, true, 'Zoom should change the map');
-    await page.tap('#resetZoom');
-    assert.ok((await map()) === initial, 'Reset should restore the map');
-    await page.tap('#returnWalk');
+    if (id === 'tiananmen' || id === 'greatwall') {
+      await page.tap('#light');
+      assert.equal(await page.innerText('#light'), '日景');
+      await page.tap('#light');
+      assert.equal(await page.innerText('#light'), '夕阳');
+    } else {
+      await page.tap('#fieldBtn');
+      await page.locator('#onSite').evaluate(img => img.decode());
+      await page.tap('#mapTab');
+      const map = () => page.locator('#terrain').evaluate(cv => cv.toDataURL());
+      const initial = await map();
+      await page.tap('#bigger');
+      assert.notEqual(await map(), initial, 'Zoom should change the map');
+      await page.tap('#resetZoom');
+      assert.equal(await map(), initial, 'Reset should restore the map');
+      await page.tap('#returnWalk');
+    }
     await page.tap('#tour');
     await page.tap('#speed');
     assert.match(await page.innerText('#speed'), /1\.6/);
