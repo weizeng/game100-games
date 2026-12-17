@@ -2328,6 +2328,7 @@ function lantern(x,y,z){
  ring(x,y-.74,z,.035,.035,.3,'e94823')
 }
 // Swept eaves with raised corners, rows of glazed tiles and a capped ridge.
+const trim='e6b958';
 function roof(x,y,z,w,d,h,col){
  const ridge=max(0,w-d);
  for(let side=0;side<4;side++){
@@ -2389,7 +2390,16 @@ function hall(x,z,w,d,floors=1,tile='356568',open=false){
  ornament('eaveBracket',X,y+H-.61,Z,1.0);
  if(i===0||i===n)lantern(X,y+H-.32,Z+s*.49)
  }
- box(x,y+H-.24,z+s*d/2,w,.22,.27,jade)
+ box(x,y+H-.24,z+s*d/2,w,.22,.27,jade);
+ const beamZ=z+s*(d/2+.58);
+ box(x,y+H+.12,beamZ,w+.68,.19,.18,wood);
+ for(const h of [.11,.27])box(x,y+H+h,beamZ+s*.1,w+.73,.026,.04,trim);
+ for(let j=0;j<n;j++){
+  const cx=x-w*.5+w*(j+.5)/n,Z=beamZ+s*.106;
+  box(cx,y+H+.14,Z,w/n*.82,.12,.021,jade);
+  const P=(u,v)=>[cx+u,y+H+.2+v,Z+s*.016];
+  quad(P(-.23,0),P(0,.07),P(.23,0),P(0,-.07),trim)
+ }
  }
  box(x,y+H,z,w+1,.27,d+1,wood);
  box(x,y+H+.2,z,w+1.15,.1,d+1.15,jade);
@@ -2397,13 +2407,48 @@ function hall(x,z,w,d,floors=1,tile='356568',open=false){
  y+=H+1.28;w*=.79;d*=.79;
  }
 }
+// Tapered limb between two joints, with a perpendicular cross section.
+function limb3(A,B,r,t,c,n=5){
+ const dx=B[0]-A[0],dy=B[1]-A[1],dz=B[2]-A[2],l=hypot(dx,dy,dz)||1;
+ const m=hypot(dx,dz),u=m?dz/m:1,v=m?-dx/m:0;
+ function point(P,R,j){
+  const a=j*2*PI/n,H=R*cos(a),V=R*sin(a);
+  return [P[0]+H*u+V*v*dy/l,P[1]+V*m/l,P[2]+H*v-V*u*dy/l]
+ }
+ for(let j=0;j<n;j++)quad(point(A,r,j),point(B,t,j),point(B,t,j+1),point(A,r,j+1),c,.77+.23*sin(j*2*PI/n))
+}
+// Interlocking lobes with shaded undersides and leaf sprays beyond the outline.
+function crown3(x,y,z,r,c,light,phase,leaves){
+ const top=[x+.13*r,y+.7*r,z],base=[x,y-.52*r,z];
+ function rim(i,h){
+  const a=i*PI/3+h*.29,R=r*(.84+.15*sin(phase+3*a)+.09*cos(5*a+phase)-.13*h);
+  return [x+R*cos(a),y+r*(h*.51-.18+.19*sin(phase+2*a)),z+R*sin(a)]
+ }
+ for(let j=0;j<6;j++){
+  const A=rim(j,0),B=rim(j+1,0),C=rim(j+1,1),D=rim(j,1);
+  tri(A,B,base,c,.62);quad(A,B,C,D,c,.86+.11*sin(j+phase));tri(D,C,top,c,1.06+.09*cos(j));
+  if(!leaves)continue;
+  for(let k=0;k<3;k++){
+   const a=phase+2.4*k+j*4.3,P=k===0?A:D;
+   const X=P[0],Y=P[1],Z=P[2],w=r*.071;
+   const end=[X+2.3*w*cos(a),Y+w*(1.7+sin(3*a)),Z+2.3*w*sin(a)];
+   const u=w*sin(a),v=w*cos(a);
+   tri([X-u,Y-w,Z+v],[X+u,Y-w,Z-v],end,k===1?light:c,1+.16*cos(a))
+  }
+ }
+}
 function tree(x,z,r,blossom=false){
- ring(x,.45,z,.19,.11,r*1.95,'684532',7);
- ring(x,.51,z,r*.83,0,.015,'587246',9,.62);
+ const a=sin(x*3.4+z*1.3)*3,foot=[x,.42,z],fork=[x+.14*r*cos(a),.53+r*.83,z+.14*r*sin(a)];
+ limb3(foot,fork,.125*r,.072*r,'654632',7);
+ const colors=blossom?['cc7377','e48d8c','f5a3a1','f8b9aa']:['2e5e45','487b49','557f3d','70974d'];
  for(let j=0;j<7;j++){
- let X=x+cos(j)*r*.62,Z=z+sin(j)*r*.62,Y=r*(1.4+rand()*.85),R=r*(.57+rand()*.44);
- let c=blossom?['ef9094','f9b4a2','ffd3bd'][j%3]:['397657','639445','88a745','397553'][j%4];
- ring(X,Y,Z,R*.45,R,R*.54,c,7);ring(X,Y+R*.54,Z,R,R*.46,R*.56,c,7)
+  const b=a+j*2.4,d=r*(j===6?.12:.67+.21*sin(j*3.7));
+  const y=.52+r*(1.45+.12*j+.38*rand()),R=r*(.54+.3*rand());
+  const head=[x+d*cos(b),y,z+d*sin(b)];
+  const elbow=[fork[0]+.53*d*cos(b+.35),fork[1]+r*(.33+j*.057),fork[2]+.53*d*sin(b+.35)];
+  limb3(fork,elbow,r*.058,r*.038,'60432e',4);
+  limb3(elbow,head,r*.039,.008,'725339',4);
+  crown3(...head,R,colors[(j+1)%4],blossom?'ffe0cc':'9db95b',b,true)
  }
 }
 function lift(h,draw){
@@ -2488,6 +2533,10 @@ function gateway(x,z){
  for(const side of [-1,1]){
  const face=z+side*4.51;
  box(x+side*3.025,.53,z,1.95,top-.53,9,'a53d2b');
+ for(let i=0;i<8;i++){
+  const X=x+side*(2.21+i*.24);
+  box(X,.54,face,.232,.48,.18,i%2?'a69076':'b8a68c')
+ }
  box(x+side*(radius+.135),.53,face,.27,spring-.53,.12,'9a4a36');
  for(let j=0;j<segments;j++){
  const a=j*PI/segments,b=(j+1)*PI/segments;
@@ -2698,10 +2747,19 @@ void main(){
  vec2 surface=abs(N.y)>.57?p.xz:vec2(dot(p.xz,vec2(N.z,-N.x)),p.y);
  float detail=1.-smoothstep(7.,29.,dist);
  float grain=(noise(surface*22.)-.5)*.038*detail;
+ // Dappled foliage at three spatial scales. Fade the fine pattern at a distance.
+ if((pass==0.||pass==1.)&&p.y>1.15&&dist<56.&&
+    ((c.g>1.06*c.r&&c.g>1.16*c.b)||(c.r>c.g*1.18&&abs(c.g-c.b)<.069&&c.g>.32))){
+  vec2 leaf=vec2(p.x+p.z*.61,p.y-.41*p.z);
+  float clump=noise(leaf*4.8);
+  float spray=noise(leaf*vec2(12.,18.)+clump);
+  float lit=smoothstep(.42,.65,spray+.34*(clump-.5));
+  grain+=((clump-.5)*.17+(lit-.5)*.105)*(1.-smoothstep(10.,56.,dist));
+ }
  float mottling=(noise(surface*2.1)+noise(surface*6.8)*.42-.71)*.078;
  grain+=mottling*(1.-smoothstep(18.,79.,dist));
  vec3 cloth=(pass==4. && distance(c,vec3(.259,.412,.439))<.016)?c*modelTint:c;
- if(pass!=4.&&abs(N.y)<.32&&dist<28.&&p.y<7.30&&c.r>.46&&c.g>.19&&c.g<c.r*.56){
+ if(pass!=4.&&pass!=7.&&abs(N.y)<.32&&dist<28.&&p.y<7.30&&c.r>.46&&c.g>.19&&c.g<c.r*.56){
  float row=floor(p.y*3.2);
  float side=abs(N.z)>.55?p.x:p.z;
  vec2 grid=fract(vec2(side*1.6+mod(row,2.)*.5,p.y*3.2));
@@ -3365,9 +3423,21 @@ function terrain(){
   if(waterMask[pixel+1]<waterMask[pixel]+14||waterMask[pixel+2]>=waterMask[pixel+1])continue;
   const u=(a-.5)*size,v=(b-.5)*size,y=elevation(u,v),r=1.3+random()*2.1;
   const leaf=[.19+random()*.14,.32+random()*.17,.18+random()*.09];
+  // A shaded skirt and an offset crown give the tree depth from above.
+  const pine=alpine||i%6===0,angle=i*2.4;
+  const at=(j,h,R)=>[u+r*R*cos(j*PI*.4+angle),y+r*h,v+r*R*sin(j*PI*.4+angle)];
   for(let k=0;k<5;k++){
-   const at=j=>[u+r*cos(j*PI*.4),y+r*.45,v+r*sin(j*PI*.4)];
-   face(at(k),at(k+1),[u,y+r*2.5,v],leaf,.75+.35*sin(k*PI*.4))
+   const light=.79+.18*cos(k*PI*.4+angle);
+   const A=at(k,.63,.91),B=at(k+1,.63,.91);
+   face(A,B,[u,y-.24,v],leaf,.64);
+   if(pine){
+    face(A,B,[u,y+2.35*r,v],leaf,light);
+    face(at(k,1.53,.68),at(k+1,1.53,.68),[u,y+3.06*r,v],leaf,light+.08)
+   }else{
+    const C=at(k+1,1.52,.76),D=at(k,1.52,.76);
+    panelFace(A,B,C,D,leaf,light);
+    face(D,C,at(0,2.06,.23),leaf,light+.2)
+   }
   }
   pen.beginPath();pen.arc(u+r,v+r,r*1.25,0,PI*2);pen.fill()
  }
@@ -3415,6 +3485,24 @@ function terrain(){
    const [u,v]=poly[i],[q,r]=poly[(i+1)%n],A=[u,top,v],B=[q,top,r];
    const shade=.65+.34*abs(q-u)/max(.01,hypot(q-u,r-v));
    panelFace([u,min(base,elevation(u,v))-1,v],[q,min(base,elevation(q,r))-1,r],B,A,wall,shade);
+   // Inset dark openings along long walls near the surveyed landmarks.
+   const len=hypot(q-u,r-v);
+   if(len>4&&h>3.5&&sites.some(([,X,Z])=>hypot(a-X,b-Z)<105)){
+    const bays=clamp(Math.floor(len/3),1,12);
+    const point=(t,H)=>[u+(q-u)*t,H,v+(r-v)*t];
+    for(let j=0;j<bays;j++){
+     const l=(j+.23)/bays,m=(j+.77)/bays;
+     for(let H=top-2.44;H>base+.24;H-=3.4){
+      const L=point(l,H),R=point(m,H),D=point(l,H+1.6),C=point(m,H+1.6);
+      // A small depth bias keeps the frame visible for both polygon windings.
+      for(const P of [L,R,D,C]){
+       const bias=((P[0]-a)*(r-v)-(P[2]-b)*(q-u)>0?.09:-.09)/len;
+       P[0]+=(r-v)*bias;P[2]-=(q-u)*bias
+      }
+      panelFace(L,R,C,D,royal?[.32,.17,.12]:[.19,.29,.31],shade)
+     }
+    }
+   }
   }
   // Fill horizontal spans rather than fanning across concave courtyards.
   const cuts=[...new Set(poly.map(p=>p[1]))].sort((l,r)=>l-r);

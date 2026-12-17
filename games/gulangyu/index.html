@@ -2376,6 +2376,36 @@ function box(x,y,z,w,h,d,col){
  }
  quad(p(-1,1,-1),p(1,1,-1),p(1,1,1),p(-1,1,1),col,1.08)
 }
+// Tapered limb between two joints, with a perpendicular cross section.
+function limb3(A,B,r,t,c,n=5){
+ const dx=B[0]-A[0],dy=B[1]-A[1],dz=B[2]-A[2],l=hypot(dx,dy,dz)||1;
+ const m=hypot(dx,dz),u=m?dz/m:1,v=m?-dx/m:0;
+ function point(P,R,j){
+  const a=j*2*PI/n,H=R*cos(a),V=R*sin(a);
+  return [P[0]+H*u+V*v*dy/l,P[1]+V*m/l,P[2]+H*v-V*u*dy/l]
+ }
+ for(let j=0;j<n;j++)quad(point(A,r,j),point(B,t,j),point(B,t,j+1),point(A,r,j+1),c,.77+.23*sin(j*2*PI/n))
+}
+// Interlocking lobes with shaded undersides and leaf sprays beyond the outline.
+function crown3(x,y,z,r,c,light,phase,leaves){
+ const top=[x+.13*r,y+.7*r,z],base=[x,y-.52*r,z];
+ function rim(i,h){
+  const a=i*PI/3+h*.29,R=r*(.84+.15*sin(phase+3*a)+.09*cos(5*a+phase)-.13*h);
+  return [x+R*cos(a),y+r*(h*.51-.18+.19*sin(phase+2*a)),z+R*sin(a)]
+ }
+ for(let j=0;j<6;j++){
+  const A=rim(j,0),B=rim(j+1,0),C=rim(j+1,1),D=rim(j,1);
+  tri(A,B,base,c,.62);quad(A,B,C,D,c,.86+.11*sin(j+phase));tri(D,C,top,c,1.06+.09*cos(j));
+  if(!leaves)continue;
+  for(let k=0;k<3;k++){
+   const a=phase+2.4*k+j*4.3,P=k===0?A:D;
+   const X=P[0],Y=P[1],Z=P[2],w=r*.071;
+   const end=[X+2.3*w*cos(a),Y+w*(1.7+sin(3*a)),Z+2.3*w*sin(a)];
+   const u=w*sin(a),v=w*cos(a);
+   tri([X-u,Y-w,Z+v],[X+u,Y-w,Z-v],end,k===1?light:c,1+.16*cos(a))
+  }
+ }
+}
 function ring(x,y,z,r,t,h,col,n=9,depth=1){
  const p=(i,R,H)=>[x+R*cos(i*2*PI/n),y+H,z+R*depth*sin(i*2*PI/n)];
  for(let i=0;i<n;i++){
@@ -2511,10 +2541,34 @@ for(const [known,poly] of island.houses){
   const mid=clamp((b-v)/(w-v||1),0,1);
   for(const [s,t] of [[0,mid],[mid,1]])quad(p(s,top),p(t,top),p(t,roofY(v+t*(w-v))),p(s,roofY(v+s*(w-v))),'a94f33',shade);
   if(L<1.5)continue;
+  if(museum){
+   const side=inside(p(.5,0,.08)[0],p(.5,0,.08)[2],poly)?-1:1;
+   const floor=min(elev(u,v),elev(q,w))-1.5;
+   patch(0,1,floor,base-.2,.09*side,'936849');
+   patch(0,1,base-.24,base,.29*side,'e6cfad');
+   for(let j=0,n=Math.ceil(L/3);j<n;j++){
+    const left=(j+.14)/n,right=(j+.86)/n;
+    if(base-floor>2.2)patch(left,right,floor,base-.57,.125*side,'503a31');
+    for(let k=0;k<9;k++){
+     const t=(j+.14+k*.08)/n,h=base+2.57+.43*Math.sqrt(1-((k-4)/4.5)**2);
+     for(let level=0;level<3;level++){
+      patch(t,t+.08/n,h+level*3.45,h+.17+level*3.45,.42*side,'f8e4bd')
+     }
+    }
+   }
+  }
   near((u+q)/2,(v+w)/2,()=>{
    const n=max(1,Math.floor(L/2.9));
    const market=hypot(a-392,b+70)<102;
    const orient=inside(p(.5,0,.08)[0],p(.5,0,.08)[2],poly)?-1:1;
+   // Projecting cornice, mouldings and downspouts along the surveyed wall.
+   patch(0,1,top-.32,top-.15,.23*orient,'e2c39c');
+   patch(0,1,top-.15,top,.34*orient,'f8e1bb');
+   quad(p(0,top,.34*orient),p(1,top,.34*orient),p(1,top),p(0,top),'b96644');
+   if(L>5){
+    const [X,Y,Z]=p(.04,base,.19*orient);
+    ring(X,Y-.7,Z,.085,.081,top-Y+.62,'635648',6)
+   }
    if(market&&L>4){
     const dye=sin(u)>0?'a2422f':'245d59';
     quad(p(0,base+3,.11*orient),p(1,base+3,.11*orient),p(1,base+2.55,1.15*orient),p(0,base+2.55,1.15*orient),dye);
@@ -2524,6 +2578,12 @@ for(const [known,poly] of island.houses){
     }
    }
    if(museum&&L>3){
+    for(let f=1;f<3;f++){
+     const y=base+3.45*f;
+     quad(p(0,y),p(1,y),p(1,y,.73*orient),p(0,y,.73*orient),'e8cfaa');
+     patch(0,1,y+.58,y+.69,.67*orient,'fff2d5');
+     for(let k=0;k<n*6;k++)patch(k/(n*6),(k+.22)/(n*6),y,y+.62,.66*orient,'f1dfbc')
+    }
     for(let j=0;j<=n;j++){
      const [X,Y,Z]=p(j/n,base,.47*orient);
      const foot=min(Y-1,elev(X,Z)-.45);
@@ -2538,6 +2598,19 @@ for(const [known,poly] of island.houses){
      patch(0,1,y+3.13,y+3.39,.09*side,'fff0cd');
      for(let j=0;j<n;j++){
       const t=(j+.5)/n,d=min(.73/L,.36/n),h=y+(f===0&&j===0?0:.84);
+      if(h>y){
+       const span=d*1.12;
+       quad(p(t-span,h,.32*side),p(t+span,h,.32*side),p(t+span,h,0),p(t-span,h,0),'ffe5bc');
+       patch(t-span,t+span,h-.12,h,.32*side,'d5b58f');
+       for(const q of [-1,1])patch(t+.41*d*q-.026*d,t+.41*d*q+.026*d,h,y+2.73,.082*side,'f5daba');
+       if(museum||market){
+        for(const q of [-1,1]){
+         const center=t+q*1.23*d;
+         patch(center-.2*d,center+.2*d,h,y+2.69,.08*side,'225251');
+         for(let k=0;k<8;k++)patch(center-.2*d,center+.2*d,h+.14+.206*k,h+.18+.206*k,.112*side,'659183')
+        }
+       }
+      }
       patch(t-d,t+d,h,y+2.88,.04*side,'fff2cd');
       patch(t-.82*d,t+.82*d,h+.07,y+2.73,.065*side,'275055');
       patch(t-.045*d,t+.045*d,h+.08,y+2.74,.085*side,'e8ce9e');
@@ -2552,6 +2625,12 @@ for(const [known,poly] of island.houses){
   captureDetail=true;
   ring(a,top,b,7.7,7.7,6.6,'e6cfab',16);
   for(let i=0;i<16;i++)ring(a+7.65*cos(i*PI/8),top,b+7.65*sin(i*PI/8),.38,.38,6.8,'fff1cc',8);
+  for(let j=0;j<16;j++){
+   const edge=(k,H,R)=>[a+R*cos(k*PI/8),top+H,b+R*sin(k*PI/8)];
+   quad(edge(j+.14,.47,7.95),edge(j+.86,.47,7.95),edge(j+.86,5.45,7.95),edge(j+.14,5.45,7.95),'355554');
+   for(const h of [1.52,4.13])quad(edge(j+.14,h,8),edge(j+.86,h,8),edge(j+.86,h+.14,8),edge(j+.14,h+.14,8),'efdfbe')
+  }
+  for(const h of [.18,5.7,6.31])ring(a,top+h,b,8.1,8.29,.27,'ebd2ad',16);
   for(const [col,...v] of figure.dome){
    const p=j=>[a+v[j],top+6.6+v[j+1],b+v[j+2]];
    tri(p(0),p(3),p(6),col,.9+.17*sin(v[0]*.3))
@@ -2575,11 +2654,13 @@ for(const {a,b,c,d,L,r,kind} of segments){
   const side=(r+1.25+rand()*2)*(rand()>.5?1:-1),u=a+((c-a)*t+(d-b)*side)/L,v=b+((d-b)*t-(c-a)*side)/L;
   if(hypot(u-963,v-225)<20||blocked(u,v)||!inside(u,v,shore)||nearestRoad(u,v)?.distance<r+.6)continue;
   const y=elev(u,v),h=3+rand()*3;
-  ring(u,y-.6,v,.22,.13,h+1,'674d39',5);
-  for(let j=0;j<3;j++){
-   const X=u+1.38*cos(j*2),Z=v+1.38*sin(j*2),Y=y+h+rand()*1.7;
-   ring(X,Y-1.25,Z,.65,2,1.38,'366944',6);
-   ring(X,Y+.13,Z,2,.45,1.7,['608443','448052','82964d'][j],6)
+  const fork=[u+.24,y+h*.64,v-.11];
+  limb3([u,y-.6,v],fork,.28,.16,'674d39',6);
+  for(let j=0;j<5;j++){
+   const a=u+2.4*j,L=j===4?.26:1.62,Y=y+h+(j<3?rand()*1.7:j*.61);
+   const head=[u+L*cos(a),Y,v+L*sin(a)];
+   limb3(fork,head,.129,.032,'755439',4);
+   crown3(...head,1.83,['538041','377457','629547'][j%3],'91aa56',a,false)
   }
  }
 }
@@ -2764,14 +2845,27 @@ void main(){
  float dist=length(p-eye);
  if(pass==2.){
  vec2 uv=p.xz;
+ float tide=sin(uv.x*.36+uv.y*.24+time*.67)+.45*sin(uv.y*1.2-time*.74);
+ uv+=vec2(.08,.18)*tide;
  float wave=noise(uv*vec2(1.7,13.)+vec2(time*.53,time*.93))*.65+noise(uv*vec2(4.,23.)-time*.62)*.35;
  vec3 lake=mix(vec3(.11,.42,.47),vec3(.12,.29,.4),dusk)+vec3(.19,.21,.2)*(wave-.4);
  float sparkle=pow(max(0.,dot(normalize(p-eye),reflect(sun,vec3(0,1,0)))),16.);
  lake+=vec3(1.,.78,.44)*smoothstep(.68,.87,wave)*(.18+sparkle*.85);
+ float glancing=pow(1.-clamp(normalize(eye-p).y,0.,1.),3.);
+ lake=mix(lake,haze,.33*glancing+.05*tide);
  gl_FragColor=vec4(mix(lake,haze,smoothstep(80.,1400.,dist)*.69),1.);return;
  }
  // Fine grain on the nearby stone, timber and plaster.
  float grain=(hash(floor(p.xz*45.+p.y*31.))-.5)*.044*(1.-smoothstep(1.,25.,dist));
+ // Dappled foliage at three spatial scales. Fade the fine pattern at a distance.
+ if((pass==0.||pass==1.)&&p.y>1.15&&dist<56.&&
+    ((c.g>1.06*c.r&&c.g>1.16*c.b)||(c.r>c.g*1.18&&abs(c.g-c.b)<.069&&c.g>.32))){
+  vec2 leaf=vec2(p.x+p.z*.61,p.y-.41*p.z);
+  float clump=noise(leaf*4.8);
+  float spray=noise(leaf*vec2(12.,18.)+clump);
+  float lit=smoothstep(.42,.65,spray+.34*(clump-.5));
+  grain+=((clump-.5)*.17+(lit-.5)*.105)*(1.-smoothstep(10.,56.,dist));
+ }
  float nearDetail=1.-smoothstep(6.,35.,dist);
  if(c.g>c.r*1.08&&c.g>c.b*1.14){
   grain+=(noise(p.xz*2.6)*.12+noise(p.xz*.5)*.08-.1)*(.3+.7*nearDetail);
@@ -2792,6 +2886,11 @@ void main(){
  vec3 N=face*inversesqrt(max(dot(face,face),1.e-14));
  if(dot(N,eye-p)<0.)N=-N;
  float light=max(0.,dot(N,sun));
+ if(abs(N.y)>.48&&c.r>1.5*c.g&&c.b<c.g&&dist<110.){
+  float rib=cos(p.x*23.);
+  float seam=smoothstep(.83,.99,fract(p.z*2.7+rib*.027));
+  grain+=(.053*rib-.071*seam)*(1.-smoothstep(28.,110.,dist));
+ }
  vec2 uvWall=vec2(abs(N.x)>.65?p.z:p.x,p.y);
  if(pass==0.&&abs(N.y)<.38&&dist<45.){
   float weather=noise(uvWall*1.8)+.45*noise(uvWall*6.4)-.72;
@@ -3401,9 +3500,21 @@ function terrain(){
   if(waterMask[pixel+1]<waterMask[pixel]+14||waterMask[pixel+2]>=waterMask[pixel+1])continue;
   const u=(a-.5)*size,v=(b-.5)*size,y=elevation(u,v),r=1.3+random()*2.1;
   const leaf=[.19+random()*.14,.32+random()*.17,.18+random()*.09];
+  // A shaded skirt and an offset crown give the tree depth from above.
+  const pine=alpine||i%6===0,angle=i*2.4;
+  const at=(j,h,R)=>[u+r*R*cos(j*PI*.4+angle),y+r*h,v+r*R*sin(j*PI*.4+angle)];
   for(let k=0;k<5;k++){
-   const at=j=>[u+r*cos(j*PI*.4),y+r*.45,v+r*sin(j*PI*.4)];
-   face(at(k),at(k+1),[u,y+r*2.5,v],leaf,.75+.35*sin(k*PI*.4))
+   const light=.79+.18*cos(k*PI*.4+angle);
+   const A=at(k,.63,.91),B=at(k+1,.63,.91);
+   face(A,B,[u,y-.24,v],leaf,.64);
+   if(pine){
+    face(A,B,[u,y+2.35*r,v],leaf,light);
+    face(at(k,1.53,.68),at(k+1,1.53,.68),[u,y+3.06*r,v],leaf,light+.08)
+   }else{
+    const C=at(k+1,1.52,.76),D=at(k,1.52,.76);
+    panelFace(A,B,C,D,leaf,light);
+    face(D,C,at(0,2.06,.23),leaf,light+.2)
+   }
   }
   pen.beginPath();pen.arc(u+r,v+r,r*1.25,0,PI*2);pen.fill()
  }
@@ -3458,6 +3569,24 @@ function terrain(){
    const [u,v]=poly[i],[q,r]=poly[(i+1)%n],A=[u,top,v],B=[q,top,r];
    const shade=.65+.34*abs(q-u)/max(.01,hypot(q-u,r-v));
    panelFace([u,min(base,elevation(u,v))-1,v],[q,min(base,elevation(q,r))-1,r],B,A,wall,shade);
+   // Inset dark openings along long walls near the surveyed landmarks.
+   const len=hypot(q-u,r-v);
+   if(len>4&&h>3.5&&sites.some(([,X,Z])=>hypot(a-X,b-Z)<105)){
+    const bays=clamp(Math.floor(len/3),1,12);
+    const point=(t,H)=>[u+(q-u)*t,H,v+(r-v)*t];
+    for(let j=0;j<bays;j++){
+     const l=(j+.23)/bays,m=(j+.77)/bays;
+     for(let H=top-2.44;H>base+.24;H-=3.4){
+      const L=point(l,H),R=point(m,H),D=point(l,H+1.6),C=point(m,H+1.6);
+      // A small depth bias keeps the frame visible for both polygon windings.
+      for(const P of [L,R,D,C]){
+       const bias=((P[0]-a)*(r-v)-(P[2]-b)*(q-u)>0?.09:-.09)/len;
+       P[0]+=(r-v)*bias;P[2]-=(q-u)*bias
+      }
+      panelFace(L,R,C,D,royal?[.32,.17,.12]:[.19,.29,.31],shade)
+     }
+    }
+   }
   }
   // Fill horizontal spans rather than fanning across concave courtyards.
   const cuts=[...new Set(poly.map(p=>p[1]))].sort((l,r)=>l-r);

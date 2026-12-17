@@ -2366,22 +2366,33 @@ function lantern(x,y,z){
  ring(x,y-.74,z,.035,.035,.3,'e94823')
 }
 // Swept eaves with raised corners, rows of glazed tiles and a capped ridge.
+const trim='937856';
 function roof(x,y,z,w,d,h,col){
  const ridge=max(0,w-d);
  for(let side=0;side<4;side++){
- const a=side%2===0,s=side<2?1:-1,N=Math.ceil((a?w:d)*7);
+ const a=side%2===0,s=side<2?1:-1,N=Math.ceil((a?w:d)*5.8);
  function p(u,v,lift=0){
  let X=(a?u:1)*s,Z=(a?1:u)*s;
  return [x+X*(w*(1-v)+ridge*v),y+h*(.38*v+.62*v*v)+.64*Math.pow(abs(u),5)*(1-v)+lift,z+Z*d*(1-v)]
  }
  for(let i=0;i<N;i++){
  let u=2*i/N-1,b=2*(i+1)/N-1;
- for(let j=0;j<4;j++){
- let v=j/4,t=v+.25;
- quad(p(u,v),p(b,v),p(b,t),p(u,t),col,(i%2?.9:1.06)*(1-j*.045)*(side===1?.8:1))
+ for(let j=0;j<3;j++){
+ let v=j/3,t=(j+1)/3;
+ const m=(u+b)*.5,crest=.048*(1-v*.6),shade=(1-j*.042)*(side===1?.83:1);
+ quad(p(u,v),p(m,v,crest),p(m,t,crest*.85),p(u,t),col,.89*shade);
+ quad(p(m,v,crest),p(b,v),p(b,t),p(m,t,crest*.85),col,1.12*shade)
  }
- quad(p(u,0),p(b,0),p(b,0,-.14),p(u,0,-.14),gold);
- quad(p(u,0,-.14),p(b,0,-.14),[x,y-.25,z],[x,y-.25,z],wood);
+ // Exposed rafter tails and the alternating shadow under the fascia.
+ if(i%2===0){
+  const m=(u+b)*.5,F=p(m,0,-.105),T=p(m,.23,-.18);
+  const U=a?.045:0,V=a?0:.045;
+  const edge=(A,k,y)=>[A[0]+U*k,A[1]+y,A[2]+V*k];
+  quad(edge(F,-1,-.09),edge(F,1,-.09),edge(T,1,-.09),edge(T,-1,-.09),wood,.68);
+  quad(edge(F,-1,-.09),edge(F,1,-.09),edge(F,1,0),edge(F,-1,0),trim,.97);
+ }
+ quad(p(u,0),p(b,0),p(b,0,-.14),p(u,0,-.14),trim);
+ tri(p(u,0,-.14),p(b,0,-.14),[x,y-.25,z],wood);
  }
  for(let j=0;j<8;j++){
  let v=j/8,t=v+.125;
@@ -2392,6 +2403,11 @@ function roof(x,y,z,w,d,h,col){
  for(const s of [-1,1])ring(x+s*ridge,y+h,z,.17,.04,.48,gold)
 }
 const blocks=[];
+// Flush joinery needs only its exposed face, unlike a freestanding post.
+function inlay(x,y,z,w,h,col){
+ const a=x-w*.5,b=x+w*.5;
+ quad([a,y,z],[b,y,z],[b,y+h,z],[a,y+h,z],col)
+}
 function hall(x,z,w,d,floors=1,tile='356568',open=false){
  box(x,.43,z,w+.8,.3,d+.8,stone);
  if(!open)blocks.push([x,z,w/2-.45,d/2-.45]);
@@ -2402,9 +2418,11 @@ function hall(x,z,w,d,floors=1,tile='356568',open=false){
  box(x,y,z,w-1.4,H,d-1.4,red);
  for(const s of [-1,1])for(let i=0;i<n;i++){
  let step=(w-1.45)/n,X=x-w/2+.725+(i+.5)*step,Z=z+s*(d/2-.68);
- box(X,y+.62,Z,step-.15,H-1,.05,'55352c');
- for(let j=-1;j<=1;j++)box(X+j*step*.26,y+.69,Z+s*.035,step*.21,H-1.17,.04,'ffd78b');
- for(let j=1;j<5;j++)box(X,y+.62+(H-1)*j/5,Z+s*.06,step-.12,.045,.04,wood)
+ inlay(X,y+.59,Z+s*.011,step-.09,H-.95,'4c3027');
+ box(X,y+.52,Z+s*.05,step-.03,.085,.19,trim);
+ for(let q=-3;q<=3;q++)inlay(X+q*step*.119,y+.66,Z+s*.095,.032,H-1.13,wood);
+ for(let j=-1;j<=1;j++)inlay(X+j*step*.26,y+.69,Z+s*.055,step*.21,H-1.17,'ffda94');
+ for(let j=1;j<5;j++)inlay(X,y+.62+(H-1)*j/5,Z+s*.082,step-.12,.045,wood)
  }
  }
  for(const s of [-1,1]){
@@ -2413,11 +2431,30 @@ function hall(x,z,w,d,floors=1,tile='356568',open=false){
  let X=x-w/2+w*i/n,Z=z+s*d/2;
  ring(X,y,Z,.14,.12,H,red,8);
  ring(X,y,Z,.21,.18,.24,stone,8);
- box(X,y+H-.39,Z,.56,.22,.56,jade);
- box(X,y+H-.17,Z,.75,.15,.73,gold);
+ // Interleaved bracket arms carry the projecting purlin.
+ const cap=y+H;
+ box(X,cap-.57,Z,.34,.16,.37,wood);
+ box(X,cap-.44,Z+s*.11,.48,.14,.61,jade);
+ box(X,cap-.29,Z+s*.27,.23,.16,.91,wood);
+ for(const q of [-1,1]){
+  const u=X+q*.26;
+  box(u,cap-.26,Z+s*.36,.16,.19,.31,trim);
+  box(u,cap-.09,Z+s*.37,.25,.13,.52,jade)
+ }
+ box(X,cap+.025,Z+s*.55,.87,.12,.22,wood);
+
  if(i===0||i===n)lantern(X,y+H-.32,Z+s*.49)
  }
- box(x,y+H-.24,z+s*d/2,w,.22,.27,jade)
+ box(x,y+H-.24,z+s*d/2,w,.22,.27,jade);
+ const beamZ=z+s*(d/2+.58);
+ box(x,y+H+.12,beamZ,w+.68,.19,.18,wood);
+ for(const h of [.11,.27])inlay(x,y+H+h,beamZ+s*.12,w+.73,.026,trim);
+ for(let j=0;j<n;j++){
+  const cx=x-w*.5+w*(j+.5)/n,Z=beamZ+s*.106;
+  inlay(cx,y+H+.14,Z,w/n*.82,.12,jade);
+  const P=(u,v)=>[cx+u,y+H+.2+v,Z+s*.016];
+  quad(P(-.23,0),P(0,.07),P(.23,0),P(0,-.07),trim)
+ }
  }
  box(x,y+H,z,w+1,.27,d+1,wood);
  box(x,y+H+.2,z,w+1.15,.1,d+1.15,jade);
@@ -2425,13 +2462,48 @@ function hall(x,z,w,d,floors=1,tile='356568',open=false){
  y+=H+1.28;w*=.79;d*=.79;
  }
 }
+// Tapered limb between two joints, with a perpendicular cross section.
+function limb3(A,B,r,t,c,n=5){
+ const dx=B[0]-A[0],dy=B[1]-A[1],dz=B[2]-A[2],l=hypot(dx,dy,dz)||1;
+ const m=hypot(dx,dz),u=m?dz/m:1,v=m?-dx/m:0;
+ function point(P,R,j){
+  const a=j*2*PI/n,H=R*cos(a),V=R*sin(a);
+  return [P[0]+H*u+V*v*dy/l,P[1]+V*m/l,P[2]+H*v-V*u*dy/l]
+ }
+ for(let j=0;j<n;j++)quad(point(A,r,j),point(B,t,j),point(B,t,j+1),point(A,r,j+1),c,.77+.23*sin(j*2*PI/n))
+}
+// Interlocking lobes with shaded undersides and leaf sprays beyond the outline.
+function crown3(x,y,z,r,c,light,phase,leaves){
+ const top=[x+.13*r,y+.7*r,z],base=[x,y-.52*r,z];
+ function rim(i,h){
+  const a=i*PI/3+h*.29,R=r*(.84+.15*sin(phase+3*a)+.09*cos(5*a+phase)-.13*h);
+  return [x+R*cos(a),y+r*(h*.51-.18+.19*sin(phase+2*a)),z+R*sin(a)]
+ }
+ for(let j=0;j<6;j++){
+  const A=rim(j,0),B=rim(j+1,0),C=rim(j+1,1),D=rim(j,1);
+  tri(A,B,base,c,.62);quad(A,B,C,D,c,.86+.11*sin(j+phase));tri(D,C,top,c,1.06+.09*cos(j));
+  if(!leaves)continue;
+  for(let k=0;k<3;k++){
+   const a=phase+2.4*k+j*4.3,P=k===0?A:D;
+   const X=P[0],Y=P[1],Z=P[2],w=r*.071;
+   const end=[X+2.3*w*cos(a),Y+w*(1.7+sin(3*a)),Z+2.3*w*sin(a)];
+   const u=w*sin(a),v=w*cos(a);
+   tri([X-u,Y-w,Z+v],[X+u,Y-w,Z-v],end,k===1?light:c,1+.16*cos(a))
+  }
+ }
+}
 function tree(x,z,r,blossom=false){
- ring(x,.45,z,.19,.11,r*1.95,'684532',7);
- ring(x,.51,z,r*.83,0,.015,'587246',9,.62);
+ const a=sin(x*3.4+z*1.3)*3,foot=[x,.42,z],fork=[x+.14*r*cos(a),.53+r*.83,z+.14*r*sin(a)];
+ limb3(foot,fork,.125*r,.072*r,'654632',7);
+ const colors=blossom?['cc7377','e48d8c','f5a3a1','f8b9aa']:['2e5e45','487b49','557f3d','70974d'];
  for(let j=0;j<7;j++){
- let X=x+cos(j)*r*.62,Z=z+sin(j)*r*.62,Y=r*(1.4+rand()*.85),R=r*(.57+rand()*.44);
- let c=blossom?['ef9094','f9b4a2','ffd3bd'][j%3]:['397657','639445','88a745','397553'][j%4];
- ring(X,Y,Z,R*.45,R,R*.54,c,7);ring(X,Y+R*.54,Z,R,R*.46,R*.56,c,7)
+  const b=a+j*2.4,d=r*(j===6?.12:.67+.21*sin(j*3.7));
+  const y=.52+r*(1.45+.12*j+.38*rand()),R=r*(.54+.3*rand());
+  const head=[x+d*cos(b),y,z+d*sin(b)];
+  const elbow=[fork[0]+.53*d*cos(b+.35),fork[1]+r*(.33+j*.057),fork[2]+.53*d*sin(b+.35)];
+  limb3(fork,elbow,r*.058,r*.038,'60432e',4);
+  limb3(elbow,head,r*.039,.008,'725339',4);
+  crown3(...head,R,colors[(j+1)%4],blossom?'ffe0cc':'9db95b',b,true)
  }
 }
 function lift(h,draw){
@@ -2439,10 +2511,21 @@ function lift(h,draw){
  for(let i=k+1;i<verts.length;i+=6)verts[i]+=h
 }
 function blocked(X,Z){return blocks.some(([x,z,w,d])=>abs(X-x)<w+.22&&abs(Z-z)<d+.22)}
+// Continuous skyline with overlapping ridges and irregular spurs.
 function hills(n,r,c){
- for(let i=0;i<n;i++){
- const a=i*2.4,R=r+rand()*13;
- ring(R*cos(a),0,R*sin(a),12+rand()*12,1+rand()*5,9+rand()*23,c,9)
+ const segments=n*4;
+ function vertex(i,k,band){
+  const a=i*2*PI/segments,p=a+band*.83;
+  const wave=.29*sin(5*p)+.18*cos(11*p)+.11*sin(21*p)+.065*cos(39*p)+.04*sin(67*p);
+  const crest=(.76+wave)*r*(.27+band*.087);
+  const t=k/6,span=r*(.82+band*.33+.41*t+.052*cos(9*p)+.035*sin(23*p+t*4));
+  const fold=.046*r*sin(18*p+2*t)*sin(PI*t);
+  return [span*cos(a),-2+crest*(1-abs(1-1.9*t)**1.38)+fold,span*sin(a)]
+ }
+ for(let b=0;b<2;b++)for(let i=0;i<segments;i++)for(let k=0;k<6;k++){
+  const A=vertex(i,k,b),B=vertex(i+1,k,b),C=vertex(i+1,k+1,b),D=vertex(i,k+1,b);
+  const shade=.76+.13*b+.14*sin(i*.19)+.05*cos(i*2);
+  tri(A,B,C,c,shade);tri(A,C,D,c,shade+.04)
  }
 }
 function sign(x,y,z,label,background='253839'){
@@ -2513,15 +2596,24 @@ for(let s of [-1,1]){
  for(let l=-2;l<=2;l++){
  let X=x+l*1.22,Z=z-s*3.09;
  box(X,y+.64,Z,1.05,1.73,.18,wood);
- for(let m=-1;m<=1;m++)box(X+m*.29,y+.78,Z-s*.13,.23,1.46,.08,(l+k+j)%4?'ffb554':'552f26');
- box(X,y+1.86,Z-s*.2,1.07,.094,.08,wood)
+ for(let m=-1;m<=1;m++)inlay(X+m*.29,y+.78,Z-s*.17,.23,1.46,(l+k+j)%4?'ffb554':'552f26');
+ box(X,y+1.86,Z-s*.2,1.07,.094,.08,wood);
+ for(let h of [.95,1.29,2.16])inlay(X,y+h,Z-s*.22,1.01,.038,'603321');
+ box(X,y+.56,Z-s*.16,1.16,.09,.29,'a57249');
+ for(const q of [-1,1])box(X+.54*q,y+.09,Z-s*.065,.079,2.71,.18,'512918')
  }
+ for(const h of [.18,.38,2.56,2.75])box(x,y+h,z-s*3.063,6.93,.032,.06,'563321');
  if(k){
  const Z=z-s*4.6;
+ for(let j=-4;j<=4;j++)box(x+j*.77,y-.17,Z,.14,.18,3.28,'4a261c');
  box(x,y,Z,7,.18,3.1,cedar);
  box(x,y+.87,Z-s*1.38,7,.15,.16,wood);
  for(let m=-8;m<=8;m++)box(x+.41*m,y,Z-s*1.38,.095,.87,.1,wood)
  }
+ }
+ for(let i=-6;i<=6;i++){
+  const X=x+i*.495;
+  box(X,1.2+n*2.94-.13,z-s*4.7,.089,.12,3.14,'98644a')
  }
  for(let u of [-2.78,2.78]){
  box(x+u,0,z-s*6.12,.21,1.2+n*2.94,.21,wood);
@@ -2560,7 +2652,7 @@ lift(1,()=>hall(13,-16,7,4,1,slate,true));
 pagoda(34,-18,1.21,7,'f6e9cb');blocks.push([34,-18,3,3]);
 for(let s of [-1,1])for(let j=0;j<5;j++)box(-17,1.1-j*.12,s*(10.8-j*.34),2.9,.14,.34,stone);
 for(let [x,z] of [[-31,5],[-9,-6],[4,5],[23,-5],[39,4]])skiff(x,z);
-for(let s of [-1,1])for(let i=0;i<18;i++)ring(i*6-54,0,34*s,10,3,6+rand()*16,'426554',8)
+
 // 沱江边挑出的木廊与斜撑
 for(const s of [-1,1])for(let j=-6;j<=6;j++){
  const x=j*7.1;
@@ -2608,7 +2700,8 @@ void main(){
 }`);
 shader(gl.FRAGMENT_SHADER,(gl.getExtension('OES_standard_derivatives')?'#extension GL_OES_standard_derivatives : enable\n#define HAS_SURFACE\n':'')+`
 precision highp float;
-uniform sampler2D shadeMap;
+uniform sampler2D shadeMap,mirrorMap;
+uniform vec2 mirrorSize;
 uniform vec2 slopeLight;
 uniform float texel;
 float shadeAt(vec3 point){
@@ -2653,14 +2746,35 @@ void main(){
  float dist=length(p-eye);
  if(pass==2.){
  vec2 uv=p.xz;
- float wave=noise(uv*vec2(1.7,13.)+vec2(time*.53,time*.93))*.65+noise(uv*vec2(4.,23.)-time*.62)*.35;
- vec3 lake=mix(vec3(.17,.43,.42),vec3(.065,.16,.31),dusk)+vec3(.23,.25,.21)*(wave-.4);
- float sparkle=pow(max(0.,dot(normalize(p-eye),reflect(sun,vec3(0,1,0)))),16.);
- lake+=vec3(1.,.78,.44)*smoothstep(.68,.87,wave)*(.6+sparkle*2.);
- gl_FragColor=vec4(lake,.39+.31*wave);return;
+ float t=time*.62;
+ float swell=noise(uv*vec2(1.25,3.9)+vec2(t*.28,t));
+ float crossWave=noise(uv*vec2(4.4,11.3)-vec2(t,t*.7));
+ float wave=swell*.61+crossWave*.39;
+ vec2 slope=vec2(sin(uv.y*11.+swell*5.+t*2.)*.027,(wave-.5)*.29);
+ vec3 Nw=normalize(vec3(slope.x,1.,slope.y));
+ vec3 V=normalize(eye-p);
+ float glancing=pow(1.-clamp(dot(Nw,V),0.,1.),3.);
+ vec3 lake=mix(vec3(.17,.43,.42),vec3(.065,.16,.31),dusk);
+ float spark=pow(max(0.,dot(V,reflect(-sun,Nw))),96.);
+ if(mirrorSize.x>0.){
+  vec2 offset=slope*vec2(.11,.34)*(1.-.65*smoothstep(5.,65.,dist));
+  vec3 reflected=texture2D(mirrorMap,gl_FragCoord.xy/mirrorSize+offset).rgb;
+  lake=mix(lake,reflected,.23+.55*glancing);
+ }
+ lake+=vec3(.8,.9,.85)*.12*(wave-.5)+vec3(1.,.82,.49)*spark*.77;
+ gl_FragColor=vec4(lake,1.);return;
  }
  // Fine grain on the nearby stone, timber and plaster.
  float grain=(hash(floor(p.xz*45.+p.y*31.))-.5)*.044*(1.-smoothstep(1.,25.,dist));
+ // Dappled foliage at three spatial scales. Fade the fine pattern at a distance.
+ if((pass==0.||pass==1.)&&p.y>1.15&&dist<56.&&
+    ((c.g>1.06*c.r&&c.g>1.16*c.b)||(c.r>c.g*1.18&&abs(c.g-c.b)<.069&&c.g>.32))){
+  vec2 leaf=vec2(p.x+p.z*.61,p.y-.41*p.z);
+  float clump=noise(leaf*4.8);
+  float spray=noise(leaf*vec2(12.,18.)+clump);
+  float lit=smoothstep(.42,.65,spray+.34*(clump-.5));
+  grain+=((clump-.5)*.17+(lit-.5)*.105)*(1.-smoothstep(10.,56.,dist));
+ }
  float nearDetail=1.-smoothstep(6.,35.,dist);
  if(c.g>c.r*1.08&&c.g>c.b*1.14){
   grain+=(noise(p.xz*2.6)*.12+noise(p.xz*.5)*.08-.1)*(.3+.7*nearDetail);
@@ -2806,6 +2920,38 @@ function castShade(angle,sx,sz){
 }
 
 
+// Lower-resolution planar reflection. Sample it through ripples in the water pass.
+const mirrorBuffer=gl.createFramebuffer(),mirrorTex=gl.createTexture(),mirrorDepth=gl.createRenderbuffer();
+const mirrorSize=gl.getUniformLocation(program,'mirrorSize');
+gl.uniform1i(gl.getUniformLocation(program,'mirrorMap'),1);
+let mirrorW=0,mirrorH=0,mirrorOK=false;
+function reflectScene(draw,end){
+ const k=min(.67,720/max(cv.width,cv.height)),w=max(1,Math.round(cv.width*k)),h=max(1,Math.round(cv.height*k));
+ gl.activeTexture(gl.TEXTURE1);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,mirrorBuffer);
+ if(mirrorW!==w||mirrorH!==h){
+  mirrorW=w;mirrorH=h;
+  gl.bindTexture(gl.TEXTURE_2D,mirrorTex);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,mirrorTex,0);
+  gl.bindRenderbuffer(gl.RENDERBUFFER,mirrorDepth);
+  gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,w,h);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,mirrorDepth);
+  mirrorOK=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE
+ }
+ gl.bindTexture(gl.TEXTURE_2D,dummy);
+ if(mirrorOK){
+  gl.viewport(0,0,w,h);gl.clear(gl.DEPTH_BUFFER_BIT);
+  gl.disable(gl.DEPTH_TEST);draw(3,count+6,6);gl.enable(gl.DEPTH_TEST);
+  draw(1,0,end)
+ }
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,cv.width,cv.height);
+ gl.bindTexture(gl.TEXTURE_2D,mirrorOK?mirrorTex:dummy);
+ gl.activeTexture(gl.TEXTURE0);
+ gl.uniform2f(mirrorSize,mirrorOK?cv.width:0,cv.height)
+}
 function resize(){
  const d=min(devicePixelRatio||1,2,1600/max(innerWidth,innerHeight));
  cv.width=Math.round(innerWidth*d);cv.height=Math.round(innerHeight*d);
@@ -2822,7 +2968,7 @@ function render(X,Y,Z,yaw,pitch,t){
  function draw(pass,start,n){gl.uniform1f(loc.pass,pass);gl.drawArrays(gl.TRIANGLES,start,n)}
  castShade(0,.25/.285,-1/.285);
  gl.disable(gl.DEPTH_TEST);draw(3,count+6,6);
- gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT);draw(1,0,count);
+ gl.enable(gl.DEPTH_TEST);reflectScene(draw,count);
  gl.clear(gl.DEPTH_BUFFER_BIT);gl.enable(gl.BLEND);draw(2,count,6);gl.disable(gl.BLEND);
  draw(0,0,count)
  renderPlayer(draw)
@@ -3294,9 +3440,21 @@ function terrain(){
   if(waterMask[pixel+1]<waterMask[pixel]+14||waterMask[pixel+2]>=waterMask[pixel+1])continue;
   const u=(a-.5)*size,v=(b-.5)*size,y=elevation(u,v),r=1.3+random()*2.1;
   const leaf=[.19+random()*.14,.32+random()*.17,.18+random()*.09];
+  // A shaded skirt and an offset crown give the tree depth from above.
+  const pine=alpine||i%6===0,angle=i*2.4;
+  const at=(j,h,R)=>[u+r*R*cos(j*PI*.4+angle),y+r*h,v+r*R*sin(j*PI*.4+angle)];
   for(let k=0;k<5;k++){
-   const at=j=>[u+r*cos(j*PI*.4),y+r*.45,v+r*sin(j*PI*.4)];
-   face(at(k),at(k+1),[u,y+r*2.5,v],leaf,.75+.35*sin(k*PI*.4))
+   const light=.79+.18*cos(k*PI*.4+angle);
+   const A=at(k,.63,.91),B=at(k+1,.63,.91);
+   face(A,B,[u,y-.24,v],leaf,.64);
+   if(pine){
+    face(A,B,[u,y+2.35*r,v],leaf,light);
+    face(at(k,1.53,.68),at(k+1,1.53,.68),[u,y+3.06*r,v],leaf,light+.08)
+   }else{
+    const C=at(k+1,1.52,.76),D=at(k,1.52,.76);
+    panelFace(A,B,C,D,leaf,light);
+    face(D,C,at(0,2.06,.23),leaf,light+.2)
+   }
   }
   pen.beginPath();pen.arc(u+r,v+r,r*1.25,0,PI*2);pen.fill()
  }
@@ -3344,6 +3502,24 @@ function terrain(){
    const [u,v]=poly[i],[q,r]=poly[(i+1)%n],A=[u,top,v],B=[q,top,r];
    const shade=.65+.34*abs(q-u)/max(.01,hypot(q-u,r-v));
    panelFace([u,min(base,elevation(u,v))-1,v],[q,min(base,elevation(q,r))-1,r],B,A,wall,shade);
+   // Inset dark openings along long walls near the surveyed landmarks.
+   const len=hypot(q-u,r-v);
+   if(len>4&&h>3.5&&sites.some(([,X,Z])=>hypot(a-X,b-Z)<105)){
+    const bays=clamp(Math.floor(len/3),1,12);
+    const point=(t,H)=>[u+(q-u)*t,H,v+(r-v)*t];
+    for(let j=0;j<bays;j++){
+     const l=(j+.23)/bays,m=(j+.77)/bays;
+     for(let H=top-2.44;H>base+.24;H-=3.4){
+      const L=point(l,H),R=point(m,H),D=point(l,H+1.6),C=point(m,H+1.6);
+      // A small depth bias keeps the frame visible for both polygon windings.
+      for(const P of [L,R,D,C]){
+       const bias=((P[0]-a)*(r-v)-(P[2]-b)*(q-u)>0?.09:-.09)/len;
+       P[0]+=(r-v)*bias;P[2]-=(q-u)*bias
+      }
+      panelFace(L,R,C,D,royal?[.32,.17,.12]:[.19,.29,.31],shade)
+     }
+    }
+   }
   }
   // Fill horizontal spans rather than fanning across concave courtyards.
   const cuts=[...new Set(poly.map(p=>p[1]))].sort((l,r)=>l-r);
