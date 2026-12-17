@@ -31,13 +31,23 @@ async function check(browser, id) {
     assert.equal(await page.innerText('#geoName'), '全景');
     await page.tap('#exitGeo');
     await page.tap('#startBtn');
-    if (id === 'gulangyu') {
-      await page.tap('#camera');
-      assert.equal(await page.innerText('#camera'), '跟随视角');
-      await page.tap('#camera');
-      assert.equal(await page.innerText('#camera'), '第一人称');
-    }
+    await page.tap('#fly');
+    assert.equal(await page.innerText('#fly'), '落地');
+    await page.tap('#camera');
+    assert.equal(await page.innerText('#fly'), '鸟瞰');
+    assert.equal(await page.innerText('#camera'), '跟随视角');
+    await page.tap('#camera');
+    assert.equal(await page.innerText('#camera'), '第一人称');
     await page.tap('#openGeo');
+    await page.tap('#allGeo');
+    assert.ok(await page.isVisible(id === 'changan' ? '#cityPlan' : '#geoPin'));
+    await page.tap('#locateGeo');
+    if (id !== 'changan') {
+      await page.tap('#inGeo');
+      const pin = await page.locator('#geoPin').boundingBox();
+      assert.ok(pin && Math.abs(pin.x + pin.width / 2 - 180) < 2);
+      assert.ok(Math.abs(pin.y + pin.height + 14 - 320) < 2);
+    }
     await page.tap('#exitGeo');
     assert.ok(await page.isVisible('#tour'));
     if (id === 'tiananmen' || id === 'greatwall') {
@@ -62,6 +72,10 @@ async function check(browser, id) {
     assert.match(await page.innerText('#speed'), /1\.6/);
     await page.tap('#atlas');
     assert.ok(await page.locator('#sites button').count() >= 6);
+    if (id === 'gulangyu') {
+      assert.equal(await page.locator('#sites button').count(), 7);
+      assert.match(await page.innerText('#sites'), /郑成功/);
+    }
     await page.tap('#resumeBtn');
     await page.keyboard.down('w');
     await page.waitForFunction(() => document.querySelector('#tour').textContent === '导游');

@@ -45,7 +45,7 @@ for ids, tags in ways.values():
     kind = 3 if tags.get("name") == "四十四桥" else 2 if road == "steps" else int(road in ("footway","path"))
     lines.append((ids,kind))
 
-targets = [(269.6,-551.7),(85.4,-496.1),(392.1,-69.6),(-15.4,151.8),(204.6,363.8),(184.3,531.9)]
+targets = [(269.6,-551.7),(85.4,-496.1),(392.1,-69.6),(975.0,213.5),(-15.4,151.8),(204.6,363.8),(184.3,531.9)]
 queue = [min(adj, key=lambda i: math.dist(nodes[i],targets[0]))]
 seen = set(queue)
 for i in queue:
