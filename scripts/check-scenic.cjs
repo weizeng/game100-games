@@ -4,6 +4,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
+const places = require('./scenic/guidebook.json');
 const root = path.resolve(__dirname, '..');
 const games = fs.readdirSync(path.join(root, 'games')).filter(id => {
   const file = path.join(root, 'games', id, 'meta.json');
@@ -50,11 +51,11 @@ async function check(browser, id) {
     }
     await page.tap('#exitGeo');
     assert.ok(await page.isVisible('#tour'));
-    if (id === 'tiananmen' || id === 'greatwall') {
+    if (!places[id].field) {
       await page.tap('#light');
       assert.equal(await page.innerText('#light'), '日景');
       await page.tap('#light');
-      assert.equal(await page.innerText('#light'), '夕阳');
+      assert.equal(await page.innerText('#light'), places[id].twilight ? '夕阳' : '暮色');
     } else {
       await page.tap('#fieldBtn');
       await page.locator('#onSite').evaluate(img => img.decode());

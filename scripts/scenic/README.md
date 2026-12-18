@@ -1,12 +1,13 @@
-# 十景漫游
+# 景区漫游
 
 每款游戏仍由 `games/<id>/index.html` 和 `meta.json` 独立运行。这里只存放构建时内联的共用源码和浏览器测试。
 
 ## 修改画面
 
 - 在游戏 HTML 中编辑地标模型、步行区域、各站取景、实景数据和坐标换算。保留 `SCENIC` 和 `GAME UI` 标记内的生成内容。
+- 桂林的全景模式直接在漫游场景上转动相机。它将市区和兴坪压缩为一条可乘筏的水路，不含实地测绘数据。调整河岸时，模型、导览图、碰撞共用 `bank`。新增景点要同步调整印记点、到站方向和全景环视中心。
 - 在 `places.cjs` 中调整三个封面机位。参数依次是景名、相机 X、高度、Z、水平角、俯仰角、横向移动幅度。角度用弧度。鼓浪屿的八卦楼和日光岩高度以各自地面为基准。
-- `canopy.js`、`leaf-texture.js` 和 `leaves.glsl` 共同生成枝叶。四个水景共用 `shore.js` 和 `water.glsl`，水色由 `sync.cjs` 分别设置。天空和光照在 `sky.glsl`、`light.glsl` 中。
+- `canopy.js`、`leaf-texture.js` 和 `leaves.glsl` 共同生成枝叶。水景共用 `shore.js` 和 `water.glsl`，水色由 `sync.cjs` 分别设置。天空和光照在 `sky.glsl`、`light.glsl` 中。
 - `render.js` 只裁剪静态三角形。修改投影时，渲染和裁剪必须使用同样的水平、垂直缩放系数。阴影、倒影、行人和船头的绘制顺序由各游戏保留。
 
 ## 修改玩法
@@ -28,4 +29,4 @@ node scripts/scenic/render-check.cjs
 node scripts/scenic/render-check.cjs --no-multi
 ```
 
-渲染测试在同一 WebGL 上下文中逐像素比较开关裁剪的画面。顶点统计只取十款各三个基准机位，另外的封面和变焦检查不计入节省比例。帧率需在目标设备上另测。
+渲染测试在同一 WebGL 上下文中逐像素比较开关裁剪的画面。顶点统计只取每款游戏的三个基准机位，另外的封面和变焦检查不计入节省比例。帧率需在目标设备上另测。

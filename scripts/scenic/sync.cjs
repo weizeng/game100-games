@@ -30,6 +30,7 @@ function sync(id, html) {
   block('SKY', source('sky.glsl'));
   block('LIGHT', source('light.glsl'));
   const lakes = {
+    guilin: ['.059,.435,.404', '.065,.19,.29'],
     xihu: ['.095,.445,.49', '.09,.24,.36'],
     yuanmingyuan: ['.115,.39,.405', '.115,.26,.32'],
     fenghuang: ['.14,.385,.37', '.061,.13,.25'],
@@ -43,7 +44,7 @@ function sync(id, html) {
   if (html.includes('// SCENIC CANOPY BEGIN')) {
     block('CANOPY', 'const withNormals=' + place.twilight + ';\n' + source('canopy.js'));
     block('TEXTURE', source('leaf-texture.js'));
-    block('LEAVES', source('leaves.glsl').replace('LEAF_RANGE', place.metres ? '660.' : id === 'xihu' ? '97.' : '149.'));
+    block('LEAVES', source('leaves.glsl').replace('LEAF_RANGE', place.metres ? '660.' : id === 'xihu' ? '97.' : place.modelMap ? '(139.+overview*440.)' : '149.'));
   }
   const symbols = Object.fromEntries(['guide','stop','mute','sound','light','night'].map(k => [k, layout.paths[k]]));
   block('WALK', [
@@ -53,7 +54,7 @@ function sync(id, html) {
   ].join('\n'));
   block('ROUTES', routes.bundle(id));
   if (place.field) block('FIELD', source('field.js'));
-  block('SURVEY', source('survey.js'));
+  if (!place.modelMap) block('SURVEY', source('survey.js'));
   block('FRAME', source('frame.js'));
   const script = html.slice(html.lastIndexOf('<script>') + 8, html.lastIndexOf('</script>'));
   new Script(script, { filename: id + '/index.html' });

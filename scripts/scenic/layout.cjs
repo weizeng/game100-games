@@ -24,6 +24,7 @@ const tool = (id, label, key, extra='') => `<span class="tool">${icon(key)}<butt
 const arrow = (id, label, key) => `<button id="${id}" aria-label="${label}">${icon(key)}</button>`;
 module.exports = function layout(game) {
   const {title, subtitle, seal, total, field, twilight, dark} = game;
+  const overview = game.modelMap ? '山水全景' : '实地鸟瞰';
   return `<div id="play" class="hidden">
 <div class="topbar">
  <button id="atlas" aria-label="导览图与集印进度">${icon('atlas')}导览 <b id="score">0</b><span>/ ${total}</span></button>
@@ -41,7 +42,7 @@ module.exports = function layout(game) {
 <div class="dock">
  ${tool('camera','第一人称','eye')}
  ${tool('fly','鸟瞰','fly')}
- ${tool('openGeo','实地鸟瞰','pin')}
+ ${tool('openGeo',overview,'pin')}
 ${field?' <button id="fieldBtn"><img id="thumb" alt="">实景</button>':''}
  ${tool('takePhoto','拍照','camera')}
 </div>
@@ -55,7 +56,7 @@ ${field?' <button id="fieldBtn"><img id="thumb" alt="">实景</button>':''}
  <button id="continueBtn" class="hidden"></button>
  <button class="btn" id="startBtn">${icon('compass')}<span>开始漫游</span></button>
  <div class="entryLinks">
-  <button id="enterGeo">${icon('atlas')}实地鸟瞰</button>
+  <button id="enterGeo">${icon('atlas')}${overview}</button>
   <button id="about">${icon('book')}游览手册</button>
   <button id="albumBtn">${icon('prints')}相册</button>
  </div>
