@@ -1,13 +1,15 @@
-// Simulate guide movement separately from browser rendering tests in check-scenic.cjs.
+// Simulate guide movement separately from browser rendering tests in scenic/walk-check.cjs.
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 const games = path.resolve(__dirname, '../games');
-const ids = fs.readdirSync(games).filter(id => {
+const allIds = fs.readdirSync(games).filter(id => {
   const meta = path.join(games, id, 'meta.json');
   return fs.existsSync(meta) && JSON.parse(fs.readFileSync(meta)).series === 'heritage3d';
 });
+const ids = process.argv.length>2 ? process.argv.slice(2) : allIds;
+for (const id of ids) assert.ok(allIds.includes(id), 'Unknown scenic game '+id);
 function inspect() {
   start();
   const visits = [];
@@ -16,30 +18,85 @@ function inspect() {
     for (const part of ['body','arm','forearm','thigh','shin','dome']) {
       if (!figure[part]?.length) throw new Error('Missing Blender geometry ' + part);
     }
-    for (let i = 0; i < spots.length; i++) {
-      const path = pathTo(i);
-      if (!path.length) throw new Error('Unreachable ' + spots[i][2]);
-      let length = 0;
-      for (const [a,b] of path) {
-        const d = Math.hypot(x-a,z-b);
-        for (let j=0; j<d; j+=.3) {
-          const u=x+(a-x)*j/d, v=z+(b-z)*j/d;
-          if (blocked(u,v) || ground(u,v)<0) throw new Error('Obstruction at '+[u,v]);
-        }
-        length += d;
-        x=a; z=b;
-      }
-      visits.push(Math.round(length));
-    }
-    start();
   }
+  // A full tour alone can miss broken direct routes and false stamps en route.
+  const spawn = [x,z];
+  let pairs = 0;
+  for (const [x0,z0] of [spawn,...spots]) for (let i=0; i<spots.length; i++) {
+    x=x0;z=z0;
+    if (!guide(i,true)) throw new Error('Unreachable '+spots[i][2]+' from '+[x0,z0]);
+    const expected = routeDistance();
+    let total=0;
+    for (const [a,b] of route) {
+      const d=Math.hypot(a-x,b-z), n=Math.max(1,Math.ceil(d/(verifyStreet?.24:.09)));
+      for (let j=1; j<=n; j++) {
+        const u=x+(a-x)*j/n, v=z+(b-z)*j/n;
+        if (ground(u,v)<0 || (verifyStreet&&blocked(u,v))) throw new Error('Obstruction en route to '+spots[i][2]+' at '+[u,v]+' from '+[x0,z0]);
+      }
+      total+=d;x=a;z=b;
+    }
+    if (!Number.isFinite(total+expected) || Math.abs(total-expected)>.001 || Math.hypot(x-spots[i][0],z-spots[i][1])>.001)
+      throw new Error('Wrong length or endpoint at '+spots[i][2]);
+    pairs++;
+  }
+  start();
+  const advance = () => {
+    clock+=.08; update(.08);
+    if (![x,z,yaw,pitch].every(Number.isFinite) || ground(x,z)<0) throw new Error('Invalid pose at '+[x,z]);
+    if (!tour || routeDistance()<.4) return;
+    const [a,b]=route[0], heading=Math.atan2(a-x,z-b)-yaw;
+    const needle=document.getElementById('bearing').style;
+    const actual=Number.parseFloat(needle.transform.slice(7));
+    const label=document.getElementById('direction').textContent;
+    if (needle.display==='none' || !Number.isFinite(actual) || Math.abs(Math.sin((actual-heading)/2))>.0001
+      || !label.includes(spots[visit][2]) || !label.includes(String(Math.ceil(routeDistance()))))
+      throw new Error('Wrong bearing or distance on the way to '+spots[visit][2]+': '+label);
+  };
+  guide(spots.length-1,true);
+  advance();
+  keys.KeyW=true;
+  advance();
+  keys.KeyW=false;
+  if (tour||route.length||routeDistance()!==0) throw new Error('Manual takeover failed');
+  if (!guide(spots.length-1,true)) throw new Error('Could not resume at a fractional position');
+  document.getElementById('speed').click();
+  if (pace!==1.6) throw new Error('Fast guide unavailable');
+  let previous=routeDistance();
+  for (let i=0; tour&&i<14000; i++) {
+    advance();
+    const distance=routeDistance();
+    if (!Number.isFinite(distance)||distance>previous+.001) throw new Error('Invalid route distance');
+    previous=distance;
+  }
+  if (tour||stamps.size!==1||!stamps.has(spots.length-1)) throw new Error('Unexpected single-stop stamps '+[...stamps]);
+  // Leave for the next missing stamp, save mid-leg and reopen at that exact
+  // point. The guide must skip the collected last stop after relaunch.
+  document.getElementById('tour').click();
+  advance();
+  if (!tour||visit!==0) throw new Error('Wrong destination after a single stop');
+  const saved=[x,z,yaw,pitch,elapsed];
+  pause();
+  document.getElementById('homeBtn').click();
+  document.getElementById('continueBtn').click();
+  if (![x,z,yaw,pitch,elapsed].every((n,i)=>n===saved[i]) || !stamps.has(spots.length-1))
+    throw new Error('Lost mid-route progress');
+  if (!tour) document.getElementById('tour').click();
+  for (let i=0; i<18000 && !finished; i++) {
+    advance();
+    if (tour&&visit===spots.length-1) throw new Error('Returning to a collected stop');
+  }
+  if (!finished||pendingTrip||tour) throw new Error('Resumed tour did not finish cleanly');
+  start();
+  if (stamps.size||tour||pace!==1) throw new Error('Restart left stale guide progress');
   document.getElementById('tour').click();
   for (let i=0; i<18000 && !finished; i++) {
-    clock += .08;
-    update(.08);
-    if (![x,z,yaw,pitch].every(Number.isFinite)) throw new Error('Invalid pose');
+    advance();
+    if (stamps.size>visits.length) {
+      if (!stamps.has(visits.length)) throw new Error('Unordered stamps '+[...stamps]);
+      visits.push(spots[visits.length][2]);
+    }
   }
-  return {score: stamps.size, total: spots.length, finished, visits};
+  return {score: stamps.size, total: spots.length, finished, visits, pairs};
 }
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
@@ -55,7 +112,7 @@ function inspect() {
         const result = await page.evaluate(() => window.inspectTour());
         assert.equal(result.score,result.total);
         assert.ok(result.finished);
-        console.log('PASS',id,result.score,result.visits);
+        console.log('PASS',id,result.score,'stops,',result.pairs,'paths',result.visits.join(' → '));
       } catch (e) {
         failures++;
         console.error('FAIL', id, e.message);

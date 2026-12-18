@@ -1,0 +1,31 @@
+# 十景漫游
+
+每款游戏仍由 `games/<id>/index.html` 和 `meta.json` 独立运行。这里只存放构建时内联的共用源码和浏览器测试。
+
+## 修改画面
+
+- 在游戏 HTML 中编辑地标模型、步行区域、各站取景、实景数据和坐标换算。保留 `SCENIC` 和 `GAME UI` 标记内的生成内容。
+- 在 `places.cjs` 中调整三个封面机位。参数依次是景名、相机 X、高度、Z、水平角、俯仰角、横向移动幅度。角度用弧度。鼓浪屿的八卦楼和日光岩高度以各自地面为基准。
+- `canopy.js`、`leaf-texture.js` 和 `leaves.glsl` 共同生成枝叶。四个水景共用 `shore.js` 和 `water.glsl`，水色由 `sync.cjs` 分别设置。天空和光照在 `sky.glsl`、`light.glsl` 中。
+- `render.js` 只裁剪静态三角形。修改投影时，渲染和裁剪必须使用同样的水平、垂直缩放系数。阴影、倒影、行人和船头的绘制顺序由各游戏保留。
+
+## 修改玩法
+
+`guidebook.json` 存放游览手册和景区配置。`walk.js` 处理暂停与断点续游，`move.js` 处理输入和集印，`routes.cjs` 选择各景区使用的寻路方式。增删或重排景点时注意存档中的印记按站点序号保存，保留既有最佳成绩的键名。照片以 JPEG 存在本机，每个景区最多六张。
+
+修改共用源码后运行 `node scripts/scenic/sync.cjs`。检查差异，按仓库规则给改动的游戏各递增一次版本号，然后运行仓库发布前检查。
+
+## 专项验证
+
+浏览器测试使用与 `scripts/check-game.cjs` 相同的 Playwright 和 Chrome 环境。
+
+```sh
+node scripts/scenic/sync.cjs --check
+node scripts/check-scenic-routes.cjs
+node scripts/check-scenic.cjs
+node scripts/scenic/walk-check.cjs
+node scripts/scenic/render-check.cjs
+node scripts/scenic/render-check.cjs --no-multi
+```
+
+渲染测试在同一 WebGL 上下文中逐像素比较开关裁剪的画面。顶点统计只取十款各三个基准机位，另外的封面和变焦检查不计入节省比例。帧率需在目标设备上另测。
