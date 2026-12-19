@@ -2227,9 +2227,9 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
     </span>
   </div>
   <div class="stagebox"><canvas id="cv"></canvas></div>
-  <p class="hint" id="hint">从己方色块出发画线，绕回自己领地就圈地；轨迹被敌人切断就出局</p>
+  <p class="hint" id="hint">划出领地绕圈收回即占地，切断敌人轨迹赚高分！</p>
 </div>
-<div class="overlay" id="startScr"><h1>🗺️ 圈地争锋</h1><p>从青色己方领地出发画线，绕一圈回到自己颜色就圈地。<br>露出的黄色轨迹被敌人碰上就会出局。<br>用左下角虚拟摇杆或拖动画布瞄准，跟着箭头前进。</p><p id="bestLine"></p><button class="btn" id="startBtn">直接开始</button><button class="btn ghost" id="browseBtn">自由选择</button></div>
+<div class="overlay" id="startScr"><h1>🗺️ 圈地争锋</h1><p>从青色领地出发画线，绕回己方领地即可大片圈地！<br>小心别被敌人切断轨迹，也可主动切断敌人轨迹反杀！<br>用左下角摇杆或直接拖动画布转向，15 关含冲刺 Boss。</p><p id="bestLine"></p><button class="btn" id="startBtn">直接开始</button><button class="btn ghost" id="browseBtn">自由选择</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
@@ -2252,7 +2252,7 @@ function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a
 
 const PK='g100_landgrab_prog',HK='g100_landgrab_hs',MK='g100_landgrab_mute';
 let muted=UI.storageGet(MK)==='1',ac=null;$('muteBtn').textContent=muted?'🔇':'🔊';
-function beep(f,d,type){if(muted)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.value=f;g.gain.setValueAtTime(.12,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){}}
+function beep(f,d,type){if(muted)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.value=f;g.gain.setValueAtTime(.11,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){}}
 $('muteBtn').onclick=()=>{muted=!muted;UI.storageSet(MK,muted?'1':'0');$('muteBtn').textContent=muted?'🔇':'🔊';};
 function loadProg(){try{return JSON.parse(UI.storageGet(PK)||'{}');}catch(e){return{};}}
 function saveProg(p){UI.storageSet(PK,JSON.stringify(p));}
@@ -2261,105 +2261,548 @@ if(!prog.stars)prog.stars={};if(prog.coins==null)prog.coins=0;if(prog.unlock==nu
 if(!prog.seenTut)prog.seenTut=0;
 let best=+UI.storageGet(HK)||0;$('best').textContent=best;$('bestLine').textContent='自由选择 · 已完成 '+Object.values(prog.stars).filter(Boolean).length+' 项';
 const TOTAL=15;
-let state='menu',lvl=1,score=0,sparks=[],last=performance.now(),boss=false;
-const TUT=[['出发','从左下角青色己方领地走到空白处，身后会拖出一条黄色轨迹。'],['圈地成功','把轨迹绕一圈再走回青色领地，圈住的空白就会变成你的地。下面会演示一次完整圈地。'],['别被切断','黄色轨迹还没收回时，被红色敌人碰上就出局。盯紧自己的箭头方向。'],['操作','用左下角大摇杆转向，或在屏幕上拖动瞄准。点顶部可消耗冲刺。']];
+let state='menu',lvl=1,score=0,sparks=[],floats=[],last=performance.now(),boss=false,nowT=0;
+
+const TUT=[
+  ['画圈占地','从青色己方领地出发，绕一圈回到自己颜色即可将圈内区域全部占领！'],
+  ['反杀敌人','敌方 AI 也会主动扩张圈地！撞断敌方露出的轨迹即可淘汰它并赚取 +50 分。'],
+  ['保护轨迹','自己露出的亮黄轨迹千万别被敌人或自己撞断！'],
+  ['操控与冲刺','左下角虚拟摇杆或直接拖动画布控制方向，点右上角「⚡冲刺」加速！']
+];
 const SHOP=[
   {k:'spdLv',name:'移速',max:3,cost(){return 45+(prog.spdLv|0)*30;},desc(){return '移速 +'+((prog.spdLv|0)*8)+'%';}},
   {k:'dashLv',name:'冲刺',max:2,cost(){return 55+(prog.dashLv|0)*40;},desc(){return '冲刺次数 '+(1+(prog.dashLv|0));}},
-  {k:'safeLv',name:'安全岛',max:2,cost(){return 50+(prog.safeLv|0)*40;},desc(){return '中立岛 '+(prog.safeLv|0);}}
+  {k:'safeLv',name:'安全岛',max:2,cost(){return 50+(prog.safeLv|0)*40;},desc(){return '中立安全岛 '+(prog.safeLv|0);}}
 ];
-const GS=20,GW=18,GH=22;const STICK={x:62,y:500,r:36};let grid=[],px=0,py=0,trail=[],alive=true,ai=[],timer=0,dashes=0,angle=0,holding=false,tx=0,ty=0,usingStick=false,demo=null;
+
+const GS=18,GW=18,GH=22;
+const OX=(W-GW*GS)/2,OY=54;
+const STICK={x:64,y:492,r:36};
+const DASH_BTN={x:W-88,y:8,w:78,h:34};
+const CARDINALS=[[1,0],[0,1],[-1,0],[0,-1]];
+
+const TEAM_COL={
+  1:{fill:'#06b6d4',top:'#22d3ee',dark:'#0e7490',trail:'#fde047',glow:'rgba(34,211,238,.5)'},
+  2:{fill:'#e11d48',top:'#fb7185',dark:'#9f1239',trail:'#fda4af',glow:'rgba(251,113,133,.5)'},
+  3:{fill:'#ea580c',top:'#fb923c',dark:'#9a3412',trail:'#fdba74',glow:'rgba(251,146,60,.5)'},
+  4:{fill:'#7c3aed',top:'#a78bfa',dark:'#5b21b6',trail:'#d8b4fe',glow:'rgba(167,139,250,.5)'},
+  9:{fill:'#8b5cf6',top:'#c4b5fd',dark:'#5b21b6',trail:'#fff',glow:'rgba(196,181,253,.4)'}
+};
+
+let grid=[],cellPop=[],px=1,py=GH-2,pvx=1,pvy=GH-2,pdir=[0,-1],wantDir=[0,-1];
+let trail=[],alive=true,ai=[],timer=90,dashes=1,dashT=0,targetPct=0.55;
+let holding=false,tx=0,ty=0,usingStick=false,moveAcc=0,demo=null;
+
 function idx(x,y){return y*GW+x;}
-function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];alive=true;trail=[];timer=90+lvl;$('score').textContent=0;show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);grid=Array(GW*GH).fill(0);dashes=1+(prog.dashLv|0);const home=3;for(let y=GH-home;y<GH;y++)for(let x=0;x<home;x++)grid[idx(x,y)]=1;px=1;py=GH-2;angle=-Math.PI/2;ai=[];const nAi=1+Math.min(2,(lvl/5|0))+(boss?1:0);for(let i=0;i<nAi;i++){const ax=GW-3-i,ay=2+i;for(let yy=ay;yy<ay+2;yy++)for(let xx=ax;xx<ax+2;xx++)if(xx>=0&&xx<GW&&yy>=0&&yy<GH)grid[idx(xx,yy)]=2+i;ai.push({x:ax,y:ay,a:Math.random()*6,trail:[],id:2+i,spd:1.4+lvl*0.05+(boss?0.3:0)});}if(prog.safeLv){for(let k=0;k<(prog.safeLv|0);k++){const sx=4+k*5,sy=10;for(let yy=sy;yy<sy+2;yy++)for(let xx=sx;xx<sx+2;xx++)grid[idx(xx,yy)]=9;}}state='play';last=performance.now();beep(660,.1);$('hint').textContent='从己方色块出发画线，绕回领地就圈地；轨迹被切断就出局 · 冲刺'+dashes;}
-function fillPoly(owner){if(trail.length<3){trail=[];return;}const visited=new Set();const qx=[0],qy=[0];const outside=new Uint8Array(GW*GH);// flood outside from border cells not on trail
-const onTrail=new Set(trail.map(p=>idx(p.x,p.y)));
-const q=[];for(let x=0;x<GW;x++){q.push(idx(x,0));q.push(idx(x,GH-1));}for(let y=0;y<GH;y++){q.push(idx(0,y));q.push(idx(GW-1,y));}while(q.length){const i=q.pop();if(outside[i]||onTrail.has(i))continue;outside[i]=1;const x=i%GW,y=(i/GW)|0;[[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dy])=>{const nx=x+dx,ny=y+dy;if(nx>=0&&nx<GW&&ny>=0&&ny<GH)q.push(idx(nx,ny));});}let gained=0;for(let i=0;i<grid.length;i++){if(!outside[i]&&grid[i]===0){grid[i]=owner;gained++;}}trail=[];score+=gained*2;$('score').textContent=score;beep(900,.1);if(FX)FX.burst(sparks,px*GS,py*GS,'#5ad0ff',12);const own=grid.filter(v=>v===1).length;if(own/(GW*GH)>0.55+lvl*0.01)win();}
-function killPlayer(){alive=false;lose('轨迹被切断');}
-function inStick(p){return Math.hypot(p.x-STICK.x,p.y-STICK.y)<=STICK.r+18;}
-cv.addEventListener('pointerdown',e=>{if(state!=='play'&&state!=='demo')return;e.preventDefault();const p=posOf(e);tx=p.x;ty=p.y;holding=true;usingStick=inStick(p);if(state==='play'&&dashes>0&&p.y<48&&!usingStick){dashes--;toast('冲刺!');beep(1000,.08);}cv.setPointerCapture&&cv.setPointerCapture(e.pointerId);});
-cv.addEventListener('pointermove',e=>{if(!holding)return;const p=posOf(e);tx=p.x;ty=p.y;if(usingStick||inStick(p))usingStick=true;});
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();
+}
+function addFloat(x,y,txt,col){floats.push({x,y,txt,col:col||'#fff',life:1,vy:-36});}
+
+function spawnAI(i,isBossUnit){
+  const corners=[[GW-3,2],[GW-3,GH-3],[2,2]];
+  const [ax,ay]=corners[i%corners.length];
+  for(let yy=ay-1;yy<=ay+1;yy++)for(let xx=ax-1;xx<=ax+1;xx++){
+    if(xx>=0&&xx<GW&&yy>=0&&yy<GH&&grid[idx(xx,yy)]!==1)grid[idx(xx,yy)]=2+i;
+  }
+  const d=CARDINALS[(i+2)%4];
+  return{
+    id:2+i,x:ax,y:ay,vx:ax,vy:ay,
+    dx:d[0],dy:d[1],acc:0,
+    spd:3.6+Math.min(1.6,lvl*0.11)+(isBossUnit?0.6:0),
+    trail:[],loopTarget:6+((i*3+lvl)%6),
+    alive:true,respawnT:0,
+    isBoss:!!isBossUnit,dashCd:6,dashT:0
+  };
+}
+
+function startLevel(n){
+  lvl=Math.max(1,Math.min(TOTAL,n|0||1));
+  boss=lvl%5===0;score=0;sparks=[];floats=[];alive=true;trail=[];
+  timer=85+Math.min(25,lvl*2);dashT=0;moveAcc=0;
+  targetPct=Math.min(0.68,0.48+lvl*0.012);
+  $('score').textContent=0;
+  show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);show('tutScr',false);
+
+  grid=Array(GW*GH).fill(0);
+  cellPop=new Float32Array(GW*GH);
+  dashes=1+(prog.dashLv|0);
+
+  // Player 3x3 starting base at bottom-left
+  for(let y=GH-3;y<GH;y++)for(let x=0;x<3;x++)grid[idx(x,y)]=1;
+  px=1;py=GH-2;pvx=px;pvy=py;pdir=[0,-1];wantDir=[0,-1];
+
+  // Safe neutral islands from shop
+  if(prog.safeLv){
+    for(let k=0;k<(prog.safeLv|0);k++){
+      const sx=6+k*5,sy=10;
+      for(let yy=sy;yy<sy+2;yy++)for(let xx=sx;xx<sx+2;xx++)grid[idx(xx,yy)]=9;
+    }
+  }
+
+  // Active moving AI opponents
+  ai=[];
+  const nAi=Math.min(3,1+Math.floor(lvl/4)+(boss?1:0));
+  for(let i=0;i<nAi;i++){
+    ai.push(spawnAI(i,boss&&i===0));
+  }
+
+  state='play';last=performance.now();beep(660,.09);
+  $('hint').textContent='占领 '+Math.round(targetPct*100)+'% 领地获胜 · 可切断敌方轨迹反杀！';
+}
+
+function fillTerritory(owner,ownerTrail){
+  // Convert trail cells to owner first
+  for(const t of ownerTrail){
+    const ii=idx(t.x,t.y);
+    grid[ii]=owner;
+    cellPop[ii]=1;
+  }
+  // Flood fill from a virtual 1-cell border OUTSIDE the grid so edge-touching territory still encloses properly!
+  const W2=GW+2,H2=GH+2;
+  const out=new Uint8Array(W2*H2);
+  const q=[0];out[0]=1;
+  let head=0;
+  while(head<q.length){
+    const cur=q[head++];
+    const cx=cur%W2,cy=(cur/W2)|0;
+    for(const [dx,dy] of CARDINALS){
+      const nx=cx+dx,ny=cy+dy;
+      if(nx<0||ny<0||nx>=W2||ny>=H2)continue;
+      const ni=ny*W2+nx;
+      if(out[ni])continue;
+      const gx=nx-1,gy=ny-1;
+      if(gx>=0&&gy>=0&&gx<GW&&gy<GH){
+        const v=grid[idx(gx,gy)];
+        if(v===owner||(owner===1&&v===9))continue;
+      }
+      out[ni]=1;q.push(ni);
+    }
+  }
+  let gained=ownerTrail.length;
+  for(let y=0;y<GH;y++)for(let x=0;x<GW;x++){
+    if(!out[(y+1)*W2+(x+1)]){
+      const ii=idx(x,y);
+      if(grid[ii]!==owner&&grid[ii]!==9){
+        grid[ii]=owner;
+        cellPop[ii]=1;
+        gained++;
+      }
+    }
+  }
+  ownerTrail.length=0;
+  if(owner===1&&gained>0){
+    const pts=gained*3;
+    score+=pts;$('score').textContent=score;
+    beep(880,.09);
+    const fx=OX+px*GS+GS/2,fy=OY+py*GS+GS/2;
+    if(FX)FX.burst(sparks,fx,fy,'#22d3ee',Math.min(20,6+gained));
+    addFloat(fx,fy-14,'+'+gained+' 格!','#22d3ee');
+    const own=grid.filter(v=>v===1).length;
+    if(own/(GW*GH)>=targetPct)win();
+  }
+}
+
+function killPlayer(reason){
+  if(!alive)return;
+  alive=false;
+  if(FX)FX.burst(sparks,OX+px*GS+GS/2,OY+py*GS+GS/2,'#fde047',18);
+  lose(reason||'轨迹被切断');
+}
+
+function killAI(a){
+  a.alive=false;a.respawnT=4.5;a.trail=[];
+  score+=50;$('score').textContent=score;
+  const fx=OX+a.x*GS+GS/2,fy=OY+a.y*GS+GS/2;
+  if(FX)FX.burst(sparks,fx,fy,TEAM_COL[a.id].top,18);
+  addFloat(fx,fy-14,'✂ 反杀 +50!','#fde047');
+  toast('✂ 切断敌方轨迹 +50!');
+  beep(960,.11);
+}
+
+function setDirectionFromVector(dx,dy){
+  if(dx*dx+dy*dy<25)return;
+  let nd;
+  if(Math.abs(dx)>Math.abs(dy))nd=dx>0?[1,0]:[-1,0];
+  else nd=dy>0?[0,1]:[0,-1];
+  // Prevent instant 180-degree self-collision when outside home
+  if(trail.length>0&&nd[0]===-pdir[0]&&nd[1]===-pdir[1])return;
+  wantDir=nd;
+}
+
+function inStick(p){return Math.hypot(p.x-STICK.x,p.y-STICK.y)<=STICK.r+20;}
+
+cv.addEventListener('pointerdown',e=>{
+  if(state!=='play'&&state!=='demo')return;
+  e.preventDefault();
+  const p=posOf(e);tx=p.x;ty=p.y;
+  // Check dash button
+  if(state==='play'&&p.x>=DASH_BTN.x-6&&p.x<=DASH_BTN.x+DASH_BTN.w+6&&p.y>=DASH_BTN.y-6&&p.y<=DASH_BTN.y+DASH_BTN.h+6){
+    if(dashes>0&&dashT<=0){
+      dashes--;dashT=3.2;
+      toast('⚡ 极速冲刺 3 秒!');
+      beep(1020,.09);
+    }else if(dashes<=0){
+      toast('冲刺次数已用完');
+    }
+    return;
+  }
+  holding=true;usingStick=inStick(p);
+  if(usingStick)setDirectionFromVector(tx-STICK.x,ty-STICK.y);
+  else setDirectionFromVector(tx-(OX+pvx*GS+GS/2),ty-(OY+pvy*GS+GS/2));
+  cv.setPointerCapture&&cv.setPointerCapture(e.pointerId);
+});
+
+cv.addEventListener('pointermove',e=>{
+  if(!holding)return;
+  const p=posOf(e);tx=p.x;ty=p.y;
+  if(usingStick)setDirectionFromVector(tx-STICK.x,ty-STICK.y);
+  else setDirectionFromVector(tx-(OX+pvx*GS+GS/2),ty-(OY+pvy*GS+GS/2));
+});
 ['pointerup','pointercancel'].forEach(ev=>cv.addEventListener(ev,()=>{holding=false;usingStick=false;}));
-function win(){if(state!=='play')return;state='over';const own=grid.filter(v=>v===1).length;const stars=own>GW*GH*0.7?3:own>GW*GH*0.55?2:1;const prev=prog.stars[lvl]|0;if(stars>prev)prog.stars[lvl]=stars;const gain=30+stars*15+(boss?55:0)+Math.floor(score/10);prog.coins+=gain;if(lvl>=prog.unlock&&lvl<TOTAL)prog.unlock=lvl+1;saveProg(prog);if(score>best){best=score;UI.storageSet(HK,best);$('best').textContent=best;}$('overH').textContent='领地扩张！';$('finalScore').textContent='★'.repeat(stars);$('overText').textContent='关卡 '+lvl+' · +'+gain+'币';show('overScr',true);beep(880,.2);}
-function lose(msg){if(state!=='play')return;state='over';$('overH').textContent='出局';$('finalScore').textContent='💀';$('overText').textContent=(msg||'')+' · 得分 '+score;show('overScr',true);beep(160,.35,'triangle');}
-let moveAcc=0;function update(dt){if(!alive)return;timer-=dt;if(timer<=0){const own=grid.filter(v=>v===1).length;if(own>grid.filter(v=>v>=2&&v<9).length)win();else lose('时间到');return;}const spd=(2.6+(prog.spdLv|0)*0.25)*(dashes>=0?1:1);if(holding){if(usingStick){const dx=tx-STICK.x,dy=ty-STICK.y;if(dx*dx+dy*dy>16)angle=Math.atan2(dy,dx);}else{const ox=(W-GW*GS)/2,oy=36;angle=Math.atan2(ty-(oy+py*GS+GS/2),tx-(ox+px*GS+GS/2));}}moveAcc+=dt*spd;while(moveAcc>0.35){moveAcc-=0.35;const nx=Math.round(px+Math.cos(angle)),ny=Math.round(py+Math.sin(angle));if(nx<0||ny<0||nx>=GW||ny>=GH){angle+=Math.PI;continue;}const cell=grid[idx(nx,ny)];const wasHome=grid[idx(px,py)]===1||grid[idx(px,py)]===9;if(cell!==1&&cell!==9){if(trail.some(t=>t.x===nx&&t.y===ny)){killPlayer();return;}trail.push({x:nx,y:ny});}else if(trail.length){fillPoly(1);}px=nx;py=ny;}
-// AI
-ai.forEach(a=>{a.a+= (Math.random()-0.5)*0.4;const ax=Math.round(a.x+Math.cos(a.a)*a.spd*dt*3),ay=Math.round(a.y+Math.sin(a.a)*a.spd*dt*3);if(ax<0||ay<0||ax>=GW||ay>=GH){a.a+=Math.PI;return;}const c=grid[idx(ax,ay)];if(c!==a.id){if(trail.some(t=>t.x===ax&&t.y===ay)){killPlayer();return;}a.trail.push({x:ax,y:ay});if(a.trail.length>8){a.trail.forEach(t=>{if(grid[idx(t.x,t.y)]===0)grid[idx(t.x,t.y)]=a.id;});a.trail=[];}}a.x=ax;a.y=ay;});}
+
+function win(){
+  if(state!=='play')return;
+  state='over';
+  const own=grid.filter(v=>v===1).length/(GW*GH);
+  const stars=own>=targetPct+0.12?3:(own>=targetPct?2:1);
+  const prev=prog.stars[lvl]|0;if(stars>prev)prog.stars[lvl]=stars;
+  const gain=30+stars*15+(boss?55:0)+Math.floor(score/10);
+  prog.coins+=gain;if(lvl>=prog.unlock&&lvl<TOTAL)prog.unlock=lvl+1;saveProg(prog);
+  if(score>best){best=score;UI.storageSet(HK,best);$('best').textContent=best;}
+  $('overH').textContent='领地称霸！';$('finalScore').textContent='★'.repeat(stars)+'☆'.repeat(3-stars);
+  $('overText').textContent='第 '+lvl+' 关 · 占比 '+Math.round(own*100)+'% · +'+gain+'币';
+  show('overScr',true);beep(880,.2);
+}
+function lose(msg){
+  if(state!=='play')return;
+  state='over';$('overH').textContent='出局';$('finalScore').textContent='💀';
+  $('overText').textContent=(msg||'')+' · 得分 '+score;show('overScr',true);beep(160,.35,'triangle');
+}
+
+function chooseAIDir(a){
+  // Filter valid cardinal moves (inside bounds, no 180 reversal, avoid own trail)
+  const opts=[];
+  for(const [dx,dy] of CARDINALS){
+    if(dx===-a.dx&&dy===-a.dy)continue;
+    const nx=a.x+dx,ny=a.y+dy;
+    if(nx<0||ny<0||nx>=GW||ny>=GH)continue;
+    if(a.trail.some(t=>t.x===nx&&t.y===ny))continue;
+    opts.push([dx,dy,nx,ny]);
+  }
+  if(!opts.length){
+    // Fallback allow any in-bounds cell
+    for(const [dx,dy] of CARDINALS){
+      const nx=a.x+dx,ny=a.y+dy;
+      if(nx>=0&&ny>=0&&nx<GW&&ny<GH)opts.push([dx,dy,nx,ny]);
+    }
+  }
+  if(!opts.length)return [a.dx,a.dy];
+
+  // 1) Opportunistic hunt: if player trail is very close (<=3 cells), go cut it!
+  if(trail.length>0&&a.trail.length<a.loopTarget+2){
+    let bestOpt=null,bestD=4;
+    for(const o of opts){
+      for(const pt of trail){
+        const d=Math.abs(o[2]-pt.x)+Math.abs(o[3]-pt.y);
+        if(d<bestD){bestD=d;bestOpt=o;}
+      }
+    }
+    if(bestOpt)return [bestOpt[0],bestOpt[1]];
+  }
+
+  // 2) If trail is long enough, return home to claim territory!
+  if(a.trail.length>=a.loopTarget){
+    let homeX=a.x,homeY=a.y,bestHD=999;
+    for(let y=0;y<GH;y++)for(let x=0;x<GW;x++){
+      if(grid[idx(x,y)]===a.id){
+        const d=Math.abs(x-a.x)+Math.abs(y-a.y);
+        if(d<bestHD){bestHD=d;homeX=x;homeY=y;}
+      }
+    }
+    let bestOpt=opts[0],bestD=999;
+    for(const o of opts){
+      const d=Math.abs(o[2]-homeX)+Math.abs(o[3]-homeY);
+      if(d<bestD){bestD=d;bestOpt=o;}
+    }
+    return [bestOpt[0],bestOpt[1]];
+  }
+
+  // 3) Expand outward smoothly (prefer continuing straight 70% of the time unless at home)
+  const straight=opts.find(o=>o[0]===a.dx&&o[1]===a.dy);
+  if(straight&&Math.random()<0.68)return [straight[0],straight[1]];
+  // Prefer neutral or enemy cells to carve new territory
+  const nonHome=opts.filter(o=>grid[idx(o[2],o[3])]!==a.id);
+  const pickList=nonHome.length?nonHome:opts;
+  const pick=pickList[(Math.random()*pickList.length)|0];
+  return [pick[0],pick[1]];
+}
+
+function update(dt){
+  nowT+=dt;
+  for(let i=0;i<cellPop.length;i++)if(cellPop[i]>0)cellPop[i]=Math.max(0,cellPop[i]-dt*4);
+  for(let i=floats.length-1;i>=0;i--){
+    const f=floats[i];f.y+=f.vy*dt;f.life-=dt*1.2;
+    if(f.life<=0)floats.splice(i,1);
+  }
+  if(!alive)return;
+
+  timer-=dt;
+  if(timer<=0){
+    const own=grid.filter(v=>v===1).length;
+    const enemy=grid.filter(v=>v>=2&&v<9).length;
+    if(own>enemy)win();else lose('时间到，领地落后');
+    return;
+  }
+
+  if(dashT>0)dashT=Math.max(0,dashT-dt);
+  if(holding){
+    if(usingStick)setDirectionFromVector(tx-STICK.x,ty-STICK.y);
+    else setDirectionFromVector(tx-(OX+pvx*GS+GS/2),ty-(OY+pvy*GS+GS/2));
+  }
+
+  // Player step accumulator
+  const pSpd=(5.4+(prog.spdLv|0)*0.45)*(dashT>0?1.48:1);
+  moveAcc+=dt*pSpd;
+  while(moveAcc>=1){
+    moveAcc-=1;
+    pdir=wantDir;
+    let nx=px+pdir[0],ny=py+pdir[1];
+    if(nx<0||ny<0||nx>=GW||ny>=GH){
+      // Slide neatly along wall instead of dying
+      const alt=CARDINALS.find(([dx,dy])=>{
+        if(dx===-pdir[0]&&dy===-pdir[1])return false;
+        const ax=px+dx,ay=py+dy;
+        return ax>=0&&ay>=0&&ax<GW&&ay<GH&&!trail.some(t=>t.x===ax&&t.y===ay);
+      });
+      if(alt){pdir=wantDir=alt;nx=px+alt[0];ny=py+alt[1];}
+      else break;
+    }
+    px=nx;py=ny;
+    // Check cutting any AI trail!
+    for(const a of ai){
+      if(a.alive&&(a.trail.some(t=>t.x===px&&t.y===py)||(a.x===px&&a.y===py&&a.trail.length>0))){
+        killAI(a);
+      }
+    }
+    const cell=grid[idx(px,py)];
+    if(cell!==1&&cell!==9){
+      if(trail.some(t=>t.x===px&&t.y===py)){killPlayer('撞到自己的轨迹');return;}
+      trail.push({x:px,y:py});
+    }else if(trail.length){
+      fillTerritory(1,trail);
+    }
+  }
+  pvx+=(px-pvx)*Math.min(1,dt*18);
+  pvy+=(py-pvy)*Math.min(1,dt*18);
+
+  // Active AI update with proper step accumulator!
+  for(const a of ai){
+    if(!a.alive){
+      a.respawnT-=dt;
+      if(a.respawnT<=0){
+        const fresh=spawnAI(a.id-2,a.isBoss);
+        Object.assign(a,fresh);
+      }
+      continue;
+    }
+    if(a.isBoss){
+      if(a.dashT>0)a.dashT=Math.max(0,a.dashT-dt);
+      else{
+        a.dashCd-=dt;
+        if(a.dashCd<=0){a.dashT=2.2;a.dashCd=7.5;toast('👑 Boss 冲刺突袭!');beep(320,.1,'sawtooth');}
+      }
+    }
+    const spd=a.spd*(a.dashT>0?1.55:1);
+    a.acc+=dt*spd;
+    while(a.acc>=1){
+      a.acc-=1;
+      const [ndx,ndy]=chooseAIDir(a);
+      a.dx=ndx;a.dy=ndy;
+      const nx=a.x+ndx,ny=a.y+ndy;
+      if(nx<0||ny<0||nx>=GW||ny>=GH)continue;
+      a.x=nx;a.y=ny;
+      // Check if AI cuts player's trail!
+      if(trail.some(t=>t.x===a.x&&t.y===a.y)){
+        killPlayer('轨迹被敌方切断');return;
+      }
+      // Check if AI cuts another AI's trail
+      for(const other of ai){
+        if(other!==a&&other.alive&&other.trail.some(t=>t.x===a.x&&t.y===a.y)){
+          other.alive=false;other.respawnT=4;other.trail=[];
+        }
+      }
+      const c=grid[idx(a.x,a.y)];
+      if(c!==a.id){
+        a.trail.push({x:a.x,y:a.y});
+        // Safety cap so AI always closes loops
+        if(a.trail.length>18)fillTerritory(a.id,a.trail);
+      }else if(a.trail.length){
+        fillTerritory(a.id,a.trail);
+        a.loopTarget=5+((Math.random()*7)|0);
+      }
+    }
+    a.vx+=(a.x-a.vx)*Math.min(1,dt*16);
+    a.vy+=(a.y-a.vy)*Math.min(1,dt*16);
+  }
+}
+
+function drawAvatar(cx,cy,dx,dy,teamCol,hasCrown,isDashing){
+  ctx.save();ctx.translate(cx,cy);
+  if(isDashing){
+    ctx.strokeStyle='#fde047';ctx.lineWidth=3;
+    ctx.beginPath();ctx.arc(0,0,13+Math.sin(nowT*20)*2,0,7);ctx.stroke();
+  }
+  // Soft shadow
+  ctx.fillStyle='rgba(0,0,0,.35)';roundRect(-9,-6,18,18,5);ctx.fill();
+  // Cute beveled square body
+  ctx.fillStyle=teamCol.dark;roundRect(-9,-8,18,18,5);ctx.fill();
+  ctx.fillStyle=teamCol.top;roundRect(-9,-10,18,16,5);ctx.fill();
+  ctx.strokeStyle='#fff';ctx.lineWidth=1.5;roundRect(-9,-10,18,16,5);ctx.stroke();
+  // Directional expressive eyes
+  const ex=dx*2.5,ey=dy*2.2-2;
+  ctx.fillStyle='#fff';
+  ctx.beginPath();ctx.arc(-3.2+ex,ey,2.4,0,7);ctx.arc(3.2+ex,ey,2.4,0,7);ctx.fill();
+  ctx.fillStyle='#0f172a';
+  ctx.beginPath();ctx.arc(-3.2+ex*1.3,ey+dy*0.7,1.2,0,7);ctx.arc(3.2+ex*1.3,ey+dy*0.7,1.2,0,7);ctx.fill();
+  // Crown for leader or Boss
+  if(hasCrown){
+    ctx.fillStyle='#fbbf24';ctx.strokeStyle='#92400e';ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(-6,-11);ctx.lineTo(-7,-18);ctx.lineTo(-2,-14);ctx.lineTo(0,-19);ctx.lineTo(2,-14);ctx.lineTo(7,-18);ctx.lineTo(6,-11);ctx.closePath();
+    ctx.fill();ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawStick(){
   const s=STICK;
   ctx.save();
-  ctx.fillStyle='rgba(8,16,32,.45)';ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,7);ctx.fill();
-  ctx.strokeStyle='rgba(255,255,255,.35)';ctx.lineWidth=3;ctx.stroke();
-  let kx=s.x,ky=s.y;
-  if(holding&&usingStick){const dx=tx-s.x,dy=ty-s.y,m=Math.hypot(dx,dy)||1,cl=Math.min(s.r-16,m);kx=s.x+dx/m*cl;ky=s.y+dy/m*cl;}
-  if(FX)FX.orb(ctx,kx,ky,16,'#19e0ff');else{ctx.fillStyle='#19e0ff';ctx.beginPath();ctx.arc(kx,ky,16,0,7);ctx.fill();}
-  ctx.fillStyle='#fff';ctx.font='bold 10px sans-serif';ctx.textAlign='center';ctx.fillText('摇杆',s.x,s.y+s.r+12);
+  ctx.fillStyle='rgba(15,23,42,.55)';ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,7);ctx.fill();
+  ctx.strokeStyle='rgba(56,189,248,.45)';ctx.lineWidth=2.5;ctx.stroke();
+  let kx=s.x+pdir[0]*14,ky=s.y+pdir[1]*14;
+  if(holding&&usingStick){
+    const dx=tx-s.x,dy=ty-s.y,m=Math.hypot(dx,dy)||1,cl=Math.min(s.r-14,m);
+    kx=s.x+dx/m*cl;ky=s.y+dy/m*cl;
+  }
+  ctx.fillStyle='#22d3ee';ctx.beginPath();ctx.arc(kx,ky,15,0,7);ctx.fill();
+  ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();
   ctx.restore();
 }
-function draw(){if(FX)FX.stage(ctx,W,H,'#14233a','#0b1424');else{ctx.fillStyle='#0b1424';ctx.fillRect(0,0,W,H);}
-  if(state!=='play'&&state!=='pause'&&state!=='demo')return;
-  const ox=(W-GW*GS)/2,oy=36;
-  const cols={0:'#1c2c48',1:'#19e0ff',9:'#c9b6ff',2:'#ff2d6a',3:'#ff8a00',4:'#b8ff3a'};
-  for(let y=0;y<GH;y++)for(let x=0;x<GW;x++){
-    const v=(demo&&demo.grid)?demo.grid[idx(x,y)]:grid[idx(x,y)];
-    ctx.fillStyle=cols[v]||'#f6a';ctx.fillRect(ox+x*GS+1,oy+y*GS+1,GS-2,GS-2);
-  }
-  const tr=demo?demo.trail:trail, qx=demo?demo.px:px, qy=demo?demo.py:py, qang=demo?demo.angle:angle;
-  tr.forEach((t,i)=>{ctx.fillStyle=i===tr.length-1?'#fff8a0':'#ffe14d';ctx.fillRect(ox+t.x*GS+5,oy+t.y*GS+5,GS-10,GS-10);});
-  const hx=ox+qx*GS+GS/2,hy=oy+qy*GS+GS/2,S=UI.sprites;
-  if(S)S.rover(ctx,hx,hy,11.5,{color:'#38bdf8',ang:qang,player:true});
-  else{
-    if(FX)FX.orb(ctx,hx,hy,11,'#ffffff');else{ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(hx,hy,11,0,7);ctx.fill();}
-  }
-  (demo?demo.ai:ai).forEach(a=>{const col=cols[a.id]||'#ff2d6a',ax=ox+a.x*GS+GS/2,ay=oy+a.y*GS+GS/2;
-    if(S)S.rover(ctx,ax,ay,9.5,{color:col,ang:a.a||0,player:false});
-    else{ctx.fillStyle=col;ctx.beginPath();ctx.arc(ax,ay,8,0,7);ctx.fill();}
-  });
-  ctx.fillStyle='#e8f4ff';ctx.font='bold 13px sans-serif';ctx.textAlign='left';
-  if(state!=='demo')ctx.fillText('⏱'+Math.ceil(timer)+'  冲刺'+dashes+(boss?'  👑':'')+'   青=我  黄=轨迹  红/橙=敌',10,22);
-  else {ctx.textAlign='center';ctx.fillStyle='#fff36a';ctx.font='bold 15px sans-serif';ctx.fillText(demo.cap||'演示：绕回领地即可圈地',W/2,22);}
-  if(state==='play'||state==='pause')drawStick();
-  if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);}
-window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);for(let i=0;i<grid.length;i++)if(grid[i]===0)grid[i]=1;win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,score,boss,timer};}};
 
+function draw(){
+  // Crisp modern dark-navy paper.io arena background
+  const bg=ctx.createLinearGradient(0,0,0,H);
+  bg.addColorStop(0,'#0f172a');bg.addColorStop(1,'#1e293b');
+  ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+  if(state!=='play'&&state!=='pause'&&state!=='demo')return;
+
+  // Calculate territory percentages
+  let counts={1:0,2:0,3:0,4:0};
+  for(let i=0;i<grid.length;i++)if(counts[grid[i]]!=null)counts[grid[i]]++;
+  const totalCells=GW*GH;
+  const ownPct=counts[1]/totalCells;
+  let leaderId=1,leaderCnt=counts[1];
+  for(const k of [2,3,4])if(counts[k]>leaderCnt){leaderCnt=counts[k];leaderId=k;}
+
+  // Top HUD: progress bar + timer + Dash button
+  ctx.fillStyle='rgba(15,23,42,.85)';roundRect(10,8,W-106,34,11);ctx.fill();
+  ctx.strokeStyle='rgba(56,189,248,.3)';ctx.lineWidth=1.5;roundRect(10,8,W-106,34,11);ctx.stroke();
+  // Progress bar inside HUD
+  const barX=18,barY=27,barW=W-122,barH=8;
+  ctx.fillStyle='#334155';roundRect(barX,barY,barW,barH,4);ctx.fill();
+  const fillW=Math.min(1,ownPct/targetPct)*barW;
+  ctx.fillStyle='#22d3ee';roundRect(barX,barY,fillW,barH,4);ctx.fill();
+  ctx.fillStyle='#f8fafc';ctx.font='bold 11px sans-serif';ctx.textAlign='left';ctx.textBaseline='middle';
+  ctx.fillText('己方 '+Math.round(ownPct*100)+'% / '+Math.round(targetPct*100)+'%',18,18);
+  ctx.fillStyle='#fde047';ctx.textAlign='right';
+  ctx.fillText('⏱'+Math.ceil(timer)+'s',W-104,18);
+
+  // Dash pill button
+  ctx.fillStyle=dashT>0?'#eab308':(dashes>0?'#0284c7':'#334155');
+  roundRect(DASH_BTN.x,DASH_BTN.y,DASH_BTN.w,DASH_BTN.h,11);ctx.fill();
+  ctx.fillStyle='#fff';ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(dashT>0?'⚡加速中':'⚡冲刺 '+dashes,DASH_BTN.x+DASH_BTN.w/2,DASH_BTN.y+DASH_BTN.h/2);
+
+  // Arena board frame
+  const bw=GW*GS,bh=GH*GS;
+  ctx.fillStyle='#0b1220';roundRect(OX-4,OY-4,bw+8,bh+8,10);ctx.fill();
+  ctx.strokeStyle='rgba(56,189,248,.45)';ctx.lineWidth=2;roundRect(OX-4,OY-4,bw+8,bh+8,10);ctx.stroke();
+
+  // Subtle grid background
+  ctx.fillStyle='#162236';ctx.fillRect(OX,OY,bw,bh);
+  ctx.strokeStyle='rgba(148,163,184,.08)';ctx.lineWidth=1;
+  ctx.beginPath();
+  for(let x=1;x<GW;x++){ctx.moveTo(OX+x*GS,OY);ctx.lineTo(OX+x*GS,OY+bh);}
+  for(let y=1;y<GH;y++){ctx.moveTo(OX,OY+y*GS);ctx.lineTo(OX+bw,OY+y*GS);}
+  ctx.stroke();
+
+  // Beveled territory tiles with pop animation
+  for(let y=0;y<GH;y++)for(let x=0;x<GW;x++){
+    const ii=idx(x,y),v=grid[ii];
+    if(!v)continue;
+    const tc=TEAM_COL[v]||TEAM_COL[2];
+    const pop=cellPop[ii]*2.5;
+    const rx=OX+x*GS,ry=OY+y*GS;
+    ctx.fillStyle=tc.dark;ctx.fillRect(rx+0.5,ry+2.5,GS-1,GS-1);
+    ctx.fillStyle=tc.fill;ctx.fillRect(rx+0.5-pop*0.3,ry+0.5-pop*0.3,GS-1+pop*0.6,GS-3+pop*0.6);
+    ctx.fillStyle=tc.top;ctx.fillRect(rx+1.5,ry+1,GS-3,3);
+  }
+
+  // Draw AI trails
+  for(const a of ai){
+    if(!a.alive||!a.trail.length)continue;
+    const tc=TEAM_COL[a.id];
+    ctx.fillStyle=tc.trail;
+    a.trail.forEach(t=>{
+      roundRect(OX+t.x*GS+3,OY+t.y*GS+3,GS-6,GS-6,4);ctx.fill();
+    });
+  }
+
+  // Draw Player glowing ribbon trail
+  if(trail.length){
+    trail.forEach((t,i)=>{
+      ctx.fillStyle=i===trail.length-1?'#fef9c3':'#fde047';
+      roundRect(OX+t.x*GS+2.5,OY+t.y*GS+2.5,GS-5,GS-5,4);ctx.fill();
+    });
+  }
+
+  // Draw AI avatars
+  for(const a of ai){
+    if(!a.alive)continue;
+    drawAvatar(OX+a.vx*GS+GS/2,OY+a.vy*GS+GS/2,a.dx,a.dy,TEAM_COL[a.id],a.isBoss||leaderId===a.id,a.dashT>0);
+  }
+
+  // Draw Player avatar
+  drawAvatar(OX+pvx*GS+GS/2,OY+pvy*GS+GS/2,pdir[0],pdir[1],TEAM_COL[1],leaderId===1,dashT>0);
+
+  // Virtual joystick
+  if(state==='play'||state==='pause')drawStick();
+
+  // Floating feedback
+  floats.forEach(f=>{
+    ctx.save();ctx.globalAlpha=Math.max(0,Math.min(1,f.life));
+    ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillText(f.txt,f.x+1,f.y+1);
+    ctx.fillStyle=f.col;ctx.fillText(f.txt,f.x,f.y);
+    ctx.restore();
+  });
+
+  if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);
+}
+
+window.__T={
+  go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},
+  win(){if(state!=='play')startLevel(lvl||1);for(let i=0;i<grid.length;i++)if(grid[i]===0)grid[i]=1;win();},
+  lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},
+  state(){return{state,lvl,score,boss,timer,ai:ai.map(a=>({x:a.x,y:a.y,alive:a.alive}))};}
+};
 
 function tutorial(steps,done){
   let i=0;show('tutScr',true);
-  const paint=()=>{$('tutH').textContent=steps[i][0];$('tutP').textContent=steps[i][1];$('tutStep').textContent=(i+1)+'/'+steps.length;$('tutNext').textContent=i===steps.length-1?'观看圈地演示':'下一步';};
+  const paint=()=>{$('tutH').textContent=steps[i][0];$('tutP').textContent=steps[i][1];$('tutStep').textContent=(i+1)+'/'+steps.length;};
   paint();
-  $('tutNext').onclick=()=>{i++;if(i>=steps.length){show('tutScr',false);playLoopDemo(done);}else paint();};
+  $('tutNext').onclick=()=>{i++;if(i>=steps.length){show('tutScr',false);done();}else paint();};
   $('tutSkip').onclick=()=>{show('tutScr',false);done();};
-}
-function playLoopDemo(done){
-  // animated successful loop: leave home, rectangle, return, fill
-  show('startScr',false);show('lvlScr',false);show('overScr',false);show('pauseOv',false);
-  const g=Array(GW*GH).fill(0);
-  for(let y=GH-3;y<GH;y++)for(let x=0;x<3;x++)g[idx(x,y)]=1;
-  const path=[];
-  for(let y=GH-2;y>=8;y--)path.push({x:1,y});
-  for(let x=1;x<=8;x++)path.push({x,y:8});
-  for(let y=8;y<=GH-2;y++)path.push({x:8,y});
-  for(let x=8;x>=1;x--)path.push({x,y:GH-2});
-  demo={grid:g,trail:[],ai:[],px:1,py:GH-2,angle:-Math.PI/2,i:0,path,cap:'看：从青色领地出发绕一圈……',phase:'run'};
-  state='demo';last=performance.now();
-  const iv=setInterval(()=>{
-    if(!demo||state!=='demo'){clearInterval(iv);return;}
-    if(demo.phase==='run'){
-      const p=demo.path[demo.i];
-      if(!p){demo.phase='fill';return;}
-      demo.angle=demo.i?Math.atan2(p.y-demo.py,p.x-demo.px):-Math.PI/2;
-      demo.px=p.x;demo.py=p.y;
-      if(g[idx(p.x,p.y)]!==1)demo.trail.push({x:p.x,y:p.y});
-      demo.i++;
-      if(demo.i===5)demo.cap='黄色是未收回的轨迹，要保护它';
-      if(demo.i===path.length-1)demo.cap='回到青色领地——圈地成功！';
-    }else if(demo.phase==='fill'){
-      for(let y=9;y<=GH-3;y++)for(let x=2;x<=7;x++)if(g[idx(x,y)]===0)g[idx(x,y)]=1;
-      demo.trail=[];demo.cap='空白被圈成你的领地。点击继续开始游戏';demo.phase='done';
-      beep(900,.12);if(FX)FX.burst(sparks,W/2,200,'#19e0ff',16);
-      setTimeout(()=>{if(state==='demo'){demo=null;state='menu';done();}},1600);
-    }
-  },90);
-  cv.addEventListener('pointerdown',function skipDemo(){if(state==='demo'){clearInterval(iv);demo=null;state='menu';done();}},{once:true});
 }
 function nextPlayable(){
   const last=TOTAL;
@@ -2393,18 +2836,15 @@ function openShop(){
   }
 }
 $('browseBtn').onclick=openLevels;
-$('startBtn').onclick=()=>{
-  show('startScr',false);
-  const n=nextPlayable();
-  enter(n,false);
-};$('backStart').onclick=()=>{show('lvlScr',false);show('startScr',true);};
+$('startBtn').onclick=()=>{show('startScr',false);enter(nextPlayable());};
+$('backStart').onclick=()=>{show('lvlScr',false);show('startScr',true);};
 $('shopBtn').onclick=openShop;$('shopBack').onclick=openLevels;
 $('pauseBtn').onclick=()=>{if(state==='play'){state='pause';show('pauseOv',true);}else if(state==='pause'){state='play';last=performance.now();show('pauseOv',false);}};
 $('resumeBtn').onclick=()=>{state='play';last=performance.now();show('pauseOv',false);};
 $('menuBtn').onclick=()=>{show('pauseOv',false);state='menu';openLevels();};
 $('restartBtn').onclick=()=>{show('pauseOv',false);startLevel(lvl);};
 $('againBtn').onclick=()=>startLevel(lvl);
-$('nextBtn').onclick=()=>{const n=lvl+((lvl+1)%5===0?2:1);if(n<=TOTAL)startLevel(n);else openLevels();};
+$('nextBtn').onclick=()=>{const n=lvl+1;if(n<=TOTAL)startLevel(n);else openLevels();};
 $('menu2Btn').onclick=()=>{show('overScr',false);openLevels();};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='play'){state='pause';show('pauseOv',true);}});
 requestAnimationFrame(function frame(t){const dt=Math.min(.05,(t-last)/1000);last=t;if(state==='play'&&typeof update==='function')update(dt);if(typeof draw==='function')draw();requestAnimationFrame(frame);});

@@ -2218,16 +2218,16 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
 <div class="wrap">
   <div class="topbar">
     <span class="title">🔥 火线隔离</span>
-    <span>得分 <b id="score">0</b> · 最佳 <b id="best">0</b></span>
+    <span class="stat">得分 <b id="score">0</b> · 最佳 <b id="best">0</b></span>
     <span class="tools">
       <button class="iconbtn" id="muteBtn" aria-label="音效">🔊</button>
       <button class="iconbtn" id="pauseBtn" aria-label="暂停">⏸</button>
     </span>
   </div>
   <div class="stagebox"><canvas id="cv"></canvas></div>
-  <p class="hint" id="hint">砍出隔离带、点逆风火或洒水，在风向变换中封住山火</p>
+  <p class="hint" id="hint">开辟隔离带、洒水灭火、点逆风火，保卫下方聚落！</p>
 </div>
-<div class="overlay" id="startScr"><h1>🔥 火线隔离</h1><p>沿着林线开辟隔离带，必要时点逆风火或洒水降温。<br>这是封控与隔离，不是炮塔射击。<br>首领关会遇到树冠火或飞火风暴。<br><small style="opacity:.85">v2（Gemini 优化）：新增三大林区地貌、图标化地形、工具高亮与防线闭合提示</small></p><p id="bestLine"></p><button class="btn" id="startBtn">继续挑战</button><button class="btn ghost" id="browseBtn">关卡与成长</button></div>
+<div class="overlay" id="startScr"><h1>🔥 火线隔离</h1><p>在山火蔓延到聚落前，砍出完整隔离带阻断火线！<br>配合洒水扑灭明火、点燃逆风火消耗燃料。<br>留意风向变化，每 5 关迎战树冠火与飞火风暴。</p><p id="bestLine"></p><button class="btn" id="startBtn">直接开始</button><button class="btn ghost" id="browseBtn">自由选择</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
@@ -2235,7 +2235,6 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
 <div class="overlay hidden" id="overScr"><h2 id="overH">过关！</h2><div class="score" id="finalScore">★★★</div><p id="overText"></p><div class="rowbtns"><button class="btn" id="nextBtn">下一关</button><button class="btn ghost" id="againBtn">再玩一次</button><button class="btn ghost" id="menu2Btn">选关</button></div></div>
 <div id="toast"></div>
 <script>
-
 'use strict';
 const PK='g100_firebreak_prog',HK='g100_firebreak_hs',MK='g100_firebreak_mute';
 const TOTAL=16;
@@ -2251,48 +2250,55 @@ function posOf(e){const r=cv.getBoundingClientRect();const t=(e.touches&&e.touch
 function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};}
 function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
 let muted=UI.storageGet(MK)==='1',ac=null;$('muteBtn').textContent=muted?'🔇':'🔊';
-function beep(f,d,type){if(muted)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.value=f;g.gain.setValueAtTime(.12,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){}}
+function beep(f,d,type){if(muted)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.value=f;g.gain.setValueAtTime(.11,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){}}
 $('muteBtn').onclick=()=>{muted=!muted;UI.storageSet(MK,muted?'1':'0');$('muteBtn').textContent=muted?'🔇':'🔊';};
 function loadProg(){try{return JSON.parse(UI.storageGet(PK)||'{}');}catch(e){return{};}}
 function saveProg(p){UI.storageSet(PK,JSON.stringify(p));}
 let prog=loadProg();
 if(!prog.stars)prog.stars={};if(prog.coins==null)prog.coins=0;if(prog.unlock==null)prog.unlock=1;if(!prog.seenTut)prog.seenTut=0;
 let best=+UI.storageGet(HK)||0;$('best').textContent=best;if($('bestLine'))$('bestLine').textContent='解锁 '+prog.unlock+'/'+TOTAL+' · 币 '+prog.coins;
-let state='menu',lvl=1,score=0,sparks=[],last=performance.now(),boss=false,diff=1;
+let state='menu',lvl=1,score=0,sparks=[],last=performance.now(),boss=false,diff=1,nowT=0;
 let hits=[],pointer={down:false,x:0,y:0};
+let fxRings=[],smoke=[],windStreaks=[];
+for(let i=0;i<14;i++)windStreaks.push({x:16+Math.random()*328,y:86+Math.random()*308,len:22+Math.random()*26,spd:55+Math.random()*45,a:0.18+Math.random()*0.25});
+
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();
+}
 function addHit(x,y,w,h,fn){hits.push({x,y,w,h,fn});}
 function inHit(p){for(let i=hits.length-1;i>=0;i--){const h=hits[i];if(p.x>=h.x&&p.x<=h.x+h.w&&p.y>=h.y&&p.y<=h.y+h.h){h.fn(p);return true;}}return false;}
-function tile(x,y,w,h,col,rad){if(FX)FX.tile(ctx,x,y,w,h,col,rad==null?8:rad);else{ctx.fillStyle=col;ctx.fillRect(x,y,w,h);}}
-function orb(x,y,r,col){if(FX)FX.orb(ctx,x,y,r,col);else{ctx.fillStyle=col;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();}}
-function stage(a,b){if(FX)FX.stage(ctx,W,H,a,b);else{ctx.fillStyle=b;ctx.fillRect(0,0,W,H);}}
-function label(t,x,y,col,size,align){ctx.fillStyle=col||'#fff';ctx.font='bold '+(size||13)+'px sans-serif';ctx.textAlign=align||'left';ctx.textBaseline='middle';ctx.fillText(String(t),x,y);}
-function btn(x,y,w,h,text,col,fn){tile(x,y,w,h,col||'#ffcf33',12);label(text,x+w/2,y+h/2,'#3a2200',13,'center');addHit(x,y,w,h,fn);}
-function wrapText(t,x,y,max,lh,col,sz){
-  ctx.fillStyle=col;ctx.font='bold '+sz+'px sans-serif';ctx.textAlign='left';ctx.textBaseline='top';
-  let line='',yy=y;
-  for(const ch of String(t)){const n=line+ch;if(ctx.measureText(n).width>max){ctx.fillText(line,x,yy);line=ch;yy+=lh;}else line=n;}
-  if(line)ctx.fillText(line,x,yy);
+function addScore(n){score+=n;if(score<0)score=0;$('score').textContent=score;}
+function spawnRing(x,y,col,type){fxRings.push({x,y,col,type:type||'ring',t:0});}
+function spawnSmoke(x,y,col,n){
+  for(let i=0;i<n;i++)smoke.push({x:x+(Math.random()-0.5)*22,y:y+(Math.random()-0.5)*14,r:4+Math.random()*6,vy:-18-Math.random()*20,vx:(Math.random()-0.5)*16,col,life:1});
 }
-function addScore(n){score+=n;if(score<0)score=0;$('score').textContent=score;if(FX&&FX.burst)FX.burst(sparks,W/2,80,'#ffd34d',10);}
+
 cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault();cv.setPointerCapture&&cv.setPointerCapture(e.pointerId);const p=posOf(e);pointer.down=true;pointer.x=p.x;pointer.y=p.y;if(typeof onDown==='function')onDown(p,e);else inHit(p);});
-cv.addEventListener('pointermove',e=>{if(!pointer.down||state!=='play')return;const p=posOf(e);pointer.x=p.x;pointer.y=p.y;if(typeof onMove==='function')onMove(p,e);});
-['pointerup','pointercancel'].forEach(ev=>cv.addEventListener(ev,e=>{if(!pointer.down)return;pointer.down=false;const p=posOf(e);if(typeof onUp==='function')onUp(p,e);}));
-function beginPlay(hint){score=0;sparks=[];show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);show('tutScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent=hint;}
+cv.addEventListener('pointermove',e=>{if(!pointer.down||state!=='play')return;const p=posOf(e);pointer.x=p.x;pointer.y=p.y;});
+['pointerup','pointercancel'].forEach(ev=>cv.addEventListener(ev,()=>{pointer.down=false;}));
+function beginPlay(hint){score=0;sparks=[];fxRings=[];smoke=[];show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);show('tutScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent=hint;}
 
-
-const TUT=[["隔离带","把林木砍成空地，火焰就不能顺着燃料走。先在聚落前方切出完整防线。"],["逆风火","在火头前方点燃可控火，提前消耗燃料，但风向不对时会反噬。"],["洒水","直接浇灭正在燃烧的格子。次数有限，留给跳火或树冠火。"],["极端","每 5 关出现树冠火（可跳过隔离带）或飞火风暴。"]];
+const TUT=[
+  ["隔离带","砍伐林木开辟泥土隔离带，火焰无法跨过空地。先在聚落前方切出完整防线！"],
+  ["逆风火","在林木上点燃可控逆风火，立刻消耗燃料变成灰烬，阻断火头前进。"],
+  ["洒水灭火","直接扑灭正在燃烧的火格，水囊次数有限，留给紧急缺口或树冠火！"],
+  ["极端火情","每 5 关出现树冠火（可顺风跳过隔离带）或飞火风暴，务必留足防线。"]
+];
 const SHOP=[
   {k:'actLv',name:'作业班组',max:3,cost(){return 30+(prog.actLv|0)*25;},desc(){return '每回合可多做一次作业';}},
   {k:'waterLv',name:'水囊',max:2,cost(){return 35+(prog.waterLv|0)*25;},desc(){return '洒水次数增加';}},
   {k:'windLv',name:'风哨',max:1,cost(){return 50;},desc(){return '预告下一轮风向';}},
   {k:'cutLv',name:'机具',max:2,cost(){return 40+(prog.cutLv|0)*30;},desc(){return '开辟隔离带可连切邻格';}}
 ];
-const DIRS=[{k:'N',dx:0,dy:-1},{k:'S',dx:0,dy:1},{k:'E',dx:1,dy:0},{k:'W',dx:-1,dy:0}];
-let cols,rows,grid,wind,nextWind,acts,actMax,water,waterMax,tool,turns,turnMax,crown,embers,tickA;
-// grid: 0 empty, 1 fuel, 2 fire, 3 burned, 4 town, 5 rock
+const DIRS=[{k:'N',dx:0,dy:-1,lbl:'北风↑'},{k:'S',dx:0,dy:1,lbl:'南风↓'},{k:'E',dx:1,dy:0,lbl:'东风→'},{k:'W',dx:-1,dy:0,lbl:'西风←'}];
+const GX=16,GY=86,CW=54,CH=44;
+let cols=6,rows=7,grid=[],wind=DIRS[1],nextWind=DIRS[1],acts=3,actMax=3,water=2,waterMax=2,tool='cut',turns=0,turnMax=8,crown=false,embers=false;
+// grid: 0 empty(trench), 1 fuel(forest), 2 fire, 3 burned(ash), 4 town, 5 rock
 function idx(x,y){return y*cols+x;}
 function cell(x,y){if(x<0||y<0||x>=cols||y>=rows)return 5;return grid[idx(x,y)];}
 function setC(x,y,v){grid[idx(x,y)]=v;}
+function tileCenter(x,y){return {x:GX+x*CW+CW/2,y:GY+y*CH+CH/2};}
+
 function pathToTown(){
   const q=[],seen=new Set();
   for(let y=0;y<rows;y++)for(let x=0;x<cols;x++)if(cell(x,y)===2){q.push([x,y]);seen.add(idx(x,y));}
@@ -2308,19 +2314,17 @@ function pathToTown(){
   }
   return false;
 }
-function townBurned(){return grid.some((v,i)=>v===4&&false)||grid.includes(4)===false?false:false;}
 function townOnFire(){
   for(let y=0;y<rows;y++)for(let x=0;x<cols;x++)if(cell(x,y)===2){
     for(const d of DIRS)if(cell(x+d.dx,y+d.dy)===4)return true;
   }
-  for(let i=0;i<grid.length;i++)if(grid[i]===4){
-    // already converted? we convert town to fire on spread
-  }
   return false;
 }
 function count(v){return grid.filter(x=>x===v).length;}
+
 function startLevel(n){
-  lvl=n|0;boss=lvl%5===0;tool='cut';tickA=0;turns=0;
+  lvl=Math.max(1,Math.min(TOTAL,n|0||1));
+  boss=lvl%5===0;tool='cut';turns=0;
   cols=6;rows=7;crown=boss&&(lvl===10||lvl===15);embers=boss&&(lvl===5||lvl===15);
   wind=DIRS[1];nextWind=DIRS[1];
   actMax=3+(prog.actLv|0)-(lvl>=11?1:0);if(lvl===1)actMax=6;
@@ -2333,35 +2337,39 @@ function startLevel(n){
     wind=DIRS[1];nextWind=DIRS[1];
   }else{
     const rng=mulberry32(lvl*907+3);
-    const fy=0,fx=1+((rng()* (cols-2))|0);
+    const fy=0,fx=1+((rng()*(cols-2))|0);
     setC(fx,fy,2);if(lvl>=4)setC(clamp(fx+1,0,cols-1),fy,2);
     const ty=rows-1;for(let x=1;x<cols-1;x++)setC(x,ty,4);
     if(lvl>=6){setC(0,3,5);setC(cols-1,3,5);}
     wind=DIRS[(rng()*4)|0];nextWind=DIRS[(rng()*4)|0];
   }
   diff=lvl*10+(crown?16:0)+(embers?14:0)+(boss?28:0)+Math.round(24-actMax*2)+rows*2;
-  beginPlay(boss?(crown?'树冠火可能跃过空地，要用洒水补口':'飞火会在防线前方新点燃点，及时封住'):'砍出完整隔离带，必要时洒水或点逆风火，别让火烧到聚落');
+  beginPlay(boss?(crown?'树冠火可顺风跃过空地，请用洒水补口':'飞火风暴会在防线前方点燃新火点'):'砍出完整隔离带，闭合后点下方绿色按钮即可过关');
 }
-function spend(){if(acts<=0){toast('本回合作业已用完');return false;}acts--;return true;}
+
+function spend(){if(acts<=0){toast('本回合作业已用完，请点「下回合」');return false;}acts--;return true;}
 function cutAt(x,y){
-  x=x|0;y=y|0;if(cell(x,y)!==1){toast('这里没有燃料');return false;}
+  x=x|0;y=y|0;if(cell(x,y)!==1){toast('只能在林木格开辟隔离带');return false;}
   if(!spend())return false;
   setC(x,y,0);addScore(2);beep(500,.05);
-  if((prog.cutLv|0)>0){for(const d of DIRS){if(cell(x+d.dx,y+d.dy)===1&&(prog.cutLv>=2||d.k===wind.k)){setC(x+d.dx,y+d.dy,0);}}}
+  const c=tileCenter(x,y);spawnRing(c.x,c.y,'#d6a36b','cut');if(FX)FX.burst(sparks,c.x,c.y,'#a16207',8);
+  if((prog.cutLv|0)>0){for(const d of DIRS){if(cell(x+d.dx,y+d.dy)===1&&(prog.cutLv>=2||d.k===wind.k)){setC(x+d.dx,y+d.dy,0);const c2=tileCenter(x+d.dx,y+d.dy);spawnRing(c2.x,c2.y,'#d6a36b','cut');}}}
   return true;
 }
 function waterAt(x,y){
-  x=x|0;y=y|0;if(cell(x,y)!==2){toast('这里没有明火');return false;}
-  if(water<=0){toast('水已用完');return false;}
+  x=x|0;y=y|0;if(cell(x,y)!==2){toast('只能对正在燃烧的火格洒水');return false;}
+  if(water<=0){toast('水囊已用完');return false;}
   if(!spend())return false;
-  water--;setC(x,y,3);addScore(3);beep(880,.06);return true;
+  water--;setC(x,y,3);addScore(3);beep(880,.07);
+  const c=tileCenter(x,y);spawnRing(c.x,c.y,'#38bdf8','water');spawnSmoke(c.x,c.y,'rgba(224,242,254,.85)',7);if(FX)FX.burst(sparks,c.x,c.y,'#38bdf8',12);
+  return true;
 }
 function burnAt(x,y){
-  x=x|0;y=y|0;if(cell(x,y)!==1){toast('只能在燃料上点逆风火');return false;}
+  x=x|0;y=y|0;if(cell(x,y)!==1){toast('只能在林木格点逆风火');return false;}
   if(!spend())return false;
-  setC(x,y,3); // consume fuel without becoming spreading fire if against wind? still burned
-  // backburn succeeds if not downwind of a fire immediately
-  addScore(3);beep(420,.08);return true;
+  setC(x,y,3);addScore(3);beep(420,.08);
+  const c=tileCenter(x,y);spawnRing(c.x,c.y,'#60a5fa','back');spawnSmoke(c.x,c.y,'rgba(251,146,60,.7)',6);if(FX)FX.burst(sparks,c.x,c.y,'#fb923c',10);
+  return true;
 }
 function spreadOnce(){
   const grow=[];
@@ -2369,12 +2377,9 @@ function spreadOnce(){
     for(const d of DIRS){
       const nx=x+d.dx,ny=y+d.dy,v=cell(nx,ny);
       const windBonus=d.k===wind.k;
-      if(v===1&&(windBonus||Math.abs(d.dx)+Math.abs(d.dy)===1)){
-        if(windBonus||true)grow.push([nx,ny,v]);
-      }
+      if(v===1&&(windBonus||Math.abs(d.dx)+Math.abs(d.dy)===1))grow.push([nx,ny,v]);
       if(v===4&&(windBonus||crown))grow.push([nx,ny,v]);
       if(crown&&v===0&&windBonus){
-        // jump one more if fuel behind break
         const n2x=nx+d.dx,n2y=ny+d.dy;
         if(cell(n2x,n2y)===1)grow.push([n2x,n2y,1]);
       }
@@ -2388,7 +2393,7 @@ function spreadOnce(){
   if(embers){
     const rng=mulberry32(lvl*31+turns*17+3);
     const ex=(rng()*cols)|0,ey=clamp(2+((rng()*3)|0),0,rows-2);
-    if(cell(ex,ey)===1)setC(ex,ey,2);
+    if(cell(ex,ey)===1){setC(ex,ey,2);const c=tileCenter(ex,ey);spawnRing(c.x,c.y,'#f97316','back');}
   }
   wind=nextWind;
   const rng=mulberry32(lvl*99+turns*5);
@@ -2405,73 +2410,247 @@ function endTurn(){
   addScore(1);beep(360,.05);return true;
 }
 function confirm(){
-  if(townOnFire()||grid.some((v,i)=>{/*town became fire*/return false;})){lose('聚落已着火');return false;}
-  // check if any town neighbor is fire or path exists
-  if(pathToTown()){toast('火线仍通向聚落');return false;}
+  if(townOnFire()){lose('聚落已着火');return false;}
+  if(pathToTown()){toast('火线仍通向聚落，继续隔离！');return false;}
   addScore(30);win();return true;
 }
 function onDown(p){
-  const gx=16,gy=86,cw=54,ch=44;
-  const x=Math.floor((p.x-gx)/cw),y=Math.floor((p.y-gy)/ch);
+  const x=Math.floor((p.x-GX)/CW),y=Math.floor((p.y-GY)/CH);
   if(x>=0&&y>=0&&x<cols&&y<rows){
     if(tool==='cut')cutAt(x,y);
     else if(tool==='water')waterAt(x,y);
     else burnAt(x,y);
   }else inHit(p);
 }
+
 const BIOMES=[
-  {top:'#123526',bot:'#0c241b',fuel:'#28654e'},
-  {top:'#4a2c12',bot:'#231308',fuel:'#8d4e1f'},
-  {top:'#3a1414',bot:'#180606',fuel:'#5c2b29'}
+  {bgTop:'#0c241d',bgBot:'#071511',grass:'#1b4d38',grassHi:'#246349',tree1:'#15803d',tree2:'#22c55e',tree3:'#4ade80'},
+  {bgTop:'#2a1a0d',bgBot:'#140b05',grass:'#4d3319',grassHi:'#634321',tree1:'#9a3412',tree2:'#c2410c',tree3:'#ea580c'},
+  {bgTop:'#240f12',bgBot:'#100608',grass:'#3f1d22',grassHi:'#54272d',tree1:'#5c2b29',tree2:'#7f3530',tree3:'#a3483f'}
 ];
-function draw(){
-  hits=[];const bm=BIOMES[Math.min(2,((lvl-1)/5)|0)];stage(bm.top,bm.bot);
-  if(state!=='play'&&state!=='pause')return;
-  const wArrow={N:'⬆️',S:'⬇️',E:'➡️',W:'⬅️'}[wind.k]||wind.k;
-  label((boss?'👑 ':'')+'第 '+lvl+' 关 · 风向 '+wArrow,14,18,'#f5fff9',13,'left');
-  label('行动 '+acts+'/'+actMax,346,18,'#ffd34d',12,'right');
-  label('回合 '+turns+'/'+turnMax+'  💧'+water+(crown?'  🌲树冠火':'')+(embers?'  🔥飞火':''),16,40,'#d8ffb0',11,'left');
-  if(prog.windLv)label('下轮 '+({N:'⬆',S:'⬇',E:'➡',W:'⬅'}[nextWind.k]||nextWind.k),250,40,'#fde68a',11,'left');
-  const gx=16,gy=86,cw=54,ch=44;
-  const colMap={0:'#c8dfd2',1:bm.fuel,2:'#ef6b3a',3:'#4a3a32',4:'#f5e6a6',5:'#6b7280'};
-  const icoMap={0:'',1:'🌲',2:'🔥',3:'▪',4:'🏘',5:'🪨'};
-  for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
-    const v=cell(x,y),px=gx+x*cw,py=gy+y*ch;
-    tile(px+2,py+2,cw-4,ch-4,colMap[v],6);
-    label(icoMap[v],px+cw/2,py+ch/2,v===1||v===2?'#fff':'#203f35',v===0?11:15,'center');
+
+function update(dt){
+  nowT+=dt;
+  for(let i=fxRings.length-1;i>=0;i--){
+    fxRings[i].t+=dt*3.2;if(fxRings[i].t>=1)fxRings.splice(i,1);
   }
-  const yb=H-116;
-  const drawTool=(x,txt,col,k)=>{btn(x,yb,78,44,txt,col,()=>{tool=k;});if(tool===k){ctx.strokeStyle='#fff';ctx.lineWidth=2.5;ctx.strokeRect(x+1,yb+1,76,42);}};
-  drawTool(16,'🪓隔离','#86efac','cut');
-  drawTool(100,'💧洒水','#93c5fd','water');
-  drawTool(184,'🔥逆风','#fde68a','back');
-  btn(266,yb,78,44,'⏭回合','#fda4af',endTurn);
+  for(let i=smoke.length-1;i>=0;i--){
+    const s=smoke[i];s.x+=(s.vx+wind.dx*18)*dt;s.y+=(s.vy+wind.dy*10)*dt;s.r+=dt*6;s.life-=dt*1.1;
+    if(s.life<=0)smoke.splice(i,1);
+  }
+  // Ambient smoke from burning cells
+  if(state==='play'&&Math.random()<dt*9){
+    const fires=[];
+    for(let y=0;y<rows;y++)for(let x=0;x<cols;x++)if(cell(x,y)===2)fires.push([x,y]);
+    if(fires.length){
+      const [fx,fy]=fires[(Math.random()*fires.length)|0];
+      const c=tileCenter(fx,fy);
+      smoke.push({x:c.x+(Math.random()-0.5)*14,y:c.y-8,r:3+Math.random()*3,vy:-22-Math.random()*16,vx:wind.dx*24,col:'rgba(100,116,139,.45)',life:0.9});
+    }
+  }
+  // Wind streamlines
+  for(const ws of windStreaks){
+    ws.x+=wind.dx*ws.spd*dt;ws.y+=wind.dy*ws.spd*dt;
+    if(ws.x<GX)ws.x=GX+cols*CW;if(ws.x>GX+cols*CW)ws.x=GX;
+    if(ws.y<GY)ws.y=GY+rows*CH;if(ws.y>GY+rows*CH)ws.y=GY;
+  }
+}
+
+function drawTerrainTile(x,y,v,bm){
+  const px=GX+x*CW,py=GY+y*CH,w=CW-3,h=CH-3,rx=px+1.5,ry=py+1.5;
+  const seed=(x*31+y*17+lvl*7)%97;
+  ctx.save();
+  if(v===1){
+    // Forest terrain with layered pine/oak tree clusters
+    ctx.fillStyle=bm.grass;roundRect(rx,ry,w,h,6);ctx.fill();
+    ctx.fillStyle=bm.grassHi;roundRect(rx+2,ry+2,w-4,h-8,4);ctx.fill();
+    const sway=Math.sin(nowT*2.6+seed)*1.5;
+    const trees=[[rx+13,ry+15,9],[rx+35,ry+14,8.5],[rx+24,ry+26,10.5],[rx+11,ry+30,7.5],[rx+40,ry+29,8]];
+    for(const [tx,ty,tr] of trees){
+      ctx.fillStyle='rgba(0,0,0,.28)';ctx.beginPath();ctx.arc(tx+1.5,ty+2.5,tr,0,7);ctx.fill();
+      ctx.fillStyle=bm.tree1;ctx.beginPath();ctx.arc(tx+sway*0.5,ty,tr,0,7);ctx.fill();
+      ctx.fillStyle=bm.tree2;ctx.beginPath();ctx.arc(tx-1+sway*0.7,ty-1.5,tr*0.74,0,7);ctx.fill();
+      ctx.fillStyle=bm.tree3;ctx.beginPath();ctx.arc(tx-2.5+sway,ty-3,tr*0.42,0,7);ctx.fill();
+    }
+  }else if(v===0){
+    // Dug dirt firebreak trench
+    ctx.fillStyle='#785334';roundRect(rx,ry,w,h,6);ctx.fill();
+    ctx.fillStyle='#a87e51';roundRect(rx+3,ry+3,w-6,h-6,4);ctx.fill();
+    ctx.strokeStyle='rgba(92,56,28,.45)';ctx.lineWidth=1.8;
+    for(let k=0;k<3;k++){
+      ctx.beginPath();ctx.moveTo(rx+8,ry+11+k*10);ctx.lineTo(rx+w-8,ry+11+k*10);ctx.stroke();
+    }
+    // Small pebbles
+    ctx.fillStyle='#d6b995';
+    ctx.beginPath();ctx.arc(rx+14,ry+16,1.6,0,7);ctx.arc(rx+36,ry+26,1.8,0,7);ctx.arc(rx+25,ry+33,1.3,0,7);ctx.fill();
+  }else if(v===2){
+    // Active raging wildfire with flickering multi-tone flames
+    ctx.fillStyle='#3b120c';roundRect(rx,ry,w,h,6);ctx.fill();
+    const glow=ctx.createRadialGradient(rx+w/2,ry+h/2,4,rx+w/2,ry+h/2,26);
+    glow.addColorStop(0,'rgba(251,146,60,.85)');glow.addColorStop(1,'rgba(220,38,38,.1)');
+    ctx.fillStyle=glow;roundRect(rx,ry,w,h,6);ctx.fill();
+    for(let k=0;k<3;k++){
+      const fx=rx+12+k*13,fy=ry+h-8;
+      const fh=16+Math.sin(nowT*14+seed+k*2.1)*5;
+      const wx=wind.dx*4;
+      // Outer orange-red tongue
+      ctx.fillStyle='#ef4444';
+      ctx.beginPath();ctx.moveTo(fx-7,fy);ctx.quadraticCurveTo(fx-5+wx,fy-fh*0.7,fx+wx,fy-fh);ctx.quadraticCurveTo(fx+7+wx,fy-fh*0.6,fx+7,fy);ctx.closePath();ctx.fill();
+      // Mid bright orange
+      ctx.fillStyle='#f97316';
+      ctx.beginPath();ctx.moveTo(fx-5,fy);ctx.quadraticCurveTo(fx-3+wx,fy-fh*0.6,fx+wx*0.7,fy-fh*0.78);ctx.quadraticCurveTo(fx+5+wx,fy-fh*0.5,fx+5,fy);ctx.closePath();ctx.fill();
+      // White-hot core
+      ctx.fillStyle='#fef08a';
+      ctx.beginPath();ctx.moveTo(fx-2.5,fy);ctx.quadraticCurveTo(fx,fy-fh*0.45,fx+2.5,fy);ctx.closePath();ctx.fill();
+    }
+  }else if(v===3){
+    // Blackened smoldering ash with pulsing embers
+    ctx.fillStyle='#1f1b1a';roundRect(rx,ry,w,h,6);ctx.fill();
+    ctx.fillStyle='#2e2826';roundRect(rx+3,ry+3,w-6,h-6,4);ctx.fill();
+    // Charred stumps
+    ctx.fillStyle='#120f0e';
+    ctx.beginPath();ctx.arc(rx+16,ry+18,4,0,7);ctx.arc(rx+34,ry+24,3.5,0,7);ctx.fill();
+    // Pulsing embers
+    const pulse=0.45+0.45*Math.sin(nowT*5+seed);
+    ctx.fillStyle='rgba(251,113,56,'+pulse+')';
+    ctx.beginPath();ctx.arc(rx+18,ry+19,1.8,0,7);ctx.arc(rx+32,ry+14,1.5,0,7);ctx.arc(rx+25,ry+31,1.6,0,7);ctx.fill();
+  }else if(v===4){
+    // Cozy protected settlement / town with roofs & helipad
+    ctx.fillStyle='#2e5e47';roundRect(rx,ry,w,h,6);ctx.fill();
+    ctx.fillStyle='#cbd5e1';ctx.fillRect(rx+6,ry+h/2-2,w-12,4);
+    // Two cute top-down houses
+    const drawHouse=(hx,hy,hw,hh,roof)=>{
+      ctx.fillStyle='rgba(0,0,0,.3)';ctx.fillRect(hx+2,hy+2,hw,hh);
+      ctx.fillStyle='#f8fafc';ctx.fillRect(hx,hy,hw,hh);
+      ctx.fillStyle=roof;ctx.fillRect(hx-1,hy-1,hw+2,hh*0.62);
+      ctx.fillStyle='#fef08a';ctx.fillRect(hx+3,hy+hh-5,4,3);
+    };
+    drawHouse(rx+7,ry+7,17,13,'#dc2626');
+    drawHouse(rx+28,ry+9,16,12,'#2563eb');
+    drawHouse(rx+14,ry+24,18,12,'#d97706');
+  }else{
+    // Faceted rock / cliff ridge
+    ctx.fillStyle='#334155';roundRect(rx,ry,w,h,6);ctx.fill();
+    ctx.fillStyle='#64748b';
+    ctx.beginPath();ctx.moveTo(rx+8,ry+h-6);ctx.lineTo(rx+14,ry+8);ctx.lineTo(rx+32,ry+6);ctx.lineTo(rx+w-6,ry+20);ctx.lineTo(rx+w-10,ry+h-6);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#94a3b8';
+    ctx.beginPath();ctx.moveTo(rx+14,ry+8);ctx.lineTo(rx+32,ry+6);ctx.lineTo(rx+26,ry+20);ctx.lineTo(rx+12,ry+22);ctx.closePath();ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawTacticalBtn(x,y,w,h,ico,txt,col,active,fn){
+  ctx.save();
+  ctx.fillStyle=active?col:'rgba(15,23,42,.82)';
+  roundRect(x,y,w,h,12);ctx.fill();
+  ctx.strokeStyle=active?'#ffffff':col;ctx.lineWidth=active?2.5:1.6;
+  roundRect(x,y,w,h,12);ctx.stroke();
+  ctx.fillStyle=active?'#0f172a':'#f8fafc';
+  ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(ico+' '+txt,x+w/2,y+h/2);
+  ctx.restore();
+  addHit(x,y,w,h,fn);
+}
+
+function draw(){
+  hits=[];
+  const bm=BIOMES[Math.min(2,((lvl-1)/5)|0)];
+  const bg=ctx.createLinearGradient(0,0,0,H);
+  bg.addColorStop(0,bm.bgTop);bg.addColorStop(1,bm.bgBot);
+  ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+
+  // Subtle topographic contour rings
+  ctx.strokeStyle='rgba(255,255,255,.04)';ctx.lineWidth=1.5;
+  for(let r=60;r<=260;r+=50){ctx.beginPath();ctx.arc(W*0.8,H*0.2,r,0,7);ctx.stroke();}
+
+  if(state!=='play'&&state!=='pause')return;
+
+  // Top Tactical Command HUD
+  ctx.fillStyle='rgba(10,18,24,.84)';roundRect(12,8,W-24,68,14);ctx.fill();
+  ctx.strokeStyle='rgba(148,163,184,.25)';ctx.lineWidth=1.5;roundRect(12,8,W-24,68,14);ctx.stroke();
+
+  ctx.fillStyle='#f8fafc';ctx.font='bold 13px sans-serif';ctx.textAlign='left';ctx.textBaseline='middle';
+  ctx.fillText((boss?'👑 ':'')+'第 '+lvl+' 关',22,26);
+
+  // Action point pips
+  ctx.fillStyle='#fde047';ctx.font='bold 12px sans-serif';ctx.textAlign='right';
+  ctx.fillText('⚡行动 '+acts+'/'+actMax,W-22,26);
+
+  // Turn, Water, Wind Compass & Hazard badges
+  ctx.fillStyle='#94a3b8';ctx.font='bold 11px sans-serif';ctx.textAlign='left';
+  ctx.fillText('回合 '+turns+'/'+turnMax+'   💧水 '+water+(crown?'  🌲树冠火':'')+(embers?'  🔥飞火':''),22,54);
+
+  // Wind pill
+  ctx.fillStyle='rgba(56,189,248,.18)';roundRect(W-132,42,110,24,8);ctx.fill();
+  ctx.fillStyle='#7dd3fc';ctx.font='bold 11px sans-serif';ctx.textAlign='center';
+  ctx.fillText(wind.lbl+(prog.windLv?' → '+nextWind.k:''),W-77,54);
+
+  // Map outer tactical frame
+  const mw=cols*CW,mh=rows*CH;
+  ctx.fillStyle='rgba(0,0,0,.45)';roundRect(GX-5,GY-5,mw+10,mh+10,12);ctx.fill();
+  ctx.strokeStyle='rgba(255,255,255,.16)';ctx.lineWidth=1.5;roundRect(GX-5,GY-5,mw+10,mh+10,12);ctx.stroke();
+
+  // Terrain grid
+  for(let y=0;y<rows;y++)for(let x=0;x<cols;x++)drawTerrainTile(x,y,cell(x,y),bm);
+
+  // Animated wind streamlines across the forest
+  ctx.save();
+  ctx.beginPath();roundRect(GX,GY,mw,mh,6);ctx.clip();
+  for(const ws of windStreaks){
+    ctx.strokeStyle='rgba(224,242,254,'+ws.a+')';ctx.lineWidth=1.8;ctx.lineCap='round';
+    ctx.beginPath();ctx.moveTo(ws.x,ws.y);ctx.lineTo(ws.x+wind.dx*ws.len,ws.y+wind.dy*ws.len);ctx.stroke();
+  }
+  ctx.restore();
+
+  // Tool action rings & smoke/steam particles
+  fxRings.forEach(r=>{
+    ctx.save();ctx.globalAlpha=1-r.t;ctx.strokeStyle=r.col;ctx.lineWidth=3;
+    ctx.beginPath();ctx.arc(r.x,r.y,8+r.t*26,0,7);ctx.stroke();ctx.restore();
+  });
+  smoke.forEach(s=>{
+    ctx.save();ctx.globalAlpha=Math.max(0,s.life);ctx.fillStyle=s.col;
+    ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,7);ctx.fill();ctx.restore();
+  });
+
+  // Bottom Tactical Tool Dock (>=44px touch targets)
+  const yb=H-118;
+  drawTacticalBtn(14,yb,80,46,'🪓','隔离','#4ade80',tool==='cut',()=>{tool='cut';beep(520,.04);});
+  drawTacticalBtn(98,yb,80,46,'💧','洒水','#38bdf8',tool==='water',()=>{tool='water';beep(620,.04);});
+  drawTacticalBtn(182,yb,80,46,'🔥','逆风','#fbbf24',tool==='back',()=>{tool='back';beep(460,.04);});
+  drawTacticalBtn(266,yb,80,46,'⏭','回合','#fb7185',false,endTurn);
+
+  // Confirm isolation button
   const safe=!pathToTown();
-  btn(16,H-62,328,48,safe?'✅ 防线已闭合 · 确认隔离':'确认隔离',safe?'#4ade80':'#ffd34d',confirm);
+  const cy=H-60,ch=48;
+  ctx.save();
+  const cGrad=ctx.createLinearGradient(14,cy,14,cy+ch);
+  if(safe){cGrad.addColorStop(0,'#4ade80');cGrad.addColorStop(1,'#16a34a');}
+  else{cGrad.addColorStop(0,'#334155');cGrad.addColorStop(1,'#1e293b');}
+  ctx.fillStyle=cGrad;roundRect(14,cy,W-28,ch,14);ctx.fill();
+  ctx.strokeStyle=safe?'#bbf7d0':'rgba(148,163,184,.35)';ctx.lineWidth=2;roundRect(14,cy,W-28,ch,14);ctx.stroke();
+  ctx.fillStyle=safe?'#052e16':'#cbd5e1';ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(safe?'✅ 防线已闭合 · 确认隔离过关':'防线尚未闭合（继续砍隔离带）',W/2,cy+ch/2);
+  ctx.restore();
+  addHit(14,cy,W-28,ch,confirm);
+
   if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);
 }
-function win(){if(state!=='play')return;const s=water>0&&turns<=3?3:turns<=5?2:1;finishWin(s,40+lvl*3+(boss?30:0),'火线封住');}
+
+function win(){if(state!=='play')return;const s=water>0&&turns<=3?3:turns<=5?2:1;finishWin(s,40+lvl*3+(boss?30:0),'火线成功封控！');}
 function lose(msg){if(state!=='play')return;finishLose(msg||'封控失败');}
 window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},cutAt,waterAt,burnAt,endTurn,confirm,setTool(t){tool=t;},state(){return{state,lvl,score,boss,diff,acts,water,turns,turnMax,wind:wind.k,crown,embers,path:pathToTown(),fires:count(2),town:count(4),grid:grid.slice()};}};
 
-
 function finishWin(stars,gain,title){state='over';show('nextBtn',lvl<TOTAL);$('nextBtn').textContent='下一关';const prev=prog.stars[lvl]|0;if(stars>prev)prog.stars[lvl]=stars;prog.coins+=gain;if(lvl>=prog.unlock&&lvl<TOTAL)prog.unlock=lvl+1;saveProg(prog);if(score>best){best=score;UI.storageSet(HK,best);$('best').textContent=best;}$('overH').textContent=title||'过关！';$('finalScore').textContent='★'.repeat(stars)+'☆'.repeat(Math.max(0,3-stars));$('overText').textContent='第 '+lvl+' 关 · +'+gain+'币 · 得分 '+score;show('overScr',true);beep(880,.22);}
 function finishLose(msg){state='over';show('nextBtn',false);$('overH').textContent='失败';$('finalScore').textContent=Math.floor(score);$('overText').textContent=(msg||'')+' · 得分 '+score;show('overScr',true);beep(160,.35,'triangle');}
+
 function tutorial(steps,done){let i=0;show('tutScr',true);const paint=()=>{$('tutH').textContent=steps[i][0];$('tutP').textContent=steps[i][1];$('tutStep').textContent=(i+1)+'/'+steps.length;};paint();$('tutNext').onclick=()=>{i++;if(i>=steps.length){show('tutScr',false);done();}else paint();};$('tutSkip').onclick=()=>{show('tutScr',false);done();};}
-function nextPlayable(){
-  const last=Math.min(TOTAL,Math.max(1,prog.unlock|0));
-  for(let n=1;n<=last;n++)if(!prog.stars[n])return n;
-  return last;
-}
-function openLevels(){state='menu';show('startScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('tutScr',false);show('lvlScr',true);$('lvlInfo').textContent='解锁 '+prog.unlock+'/'+TOTAL+' · 币 '+prog.coins;const g=$('lvgrid');g.innerHTML='';for(let i=1;i<=TOTAL;i++){const b=document.createElement('button');b.className='btn lvl';const locked=i>prog.unlock&&!prog.stars[i];const st=prog.stars[i]|0;b.innerHTML=locked?'🔒':((i%5===0?'👑':'')+i+'<small>'+'★'.repeat(st)+'</small>');b.disabled=locked;if(i===nextPlayable()){b.style.outline='2px solid currentColor';b.style.outlineOffset='-3px';}if(!locked)b.onclick=()=>enter(i);g.appendChild(b);}}
+function nextPlayable(){for(let n=1;n<=TOTAL;n++)if(!prog.stars[n])return n;return TOTAL;}
+function openLevels(){state='menu';show('startScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('tutScr',false);show('lvlScr',true);$('lvlInfo').textContent='任选 · 建议第 '+nextPlayable()+'关 · 已完成 '+Object.values(prog.stars).filter(Boolean).length+'/'+TOTAL+' · 金币 '+(prog.coins||0);const g=$('lvgrid');g.innerHTML='';for(let i=1;i<=TOTAL;i++){const b=document.createElement('button');b.className='btn lvl';const st=prog.stars[i]|0;b.innerHTML=(i%5===0?'✦':'')+i+'<small>'+'★'.repeat(st)+'</small>';if(i===nextPlayable()){b.style.outline='2px solid currentColor';b.style.outlineOffset='-3px';}b.onclick=()=>enter(i);g.appendChild(b);}}
 function enter(n){const go=()=>startLevel(n);if(!prog.seenTut){prog.seenTut=1;saveProg(prog);tutorial(TUT,go);}else go();}
 function openShop(){show('lvlScr',false);show('shopScr',true);$('coinLine').textContent='金币：'+prog.coins;const box=$('shopList');box.innerHTML='';for(const it of SHOP){if(prog[it.k]==null)prog[it.k]=0;const row=document.createElement('div');row.className='row';row.innerHTML='<div><b>'+it.name+'</b><br><small>'+it.desc()+'</small></div>';const b=document.createElement('button');b.className='btn';const maxed=prog[it.k]>=it.max;const cost=it.cost();b.textContent=maxed?'满级':cost+'币';b.disabled=maxed||prog.coins<cost;b.onclick=()=>{prog.coins-=cost;prog[it.k]++;saveProg(prog);beep(900,.1);openShop();};row.appendChild(b);box.appendChild(row);}}
 $('browseBtn').onclick=openLevels;
-$('startBtn').onclick=()=>{
-  show('startScr',false);
-  const n=nextPlayable();
-  enter(n,false);
-};$('backStart').onclick=()=>{show('lvlScr',false);show('startScr',true);};
+$('startBtn').onclick=()=>{show('startScr',false);enter(nextPlayable());};
+$('backStart').onclick=()=>{show('lvlScr',false);show('startScr',true);};
 $('shopBtn').onclick=openShop;$('shopBack').onclick=openLevels;
 $('pauseBtn').onclick=()=>{if(state==='play'){state='pause';show('pauseOv',true);}else if(state==='pause'){state='play';last=performance.now();show('pauseOv',false);}};
 $('resumeBtn').onclick=()=>{state='play';last=performance.now();show('pauseOv',false);};

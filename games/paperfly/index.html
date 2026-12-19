@@ -2236,7 +2236,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   </div>
   <div class="subbar"><span id="goalLbl">滑翔</span><div class="prog"><i id="progI"></i></div><span id="infoT"></span></div>
   <div class="stagebox" id="box"><canvas id="cv"></canvas></div>
-  <div class="hint">上下拖动控制高度 · 躲开飞鸟飞远</div>
+  <div class="hint">上下拖动滑翔 · 穿风环冲刺 · 乘热气流与擦身连击</div>
 </div>
 <div class="overlay" id="startScr"><h1>🛩️ 纸飞机</h1><p id="startP">上下拖动调整滑翔高度，躲开飞鸟，尽量飞得更远。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始经典模式</button><button class="btn ghost" id="levelsBtn">闯关挑战</button></div>
 <div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
@@ -2389,67 +2389,456 @@ const Kit=(function(){
 
 const W=360,H=420;
 const cv=$('cv'),ctx=cv.getContext('2d');if(FX)FX.hidpi(cv,ctx,W,H);else{cv.width=W;cv.height=H;}
+
 const LV=[
- {need:220,spd:110,rate:1.5},{need:260,spd:120,rate:1.35},{need:300,spd:130,rate:1.25},{need:340,spd:140,rate:1.15},
- {boss:{name:'鸟群风暴',need:300,spd:150,rate:.7}},
- {need:380,spd:155,rate:1.05},{need:420,spd:165,rate:.95},{need:460,spd:175,rate:.9},{need:500,spd:185,rate:.85},
- {boss:{name:'双翼狂潮',need:420,spd:190,rate:.55}},
- {need:540,spd:195,rate:.8},{need:580,spd:205,rate:.75},{need:620,spd:215,rate:.7},{need:660,spd:225,rate:.65},
- {boss:{name:'终末鸟墙',need:520,spd:240,rate:.4}}
+ {need:220,spd:115,rate:1.45},{need:260,spd:125,rate:1.32},{need:300,spd:135,rate:1.22},{need:340,spd:145,rate:1.12},
+ {boss:{name:'鸟群风暴',need:300,spd:158,rate:.72}},
+ {need:380,spd:160,rate:1.02},{need:420,spd:170,rate:.94},{need:460,spd:180,rate:.88},{need:500,spd:190,rate:.82},
+ {boss:{name:'双翼狂潮',need:420,spd:198,rate:.58}},
+ {need:540,spd:200,rate:.78},{need:580,spd:210,rate:.72},{need:620,spd:220,rate:.68},{need:660,spd:230,rate:.62},
+ {boss:{name:'终末鸟墙',need:520,spd:245,rate:.46}}
 ];
-let L,pl,birds,ty,lives,score,ended,raf=0,last=0,fast=1,need,dist,spawnT,boss,shield,sparks,glide;
-function start(i){L=LV[i];score=0;ended=false;birds=[];dist=0;spawnT=0;sparks=[];lives=3+Kit.up('life');shield=Kit.up('shield');
-  const b=L.boss||L;need=b.need;glide=1+Kit.up('glide')*.15;pl={x:70,y:H/2,r:12};ty=pl.y;
-  boss=L.boss?{name:L.boss.name}:null;hud();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);}
+
+const SKIES=[
+  {top:'#1d8cf8',mid:'#5cc6ff',bot:'#c7ecff',sun:'#fff7c2',m1:'#5f9bc9',m2:'#3b72a3'},
+  {top:'#2b5ea8',mid:'#f59e56',bot:'#fde2a6',sun:'#fff1b8',m1:'#8a6d9c',m2:'#5d4775'},
+  {top:'#1e295e',mid:'#c95b7a',bot:'#f7b28b',sun:'#ffd6a5',m1:'#57426b',m2:'#35274a'}
+];
+
+const BG_CLOUDS=Array.from({length:8},(_,i)=>({
+  x:(i*65+15)%W,y:34+(i%5)*62,w:56+(i%3)*26,spd:0.18+(i%3)*0.12,a:0.35+(i%3)*0.15
+}));
+const BG_BALLOONS=Array.from({length:3},(_,i)=>({
+  x:90+i*125,y:85+i*75,col:['#fb7185','#fbbf24','#34d399'][i],ph:i*2.1
+}));
+
+let L,pl,birds,ringsObj,thermals,starsObj,ty,lives,score,ended,raf=0,last=0,fast=1,need,dist,spawnT,ringT,thermT,starT;
+let boss,shield,sparks,glide,clock=0,inv=0,dashT=0,combo=0,comboT=0,hitFlash=0,shakeT=0,dragging=false;
+let ribbonA=[],ribbonB=[],pops=[],burstRings=[];
+
+function start(i){
+  L=LV[i];score=0;ended=false;birds=[];ringsObj=[];thermals=[];starsObj=[];sparks=[];pops=[];burstRings=[];
+  ribbonA=[];ribbonB=[];
+  dist=0;spawnT=0.4;ringT=1.4;thermT=2.6;starT=1.8;
+  inv=0;dashT=0;combo=0;comboT=0;hitFlash=0;shakeT=0;dragging=false;
+  lives=3+Kit.up('life');shield=Kit.up('shield');
+  const b=L.boss||L;need=b.need;glide=1+Kit.up('glide')*.15;
+  pl={x:76,y:H/2,vy:0,r:11,ang:0};ty=pl.y;
+  boss=L.boss&&!Kit.classic?{name:L.boss.name}:null;
+  hud();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);
+}
+
 function pos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
-cv.addEventListener('pointerdown',e=>{e.preventDefault();if(Kit.state!=='play'||ended)return;ty=pos(e).y;Kit.sfx('tap');});
-cv.addEventListener('pointermove',e=>{if(Kit.state!=='play'||ended)return;if(e.buttons||e.pressure)ty=pos(e).y;});
-function upd(dt){if(ended)return;const b=L.boss||L;
-  pl.y+=(ty-pl.y)*Math.min(1,8*glide*dt);pl.y=Math.max(pl.r,Math.min(H-pl.r,pl.y));
-  dist+=b.spd*dt*glide;score=dist|0;
-  spawnT+=dt;if(spawnT>=b.rate){spawnT=0;birds.push({x:W+20,y:30+Math.random()*(H-60),vy:(Math.random()-.5)*40,r:11});}
-  for(const bd of birds){bd.x-=b.spd*1.5*dt;bd.y+=bd.vy*dt;
-    if(Math.hypot(bd.x-pl.x,bd.y-pl.y)<pl.r+bd.r){if(shield>0){shield--;bd.x=-99;Kit.toast('护盾！');Kit.sfx('bad');}
-      else return endLv(false,'撞到飞鸟');}}
-  birds=birds.filter(bd=>bd.x>-30);
-  if(!Kit.classic&&dist>=need)return endLv(true);hud();}
+cv.addEventListener('pointerdown',e=>{e.preventDefault();if(Kit.state!=='play'||ended)return;dragging=true;ty=Math.max(20,Math.min(H-20,pos(e).y));});
+cv.addEventListener('pointermove',e=>{if(!dragging||Kit.state!=='play'||ended)return;ty=Math.max(20,Math.min(H-20,pos(e).y));});
+cv.addEventListener('pointerup',()=>{dragging=false;});cv.addEventListener('pointercancel',()=>{dragging=false;});
+
+function addPop(x,y,txt,c){pops.push({x,y,txt,c:c||'#fff',t:0.85});}
+function addRingFx(x,y,r,c){burstRings.push({x,y,r,t:0.35,m:0.35,c});}
+function addSparks(x,y,c,n){
+  for(let i=0;i<(n||10);i++){
+    const a=Math.random()*Math.PI*2,sp=35+Math.random()*100;
+    sparks.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,r:2+Math.random()*2.2,col:c,life:0.38+Math.random()*0.2,t:0});
+  }
+}
+
+function curBaseSpd(){
+  const b=L.boss||L;
+  if(Kit.classic)return Math.min(275,120+dist*0.095);
+  return b.spd;
+}
+function curSpawnRate(){
+  const b=L.boss||L;
+  if(Kit.classic)return Math.max(0.42,1.35-dist*0.00055);
+  return b.rate;
+}
+
+function spawnBird(){
+  const r=Math.random();
+  let kind='swallow',rad=11,vy=(Math.random()-0.5)*36,spdMul=1.42;
+  if(r<0.24){kind='hawk';rad=14;vy=(Math.random()<0.5?1:-1)*(45+Math.random()*35);spdMul=1.55;}
+  else if(r<0.42){kind='gust';rad=16;vy=0;spdMul=1.18;}
+  birds.push({x:W+28,y:34+Math.random()*(H-68),vy,r:rad,kind,spdMul,ph:Math.random()*6.28,nearDone:false});
+}
+
+function spawnRing(){
+  ringsObj.push({x:W+30,y:68+Math.random()*(H-136),r:26,hit:false,ph:Math.random()*6.28});
+}
+
+function spawnThermal(){
+  thermals.push({x:W+40,w:42,hitCd:0,ph:Math.random()*6.28});
+}
+
+function spawnStarArc(){
+  const cy=75+Math.random()*(H-150);
+  const amp=(Math.random()<0.5?1:-1)*(24+Math.random()*22);
+  for(let k=0;k<5;k++){
+    starsObj.push({x:W+24+k*28,y:Math.max(30,Math.min(H-30,cy+Math.sin(k*0.7)*amp)),r:8,ph:k*0.6});
+  }
+}
+
+function upd(dt){
+  if(ended)return;
+  clock+=dt;
+  if(inv>0)inv=Math.max(0,inv-dt);
+  if(dashT>0)dashT=Math.max(0,dashT-dt);
+  if(hitFlash>0)hitFlash=Math.max(0,hitFlash-dt);
+  if(shakeT>0)shakeT=Math.max(0,shakeT-dt);
+  if(comboT>0){comboT-=dt;if(comboT<=0)combo=0;}
+
+  const baseSpd=curBaseSpd();
+  const curSpd=baseSpd*glide*(dashT>0?1.52:1);
+
+  // Smooth vertical glide & aerodynamic pitch
+  const oldY=pl.y;
+  pl.y+=(ty-pl.y)*Math.min(1,9.5*glide*dt);
+  pl.y=Math.max(20,Math.min(H-20,pl.y));
+  pl.vy=(pl.y-oldY)/Math.max(0.001,dt);
+  pl.ang=Math.max(-0.52,Math.min(0.52,pl.vy*0.002));
+
+  // Twin wingtip air-ribbons
+  const ca=Math.cos(pl.ang),sa=Math.sin(pl.ang);
+  const wx1=pl.x-10*ca-7*sa,wy1=pl.y-10*sa+7*ca;
+  const wx2=pl.x-10*ca+7*sa,wy2=pl.y-10*sa-7*ca;
+  ribbonA.push({x:wx1,y:wy1,t:0.42});
+  ribbonB.push({x:wx2,y:wy2,t:0.42});
+  for(const rb of [ribbonA,ribbonB]){
+    for(let i=rb.length-1;i>=0;i--){rb[i].x-=curSpd*0.95*dt;rb[i].t-=dt;if(rb[i].t<=0)rb.splice(i,1);}
+  }
+
+  dist+=curSpd*dt;
+  score+=curSpd*dt*0.85;
+
+  // Spawners
+  spawnT-=dt;if(spawnT<=0){spawnBird();spawnT=curSpawnRate()*(0.8+Math.random()*0.35);}
+  ringT-=dt;if(ringT<=0){spawnRing();ringT=3.2+Math.random()*2.0;}
+  thermT-=dt;if(thermT<=0){spawnThermal();thermT=4.5+Math.random()*2.6;}
+  starT-=dt;if(starT<=0){spawnStarArc();starT=2.8+Math.random()*1.8;}
+
+  // Update Thermals (updraft boost!)
+  for(let i=thermals.length-1;i>=0;i--){
+    const th=thermals[i];th.x-=curSpd*0.88*dt;th.hitCd=Math.max(0,th.hitCd-dt);
+    if(Math.abs(pl.x-th.x)<th.w*0.5+10){
+      pl.y=Math.max(20,pl.y-42*dt);ty=Math.max(20,ty-22*dt);
+      if(th.hitCd<=0){
+        th.hitCd=0.55;score+=18;
+        Kit.sfx('tap');addPop(pl.x+14,pl.y-16,'🌬️ 热气流 +18','#fef08a');
+        addSparks(pl.x,pl.y,'#fef08a',5);
+      }
+    }
+    if(th.x<-50)thermals.splice(i,1);
+  }
+
+  // Update Speed-Boost Rings
+  for(let i=ringsObj.length-1;i>=0;i--){
+    const rg=ringsObj[i];rg.x-=curSpd*1.05*dt;rg.ph+=dt*4;
+    if(!rg.hit&&Math.abs(rg.x-pl.x)<18&&Math.abs(rg.y-pl.y)<rg.r+8){
+      rg.hit=true;
+      combo++;comboT=4.5;dashT=1.75;
+      const pts=30*combo;score+=pts;
+      Kit.sfx('combo',combo);
+      addRingFx(rg.x,rg.y,42,'#38bdf8');
+      addSparks(rg.x,rg.y,'#fde047',14);
+      addPop(pl.x+20,pl.y-18,'⚡ 风环 ×'+combo+' +'+pts,'#67e8f9');
+    }
+    if(rg.x<-40)ringsObj.splice(i,1);
+  }
+
+  // Update Star Trails
+  for(let i=starsObj.length-1;i>=0;i--){
+    const st=starsObj[i];st.x-=curSpd*1.0*dt;st.ph+=dt*5;
+    if(Math.hypot(st.x-pl.x,st.y-pl.y)<22){
+      score+=12;Kit.sfx('coin');
+      addSparks(st.x,st.y,'#fde047',6);
+      addPop(st.x,st.y-10,'+12','#fde047');
+      starsObj.splice(i,1);
+    }else if(st.x<-20)starsObj.splice(i,1);
+  }
+
+  // Update Birds & Gusts
+  for(let i=birds.length-1;i>=0;i--){
+    const bd=birds[i];
+    bd.x-=curSpd*bd.spdMul*dt;
+    bd.ph+=dt*9;
+    bd.y+=bd.vy*dt+(bd.kind==='swallow'?Math.sin(bd.ph*0.5)*22*dt:0);
+    if(bd.y<22||bd.y>H-22)bd.vy*=-1;
+    const d=Math.hypot(bd.x-pl.x,bd.y-pl.y);
+    if(d<pl.r+bd.r){
+      if(bd.kind==='gust'){
+        // Wind gust pushes plane instead of killing!
+        const push=(pl.y<bd.y?-1:1)*55;
+        ty=Math.max(20,Math.min(H-20,ty+push));
+        addPop(pl.x+10,pl.y-16,'🌀 乱流!','#bae6fd');
+        Kit.sfx('tap');birds.splice(i,1);continue;
+      }
+      if(dashT>0){
+        // Dash smashes right through birds!
+        score+=35;Kit.sfx('good');
+        addSparks(bd.x,bd.y,'#67e8f9',12);
+        addPop(bd.x,bd.y-12,'💥 冲刺破风 +35','#67e8f9');
+        birds.splice(i,1);continue;
+      }
+      if(inv<=0){
+        if(shield>0){
+          shield--;inv=1.2;Kit.toast('🛡️ 护盾抵挡！');Kit.sfx('hit');
+          addRingFx(pl.x,pl.y,34,'#38bdf8');
+          birds.splice(i,1);continue;
+        }
+        lives--;inv=1.5;hitFlash=0.35;shakeT=0.2;combo=0;
+        Kit.sfx('bad');Kit.vibrate(80);
+        addRingFx(pl.x,pl.y,32,'#fb7185');
+        addSparks(pl.x,pl.y,'#fb7185',12);
+        addPop(pl.x+14,pl.y-18,'撞鸟！剩 '+Math.max(0,lives)+' 命','#fda4af');
+        birds.splice(i,1);
+        if(lives<=0)return endLv(false,'撞到飞鸟，纸飞机坠落');
+        continue;
+      }
+    }else if(!bd.nearDone&&bd.kind!=='gust'&&bd.x<pl.x&&Math.abs(bd.x-pl.x)<22&&d<pl.r+bd.r+22){
+      // Exciting Near-Miss Bonus!
+      bd.nearDone=true;score+=25;Kit.sfx('good');
+      addPop(pl.x+14,pl.y-20,'✨ 擦身 +25','#86efac');
+    }
+    if(bd.x<-40)birds.splice(i,1);
+  }
+
+  // Update VFX
+  pops=pops.filter(p=>{p.y-=24*dt;return(p.t-=dt)>0;});
+  burstRings=burstRings.filter(r=>(r.t-=dt)>0);
+  for(let i=sparks.length-1;i>=0;i--){
+    const s=sparks[i];s.t+=dt;s.x+=s.vx*dt;s.y+=s.vy*dt;s.vx*=0.93;s.vy*=0.93;
+    if(s.t>=s.life)sparks.splice(i,1);
+  }
+
+  if(!Kit.classic&&dist>=need)return endLv(true);
+  hud();
+}
+
 function hud(){
   if(Kit.classic){
-    drawStats();$('lvT').textContent='∞';
-    $('goalLbl').textContent='滑翔 '+Math.floor(dist);
-    $('hitT').textContent=Math.floor(dist);
+    $('lvT').textContent='∞';
+    $('lifeT').textContent=lives;
+    $('hitT').textContent=Math.floor(dist)+'m';
+    $('score').textContent=score|0;
+    $('goalLbl').textContent='滑翔 '+Math.floor(dist)+'m'+(combo>1?' · 连环×'+combo:'');
+    $('infoT').textContent=shield>0?'🛡️'+shield:'速'+(curBaseSpd()|0);
     return;
   }
-  drawStats();
+  $('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('hitT').textContent=(dist|0)+'/'+need;$('score').textContent=score|0;
+  $('goalLbl').textContent=(boss?'👑 '+boss.name:'距离 '+(dist|0)+'/'+need)+(combo>1?' · ×'+combo:'');
+  $('progI').style.width=Math.min(100,dist/need*100)+'%';
+  $('infoT').textContent='🛡️'+shield;
 }
-function drawStats(){$('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('hitT').textContent=(dist|0)+'/'+need;$('score').textContent=score|0;
-  $('goalLbl').textContent=boss?'👑 '+boss.name:'距离 '+(dist|0)+'/'+need;$('progI').style.width=Math.min(100,dist/need*100)+'%';
-  $('infoT').textContent='盾'+shield;}
-function endLv(won,why){if(ended)return;ended=true;
-  if(Kit.classic){hud();return Kit.finishClassic((why||'本局结束')+' · '+('滑翔 '+Math.floor(dist)),Math.floor(score),won);}
 
-  if(won){const st=shield>0?3:lives>=2?2:1;Kit.afterRound(()=>Kit.win(st,score|0,boss?'击败 '+boss.name:'飞行 '+(dist|0)),300);}
-  else Kit.afterRound(()=>Kit.lose(why,score|0),250);}
-function frame(t){const dt=Math.min(.033,(t-last)/1000);last=t;if(Kit.state==='play'&&!ended)for(let k=0;k<fast;k++){if(!ended)upd(dt);}draw();raf=requestAnimationFrame(frame);}
-function draw(){
-  if(FX)FX.stage(ctx,W,H,'#29b6f6','#0288d1');else{ctx.fillStyle='#0288d1';ctx.fillRect(0,0,W,H);}
-  for(const bd of birds){ctx.font='18px serif';ctx.textAlign='center';ctx.fillText('🐦',bd.x,bd.y+6);}
-  if(FX)FX.orb(ctx,pl.x|0,pl.y|0,pl.r,'#fff');else{ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(pl.x,pl.y,pl.r,0,7);ctx.fill();}
-  ctx.font='16px serif';ctx.textAlign='center';ctx.fillText('🛩️',pl.x,pl.y+5);
-  if(FX)FX.drawBurst(ctx,sparks);
+function endLv(won,why){
+  if(ended)return;ended=true;
+  if(Kit.classic){hud();return Kit.finishClassic((why||'本局结束')+' · 滑翔 '+Math.floor(dist)+'m',Math.floor(score),won);}
+  if(won){const st=lives>=3?3:lives>=2?2:1;Kit.afterRound(()=>Kit.win(st,score|0,boss?'击败 '+boss.name:'安全滑翔 '+(dist|0)+'m'),300);}
+  else Kit.afterRound(()=>Kit.lose(why,score|0),250);
 }
+
+function frame(t){const dt=Math.min(.033,(t-last)/1000);last=t;if(Kit.state==='play'&&!ended)for(let k=0;k<fast;k++){if(!ended)upd(dt);}draw();raf=requestAnimationFrame(frame);}
+
+// ===== Lush Sky & 3D Origami Airplane Rendering =====
+function drawSky(){
+  const skyIdx=Kit.classic?(Math.floor(dist/600)%SKIES.length):Math.min(2,(Kit.lv/5)|0);
+  const sk=SKIES[skyIdx];
+  const g=ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,sk.top);g.addColorStop(0.6,sk.mid);g.addColorStop(1,sk.bot);
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+
+  // Glowing Sun
+  const sx=W*0.78,sy=72;
+  const sg=ctx.createRadialGradient(sx,sy,10,sx,sy,84);
+  sg.addColorStop(0,'rgba(255,250,210,0.75)');sg.addColorStop(0.4,'rgba(255,230,150,0.24)');sg.addColorStop(1,'rgba(255,255,255,0)');
+  ctx.fillStyle=sg;ctx.beginPath();ctx.arc(sx,sy,84,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle=sk.sun;ctx.beginPath();ctx.arc(sx,sy,20,0,Math.PI*2);ctx.fill();
+
+  // Distant floating hot-air balloons
+  for(const bl of BG_BALLOONS){
+    const bx=((bl.x-dist*0.09)%(W+80)+W+80)%(W+80)-40;
+    const by=bl.y+Math.sin(clock*1.5+bl.ph)*6;
+    ctx.save();ctx.globalAlpha=0.65;
+    ctx.fillStyle=bl.col;ctx.beginPath();ctx.ellipse(bx,by,9,11,0,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#78350f';ctx.fillRect(bx-2.5,by+12,5,4);
+    ctx.restore();
+  }
+
+  // Layered Parallax Mountains
+  const mOff1=(dist*0.14)%240;
+  ctx.fillStyle=sk.m1;
+  ctx.beginPath();ctx.moveTo(0,H);
+  for(let x=-240;x<=W+240;x+=120){
+    ctx.lineTo(x-mOff1,H-78);ctx.lineTo(x+60-mOff1,H-128);
+  }
+  ctx.lineTo(W,H);ctx.closePath();ctx.fill();
+
+  const mOff2=(dist*0.28)%180;
+  ctx.fillStyle=sk.m2;
+  ctx.beginPath();ctx.moveTo(0,H);
+  for(let x=-180;x<=W+180;x+=90){
+    ctx.lineTo(x-mOff2,H-42);ctx.lineTo(x+45-mOff2,H-82);
+  }
+  ctx.lineTo(W,H);ctx.closePath();ctx.fill();
+
+  // Fluffy layered clouds
+  for(const c of BG_CLOUDS){
+    const cx=((c.x-dist*c.spd)%(W+120)+W+120)%(W+120)-60;
+    ctx.fillStyle='rgba(255,255,255,'+c.a.toFixed(2)+')';
+    ctx.beginPath();
+    ctx.ellipse(cx,c.y,c.w*0.48,13,0,0,Math.PI*2);
+    ctx.ellipse(cx-c.w*0.25,c.y+4,c.w*0.32,10,0,0,Math.PI*2);
+    ctx.ellipse(cx+c.w*0.26,c.y+3,c.w*0.3,9,0,0,Math.PI*2);
+    ctx.fill();
+  }
+}
+
+function drawPaperPlane(x,y,ang){
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(ang);
+  if(dashT>0){
+    const dg=ctx.createRadialGradient(0,0,4,0,0,30);
+    dg.addColorStop(0,'rgba(56,189,248,0.55)');dg.addColorStop(1,'rgba(56,189,248,0)');
+    ctx.fillStyle=dg;ctx.beginPath();ctx.arc(0,0,30,0,Math.PI*2);ctx.fill();
+  }
+  // Drop shadow
+  ctx.fillStyle='rgba(15,23,42,0.18)';
+  ctx.beginPath();ctx.moveTo(20,5);ctx.lineTo(-14,13);ctx.lineTo(-9,4);ctx.closePath();ctx.fill();
+  // Far upper wing
+  ctx.fillStyle='#e2e8f0';
+  ctx.beginPath();ctx.moveTo(21,0);ctx.lineTo(-15,-12);ctx.lineTo(-10,-1);ctx.closePath();ctx.fill();
+  // Shaded inner fold crease
+  ctx.fillStyle='#94a3b8';
+  ctx.beginPath();ctx.moveTo(21,0);ctx.lineTo(-11,1);ctx.lineTo(-14,9);ctx.closePath();ctx.fill();
+  // Main sunlit top wing
+  ctx.fillStyle='#ffffff';
+  ctx.beginPath();ctx.moveTo(21,0);ctx.lineTo(-16,11);ctx.lineTo(-9,1);ctx.closePath();ctx.fill();
+  // Red-orange racing stripe
+  ctx.strokeStyle=dashT>0?'#06b6d4':'#f43f5e';ctx.lineWidth=1.8;
+  ctx.beginPath();ctx.moveTo(12,0.5);ctx.lineTo(-13,7);ctx.stroke();
+  // Crisp paper outline
+  ctx.strokeStyle='#cbd5e1';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(21,0);ctx.lineTo(-15,-12);ctx.lineTo(-10,-1);ctx.lineTo(21,0);ctx.lineTo(-16,11);ctx.lineTo(-9,1);ctx.closePath();ctx.stroke();
+  ctx.restore();
+}
+
+function drawBird(bd){
+  ctx.save();ctx.translate(bd.x,bd.y);
+  const flap=Math.sin(bd.ph)*10;
+  if(bd.kind==='gust'){
+    ctx.strokeStyle='rgba(255,255,255,0.75)';ctx.lineWidth=2.4;ctx.lineCap='round';
+    ctx.beginPath();ctx.arc(0,0,12,clock*6,clock*6+Math.PI*1.4);ctx.stroke();
+    ctx.strokeStyle='rgba(125,211,252,0.7)';
+    ctx.beginPath();ctx.arc(0,0,7,-clock*7,-clock*7+Math.PI*1.3);ctx.stroke();
+  }else if(bd.kind==='hawk'){
+    // Soaring Amber Hawk
+    ctx.fillStyle='#78350f';ctx.strokeStyle='#fde68a';ctx.lineWidth=1.2;
+    ctx.beginPath();ctx.moveTo(-14,0);ctx.quadraticCurveTo(0,-6,14,2);ctx.quadraticCurveTo(0,6,-14,0);ctx.fill();
+    ctx.beginPath();ctx.moveTo(-2,-2);ctx.quadraticCurveTo(4,-16+flap,12,-8+flap);ctx.lineTo(4,0);ctx.closePath();ctx.fill();ctx.stroke();
+    ctx.fillStyle='#fbbf24';ctx.beginPath();ctx.moveTo(-14,0);ctx.lineTo(-19,2);ctx.lineTo(-13,3);ctx.closePath();ctx.fill();
+  }else{
+    // Swift Blue Swallow
+    ctx.fillStyle='#1e3a8a';ctx.strokeStyle='#93c5fd';ctx.lineWidth=1.1;
+    ctx.beginPath();ctx.ellipse(0,0,10,5,0,0,Math.PI*2);ctx.fill();
+    ctx.beginPath();ctx.moveTo(-2,-1);ctx.quadraticCurveTo(3,-13+flap,9,-6+flap);ctx.lineTo(3,1);ctx.closePath();ctx.fill();ctx.stroke();
+    ctx.fillStyle='#f97316';ctx.beginPath();ctx.moveTo(-10,0);ctx.lineTo(-15,1.5);ctx.lineTo(-9,3);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(-5,-1,1.6,0,Math.PI*2);ctx.fill();
+  }
+  ctx.restore();
+}
+
+function draw(){
+  ctx.save();
+  if(shakeT>0)ctx.translate((Math.random()-0.5)*shakeT*24,(Math.random()-0.5)*shakeT*24);
+  drawSky();
+
+  // Thermal Updraft Columns
+  for(const th of thermals){
+    const tg=ctx.createLinearGradient(th.x-th.w/2,0,th.x+th.w/2,0);
+    tg.addColorStop(0,'rgba(254,240,138,0)');tg.addColorStop(0.5,'rgba(254,240,138,0.22)');tg.addColorStop(1,'rgba(254,240,138,0)');
+    ctx.fillStyle=tg;ctx.fillRect(th.x-th.w/2,0,th.w,H);
+    ctx.strokeStyle='rgba(255,255,255,0.45)';ctx.lineWidth=1.5;
+    for(let k=0;k<4;k++){
+      const wy=((H-(clock*95+k*105+th.ph*40))%H+H)%H;
+      ctx.beginPath();ctx.moveTo(th.x-10+k*6,wy+18);ctx.lineTo(th.x-10+k*6,wy);ctx.stroke();
+    }
+  }
+
+  // Speed-Boost Rings
+  for(const rg of ringsObj){
+    ctx.save();ctx.translate(rg.x,rg.y);
+    ctx.strokeStyle=rg.hit?'rgba(134,239,172,0.5)':'#fde047';
+    ctx.lineWidth=3.5;
+    ctx.beginPath();ctx.ellipse(0,0,9,rg.r,0,0,Math.PI*2);ctx.stroke();
+    ctx.strokeStyle='#38bdf8';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.ellipse(0,0,5,rg.r-4,0,0,Math.PI*2);ctx.stroke();
+    ctx.restore();
+  }
+
+  // Star Trails
+  for(const st of starsObj){
+    ctx.save();ctx.translate(st.x,st.y);ctx.rotate(st.ph);
+    ctx.fillStyle='#fde047';ctx.strokeStyle='#b45309';ctx.lineWidth=1;
+    ctx.beginPath();
+    for(let k=0;k<10;k++){const a=k*Math.PI/5,r=k%2===0?8.5:3.8;if(k===0)ctx.moveTo(Math.cos(a)*r,Math.sin(a)*r);else ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r);}
+    ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();
+  }
+
+  // Twin Wingtip Air Ribbons
+  for(const rb of [ribbonA,ribbonB]){
+    if(rb.length<2)continue;
+    ctx.save();ctx.lineCap='round';
+    for(let i=1;i<rb.length;i++){
+      const a=Math.max(0,rb[i].t/0.42);
+      ctx.strokeStyle=dashT>0?('rgba(56,189,248,'+(a*0.75)+')'):('rgba(255,255,255,'+(a*0.58)+')');
+      ctx.lineWidth=dashT>0?3*a:2*a;
+      ctx.beginPath();ctx.moveTo(rb[i-1].x,rb[i-1].y);ctx.lineTo(rb[i].x,rb[i].y);ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  for(const bd of birds)drawBird(bd);
+
+  // Paper Airplane
+  ctx.save();
+  if(inv>0&&(inv*12|0)%2===0)ctx.globalAlpha=0.45;
+  drawPaperPlane(pl.x,pl.y,pl.ang);
+  if(shield>0){
+    ctx.strokeStyle='rgba(125,211,252,0.7)';ctx.lineWidth=2;
+    ctx.beginPath();ctx.arc(pl.x,pl.y,22,0,Math.PI*2);ctx.stroke();
+  }
+  ctx.restore();
+
+  for(const r of burstRings){
+    ctx.save();ctx.globalAlpha=r.t/r.m;ctx.strokeStyle=r.c;ctx.lineWidth=2.5;
+    ctx.beginPath();ctx.arc(r.x,r.y,r.r*(1.25-r.t/r.m),0,Math.PI*2);ctx.stroke();ctx.restore();
+  }
+  for(const s of sparks){
+    const a=Math.max(0,1-s.t/s.life);ctx.fillStyle=s.col;ctx.globalAlpha=a;
+    ctx.beginPath();ctx.arc(s.x,s.y,s.r*a,0,Math.PI*2);ctx.fill();
+  }
+  ctx.globalAlpha=1;
+  for(const p of pops){
+    ctx.save();ctx.globalAlpha=Math.min(1,p.t*1.8);
+    ctx.fillStyle='rgba(0,0,0,0.45)';ctx.font='bold 12px sans-serif';ctx.textAlign='center';
+    ctx.fillText(p.txt,p.x+1,p.y+1);ctx.fillStyle=p.c;ctx.fillText(p.txt,p.x,p.y);ctx.restore();
+  }
+  if(hitFlash>0){ctx.fillStyle='rgba(255,40,60,'+(hitFlash*0.95).toFixed(3)+')';ctx.fillRect(0,0,W,H);}
+  ctx.restore();
+}
+
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}
 addEventListener('resize',layout);layout();
-Kit.init({id:'paperfly',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,start:start,stop:()=>{ended=true;},pause:()=>{},
-  note:()=>'上下拖动控制纸飞机，躲开飞鸟飞到目标距离',
-  tut:[['控制','上下拖动改变高度。','🛩️'],
-       ['滑翔','一直往前飞，飞得越远越好。','💨'],
-       ['躲鸟','躲开迎面飞来的鸟。','🐦'],
-       ['Boss','鸟群风暴更密，可升级滑翔护盾。','👑']],
-  ups:[{k:'glide',ic:'🌬️',name:'滑翔',desc:'飞得更稳更快',max:2,cost:l=>26+l*28},
-       {k:'shield',ic:'🛡️',name:'护盾',desc:'开局+1 盾',max:2,cost:l=>30+l*32},
-       {k:'life',ic:'❤️',name:'额外命',desc:'+1 命',max:2,cost:l=>32+l*34,stars:5}]});
-window.__T.state=()=>({dist:dist|0,need,ended,spd:(L&&(L.boss||L).spd),rate:(L&&(L.boss||L).rate)});
+Kit.init({id:'paperfly',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,start:start,stop:()=>{ended=true;dragging=false;},pause:()=>{dragging=false;},
+  note:()=>'穿风环可触发冲刺无敌与连击，乘热气流和擦身飞鸟都能加分！',
+  tut:[['滑翔控制','按住上下拖动，调整折纸飞机的滑翔姿态与高度。','🛩️'],
+       ['风环冲刺','穿过发光风环触发无敌冲刺，可直接撞飞沿途飞鸟并叠连击！','⚡'],
+       ['热气流与擦身','穿过金色热气流可借风爬升，贴近飞鸟擦身而过可获额外高分。','🌬️'],
+       ['首领风暴','首领关鸟群更密集，记得在选关页升级滑翔翼与护盾。','👑']],
+  ups:[{k:'glide',ic:'🌬️',name:'滑翔',desc:'操控更稳更快',max:2,cost:l=>26+l*28},
+       {k:'shield',ic:'🛡️',name:'护盾',desc:'开局+1 护盾',max:2,cost:l=>30+l*32},
+       {k:'life',ic:'❤️',name:'额外命',desc:'+1 生命',max:2,cost:l=>32+l*34,stars:5}]});
+window.__T.state=()=>({dist:dist|0,need,ended,lives,combo,spd:curBaseSpd(),rate:curSpawnRate()});
 window.__T.fast=k=>{fast=k;};
 window.__T.cheatWin=()=>{dist=need;endLv(true);};
 window.__T.solve=()=>{if(ended||Kit.state!=='play')return;dist=need;endLv(true);};

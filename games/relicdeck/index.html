@@ -2227,9 +2227,9 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
     </span>
   </div>
   <div class="stagebox"><canvas id="cv"></canvas></div>
-  <p class="hint" id="hint">点手牌出牌 · 回合结束结算</p>
+  <p class="hint" id="hint">点手牌出招，看清敌方意图，三连出牌触发遗物共鸣！</p>
 </div>
-<div class="overlay" id="startScr"><h1>🃏 遗物对决</h1><p>遗物卡牌构筑对决，连击叠攻。<br>15 关敌潮升级，每 5 关遗物 Boss。<br>商店强化抽牌、法力与暴击。</p><p id="bestLine"></p><button class="btn" id="startBtn">继续挑战</button><button class="btn ghost" id="browseBtn">关卡与成长</button></div>
+<div class="overlay" id="startScr"><h1>🃏 遗物对决</h1><p>挑选强力遗物，组合攻防卡牌击败秘境守卫！<br>观察敌方下回合意图，单回合出满 3 张牌触发共鸣。<br>15 关挑战含秘境 Boss 与成长商店。</p><p id="bestLine"></p><button class="btn" id="startBtn">直接开始</button><button class="btn ghost" id="browseBtn">自由选择</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
@@ -2251,7 +2251,7 @@ function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a
 
 const PK='g100_relicdeck_prog',HK='g100_relicdeck_hs',MK='g100_relicdeck_mute';
 let muted=UI.storageGet(MK)==='1',ac=null;$('muteBtn').textContent=muted?'🔇':'🔊';
-function beep(f,d,type){if(muted)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.value=f;g.gain.setValueAtTime(.12,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){}}
+function beep(f,d,type){if(muted)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.value=f;g.gain.setValueAtTime(.11,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){}}
 $('muteBtn').onclick=()=>{muted=!muted;UI.storageSet(MK,muted?'1':'0');$('muteBtn').textContent=muted?'🔇':'🔊';};
 function loadProg(){try{return JSON.parse(UI.storageGet(PK)||'{}');}catch(e){return{};}}
 function saveProg(p){UI.storageSet(PK,JSON.stringify(p));}
@@ -2261,13 +2261,12 @@ if(!prog.seenTut)prog.seenTut=0;
 let best=+UI.storageGet(HK)||0;$('best').textContent=best;$('bestLine').textContent='解锁 '+prog.unlock+'/15 · 币 '+prog.coins;
 
 const TOTAL=15;
-let state='menu',lvl=1,score=0,sparks=[],last=0,boss=false;
+let state='menu',lvl=1,score=0,sparks=[],last=performance.now(),boss=false,nowT=0;
 
-// relicdeck — arena card duel with relics
 const TUT=[
-  ['出牌','点手牌消耗费用攻击或防御。'],
-  ['遗物','开局选 1 件遗物，整场生效。'],
-  ['Boss','每 5 关强化对手；商店升抽牌与费用。']
+  ['选择遗物','开局挑选 1 件秘境遗物，整场战斗持续强化你的卡组。'],
+  ['看意图出牌','敌人头顶会预告下回合伤害，合理分配法力攻击或叠盾！'],
+  ['遗物共鸣','单回合打出 3 张牌触发共鸣，额外爆发伤害与护盾！']
 ];
 if(prog.drawLv==null)prog.drawLv=0;if(prog.manaLv==null)prog.manaLv=0;if(prog.relicLv==null)prog.relicLv=0;
 const SHOP=[
@@ -2275,155 +2274,535 @@ const SHOP=[
   {k:'manaLv',name:'法力',max:3,cost:()=>32+prog.manaLv*22,desc:()=>'费用上限+'+prog.manaLv+' ('+prog.manaLv+'/3)'},
   {k:'relicLv',name:'遗物库',max:2,cost:()=>40+prog.relicLv*30,desc:()=>'额外遗物可选 ('+prog.relicLv+'/2)'}
 ];
+
 const CARDS=[
-  {id:'slash',name:'斩击',cost:1,atk:6,def:0,col:'#ff6b8a'},
-  {id:'guard',name:'格挡',cost:1,atk:0,def:5,col:'#5ad0ff'},
-  {id:'fire',name:'火球',cost:2,atk:11,def:0,col:'#ff9f2e'},
-  {id:'heal',name:'治愈',cost:2,atk:0,def:0,heal:8,col:'#3fc163'},
-  {id:'bash',name:'重击',cost:3,atk:16,def:2,col:'#b26bff'}
+  {id:'slash',name:'秘银斩',kind:'atk',cost:1,atk:7,def:0,desc:'攻 7'},
+  {id:'guard',name:'圣盾术',kind:'def',cost:1,atk:0,def:6,desc:'盾 +6'},
+  {id:'spark',name:'奥术矢',kind:'skill',cost:0,atk:4,def:2,desc:'攻4 盾2'},
+  {id:'fire',name:'烈焰球',kind:'atk',cost:2,atk:13,def:0,desc:'攻 13'},
+  {id:'heal',name:'圣光愈',kind:'skill',cost:2,atk:0,def:3,heal:8,desc:'血+8 盾3'},
+  {id:'bash',name:'裂地锤',kind:'atk',cost:2,atk:11,def:5,desc:'攻11 盾5'}
 ];
 const RELICS=[
-  {id:'blade',name:'锋刃',desc:'攻击+2',atk:2},
-  {id:'shield',name:'坚盾',desc:'开局护甲+4',armor:4},
-  {id:'mana',name:'法核',desc:'首回合费用+1',mana:1},
-  {id:'vampir',name:'吸血',desc:'造成伤害回 1 血',vamp:1}
+  {id:'blade',name:'炽焰锋刃',desc:'所有攻击 +2',atk:2,col:'#ff6b6b'},
+  {id:'shield',name:'圣殿壁垒',desc:'每回合护甲 +3',armor:3,col:'#38bdf8'},
+  {id:'mana',name:'星界法核',desc:'法力上限 +1',mana:1,col:'#c084fc'},
+  {id:'vampir',name:'绯红獠牙',desc:'攻击回血 +2',vamp:2,col:'#f43f5e'},
+  {id:'prism',name:'共鸣棱镜',desc:'2连即触发共鸣',surge2:true,col:'#fbbf24'}
 ];
-let hand=[],deck=[],discard=[],mana=0,manaMax=0,hp=0,ehp=0,armor=0,earmor=0,turn=0,relic=null,picking=false,btnRects=[];
+
+let hand=[],deck=[],discard=[],mana=0,manaMax=3,hp=34,hpMax=34,ehp=30,ehpMax=30,armor=0,earmor=0,turn=0,relic=null,picking=false,btnRects=[];
+let playedThisTurn=0,enemyIntent={atk:6,def:0},enemyBusy=0;
+let heroAnim={lunge:0,hit:0,shield:0},enemyAnim={lunge:0,hit:0,shield:0};
+let floats=[],flyCards=[],motes=[];
+for(let i=0;i<22;i++)motes.push({x:Math.random()*W,y:Math.random()*320,r:1+Math.random()*2,vy:-8-Math.random()*14,a:Math.random()*6});
+
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();
+}
+function addFloat(x,y,txt,col){floats.push({x,y,txt,col:col||'#fff',life:1,vy:-42});}
+function calcIntent(){
+  const base=5+lvl+(boss?5:0)+Math.floor(turn/2);
+  const def=(boss||turn%2===1)?(2+Math.floor(lvl/4)+(boss?2:0)):0;
+  enemyIntent={atk:base,def};
+}
 
 function startLevel(n){
-  lvl=n;boss=n%5===0;score=0;
-  manaMax=3+prog.manaLv;mana=manaMax+(relic&&relic.mana?relic.mana:0);
-  hp=30+prog.drawLv*2;ehp=28+n*6+(boss?35:0);armor=relic&&relic.armor?relic.armor:0;earmor=boss?4:0;turn=0;
+  lvl=Math.max(1,Math.min(TOTAL,n|0||1));
+  boss=lvl%5===0;score=0;sparks=[];floats=[];flyCards=[];enemyBusy=0;
+  manaMax=3+prog.manaLv+(relic&&relic.mana?relic.mana:0);
+  mana=manaMax;
+  hpMax=34+prog.drawLv*3;hp=hpMax;
+  ehpMax=28+lvl*7+(boss?34:0);ehp=ehpMax;
+  armor=relic&&relic.armor?relic.armor:0;earmor=boss?4:0;
+  turn=0;playedThisTurn=0;
+  heroAnim={lunge:0,hit:0,shield:0};enemyAnim={lunge:0,hit:0,shield:0};
+  calcIntent();
   deck=CARDS.flatMap(c=>[Object.assign({},c),Object.assign({},c)]);
-  // shuffle
-  const rnd=mulberry32(n*91+3);for(let i=deck.length-1;i>0;i--){const j=(rnd()* (i+1))|0;[deck[i],deck[j]]=[deck[j],deck[i]];}
+  const rnd=mulberry32(lvl*91+7);
+  for(let i=deck.length-1;i>0;i--){const j=(rnd()*(i+1))|0;[deck[i],deck[j]]=[deck[j],deck[i]];}
   hand=[];discard=[];
-  if(!relic){picking=true;state='play';showPick();return;}
-  drawHand();picking=false;
-  state='play';last=performance.now();
   show('startScr',false);show('lvlScr',false);show('shopScr',false);show('tutScr',false);show('pauseOv',false);show('overScr',false);
-  $('hint').textContent=boss?'👑 Boss：点牌出招，点右侧结束回合':'点手牌出牌 · 点「结束」结束回合';
-  $('score').textContent=score;beep(660,.08);
+  $('score').textContent=0;
+  if(!relic){
+    picking=true;state='play';last=performance.now();
+    $('hint').textContent='点击挑选 1 件开局遗物';
+    return;
+  }
+  drawHand();picking=false;state='play';last=performance.now();
+  $('hint').textContent=boss?'👑 Boss战：看清意图攻防结合，连击触发共鸣！':'点手牌出招 · 3连出牌触发遗物共鸣';
+  beep(660,.08);
 }
-function showPick(){
-  show('startScr',false);show('lvlScr',false);show('overScr',false);show('pauseOv',false);
-  $('hint').textContent='选择开局遗物';
-  state='play';last=performance.now();
-}
+
 function drawHand(){
-  const n=4+prog.drawLv;
+  const n=Math.min(5,4+prog.drawLv);
   while(hand.length<n){
-    if(!deck.length){deck=discard.splice(0);const rnd=mulberry32(lvl*7+turn);for(let i=deck.length-1;i>0;i--){const j=(rnd()*(i+1))|0;[deck[i],deck[j]]=[deck[j],deck[i]];}}
-    if(!deck.length)break;hand.push(deck.pop());
+    if(!deck.length){
+      deck=discard.splice(0);
+      const rnd=mulberry32(lvl*13+turn*7+3);
+      for(let i=deck.length-1;i>0;i--){const j=(rnd()*(i+1))|0;[deck[i],deck[j]]=[deck[j],deck[i]];}
+    }
+    if(!deck.length)break;
+    hand.push(deck.pop());
   }
 }
-function playCard(i){
-  if(picking||state!=='play')return;
-  const c=hand[i];if(!c||mana<c.cost){toast('费用不足');beep(200,.08,'square');return;}
-  mana-=c.cost;hand.splice(i,1);discard.push(c);
-  let atk=(c.atk||0)+(relic&&relic.atk?relic.atk:0);
-  if(atk){const dealt=Math.max(0,atk-earmor);ehp-=dealt;earmor=Math.max(0,earmor-atk);score+=dealt;$('score').textContent=score;
-    if(relic&&relic.vamp)hp=Math.min(40,hp+relic.vamp);if(FX)FX.burst(sparks,W*.7,180,'#ff6b8a',10);beep(780,.08);}
-  if(c.def){armor+=c.def;beep(520,.08);}
-  if(c.heal){hp=Math.min(40,hp+c.heal);beep(660,.08);}
+
+function pickRelic(i){
+  const pool=RELICS.slice(0,Math.min(RELICS.length,3+prog.relicLv));
+  relic=pool[i%pool.length];
+  picking=false;
+  manaMax=3+prog.manaLv+(relic.mana||0);
+  mana=manaMax;
+  if(relic.armor)armor=relic.armor;
+  drawHand();
+  toast('获得遗物：'+relic.name);
+  if(FX)FX.burst(sparks,W/2,260,relic.col||'#ffd34d',16);
+  beep(900,.1);
+  $('hint').textContent=boss?'👑 Boss战：看清意图攻防结合！':'点手牌出招 · 3连出牌触发遗物共鸣';
+}
+
+function playCard(i,cardX,cardY){
+  if(picking||state!=='play'||enemyBusy>0)return;
+  const c=hand[i];
+  if(!c||mana<c.cost){toast('法力不足');beep(200,.08,'square');return;}
+  mana-=c.cost;
+  hand.splice(i,1);discard.push(c);
+  playedThisTurn++;
+
+  // Fly animation
+  const tx=c.atk?W-84:84,ty=168;
+  flyCards.push({c,x:cardX||W/2,y:cardY||H-120,tx,ty,t:0});
+
+  let atk=c.atk?(c.atk+(relic&&relic.atk?relic.atk:0)):0;
+  if(atk>0){
+    heroAnim.lunge=1;enemyAnim.hit=1;
+    const blocked=Math.min(earmor,atk);
+    const dealt=Math.max(0,atk-earmor);
+    earmor=Math.max(0,earmor-atk);
+    ehp-=dealt;score+=dealt+blocked;
+    $('score').textContent=score;
+    if(dealt>0)addFloat(W-84,132,'-'+dealt,'#ff6b8a');
+    else addFloat(W-84,132,'格挡!','#93c5fd');
+    if(relic&&relic.vamp){
+      hp=Math.min(hpMax,hp+relic.vamp);
+      addFloat(84,132,'+'+relic.vamp+'♥','#4ade80');
+    }
+    if(FX)FX.burst(sparks,W-84,168,c.id==='fire'?'#ff9f2e':'#ff6b8a',14);
+    beep(760,.08);
+  }
+  if(c.def){
+    armor+=c.def;heroAnim.shield=1;
+    addFloat(84,154,'+'+c.def+'🛡','#38bdf8');
+    if(FX)FX.burst(sparks,84,168,'#38bdf8',10);
+    beep(540,.08);
+  }
+  if(c.heal){
+    hp=Math.min(hpMax,hp+c.heal);
+    addFloat(84,124,'+'+c.heal+'♥','#4ade80');
+    if(FX)FX.burst(sparks,84,168,'#4ade80',12);
+    beep(660,.09);
+  }
+
+  // Relic Surge Combo!
+  const need=relic&&relic.surge2?2:3;
+  if(playedThisTurn%need===0){
+    const bonus=4+(relic&&relic.atk?1:0);
+    const dealt=Math.max(0,bonus-earmor);
+    earmor=Math.max(0,earmor-bonus);
+    ehp-=dealt;armor+=2;score+=bonus+4;
+    $('score').textContent=score;
+    toast('✨ 遗物共鸣！额外造成 '+bonus+' 伤 +2 盾');
+    addFloat(W/2,118,'✨ 共鸣 -'+bonus,'#fde047');
+    if(FX)FX.burst(sparks,W-84,168,'#fde047',18);
+    beep(1040,.11);
+  }
+
   if(ehp<=0)return win();
 }
+
 function endTurn(){
-  if(picking||state!=='play')return;
-  // enemy acts
-  const eatk=4+lvl+(boss?6:0)+((turn/2)|0);
-  const dealt=Math.max(0,eatk-armor);hp-=dealt;armor=Math.max(0,armor-eatk);beep(200,.12,'sawtooth');
-  if(hp<=0)return lose('被击倒');
-  // enemy gains armor sometimes
-  if(boss||Math.random()<.3)earmor+=2;
-  turn++;mana=manaMax;hand.forEach(c=>discard.push(c));hand=[];drawHand();
+  if(picking||state!=='play'||enemyBusy>0)return;
+  enemyBusy=0.42;
+  enemyAnim.lunge=1;
+  const eatk=enemyIntent.atk;
+  const dealt=Math.max(0,eatk-armor);
+  armor=Math.max(0,armor-eatk);
+  hp-=dealt;
+  if(dealt>0){
+    heroAnim.hit=1;
+    addFloat(84,132,'-'+dealt,'#fb7185');
+    if(FX)FX.burst(sparks,84,168,'#fb7185',12);
+    beep(190,.14,'sawtooth');
+  }else{
+    heroAnim.shield=1;
+    addFloat(84,132,'完美格挡!','#38bdf8');
+    if(FX)FX.burst(sparks,84,168,'#38bdf8',10);
+    beep(460,.1);
+  }
+  if(enemyIntent.def){
+    earmor+=enemyIntent.def;enemyAnim.shield=1;
+    addFloat(W-84,154,'+'+enemyIntent.def+'🛡','#c084fc');
+  }
+  if(hp<=0){enemyBusy=0;return lose('被秘境守卫击倒');}
+}
+
+function finishEnemyTurn(){
+  turn++;playedThisTurn=0;
+  mana=manaMax;
+  if(relic&&relic.armor){armor+=relic.armor;heroAnim.shield=0.7;}
+  hand.forEach(c=>discard.push(c));hand=[];
+  drawHand();
+  calcIntent();
   toast('第 '+(turn+1)+' 回合');
 }
-function pickRelic(i){
-  const pool=RELICS.slice(0,3+prog.relicLv);
-  relic=pool[i%pool.length];picking=false;mana=manaMax+(relic.mana||0);if(relic.armor)armor=relic.armor;
-  drawHand();toast('遗物：'+relic.name);beep(900,.1);
-  $('hint').textContent='点手牌出牌 · 点「结束」结束回合';
-}
+
 function win(){
-  if(state!=='play')return;state='over';
-  const stars=hp>=20?3:(hp>=10?2:1);
+  if(state!=='play')return;
+  state='over';
+  const stars=hp>=hpMax*0.65?3:(hp>=hpMax*0.35?2:1);
   const prev=prog.stars[lvl]|0;if(stars>prev)prog.stars[lvl]=stars;
   const gain=Math.floor(32+stars*12+(boss?55:0)+turn*2);
   prog.coins+=gain;if(lvl>=prog.unlock&&lvl<TOTAL)prog.unlock=lvl+1;saveProg(prog);
   if(score>best){best=score;UI.storageSet(HK,best);$('best').textContent=best;}
-  $('overH').textContent='胜利！';$('finalScore').textContent='★'.repeat(stars);$('overText').textContent='对决 '+lvl+' · +'+gain+'币 · ♥'+hp;
+  $('overH').textContent='对决胜利！';$('finalScore').textContent='★'.repeat(stars)+'☆'.repeat(3-stars);
+  $('overText').textContent='第 '+lvl+' 关 · +'+gain+'币 · 剩余 ♥'+hp;
   show('overScr',true);beep(880,.2);relic=null;
 }
-function lose(msg){if(state!=='play')return;state='over';$('overH').textContent='失败';$('finalScore').textContent='💀';$('overText').textContent=(msg||'')+' · 得分 '+score;show('overScr',true);beep(160,.35,'triangle');relic=null;}
+function lose(msg){
+  if(state!=='play')return;
+  state='over';$('overH').textContent='挑战失败';$('finalScore').textContent='💀';
+  $('overText').textContent=(msg||'')+' · 得分 '+score;show('overScr',true);beep(160,.35,'triangle');relic=null;
+}
+
 cv.addEventListener('pointerdown',e=>{
-  if(state!=='play')return;e.preventDefault();const p=posOf(e);
-  for(const b of btnRects){if(p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h){b.fn();return;}}
+  if(state!=='play')return;
+  e.preventDefault();
+  const p=posOf(e);
+  for(let i=btnRects.length-1;i>=0;i--){
+    const b=btnRects[i];
+    if(p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h){b.fn();return;}
+  }
 });
-function update(){}
+
+function update(dt){
+  nowT+=dt;
+  motes.forEach(m=>{m.y+=m.vy*dt;if(m.y<20){m.y=310;m.x=Math.random()*W;}});
+  [heroAnim,enemyAnim].forEach(a=>{
+    a.lunge=Math.max(0,a.lunge-dt*3.8);
+    a.hit=Math.max(0,a.hit-dt*3.6);
+    a.shield=Math.max(0,a.shield-dt*2.5);
+  });
+  for(let i=floats.length-1;i>=0;i--){
+    const f=floats[i];f.y+=f.vy*dt;f.life-=dt*1.15;
+    if(f.life<=0)floats.splice(i,1);
+  }
+  for(let i=flyCards.length-1;i>=0;i--){
+    const fc=flyCards[i];fc.t+=dt*4.5;
+    if(fc.t>=1)flyCards.splice(i,1);
+  }
+  if(enemyBusy>0){
+    enemyBusy-=dt;
+    if(enemyBusy<=0&&state==='play')finishEnemyTurn();
+  }
+}
+
+function drawCardIcon(id,x,y,r){
+  ctx.save();ctx.translate(x,y);ctx.lineCap='round';ctx.lineJoin='round';
+  if(id==='slash'||id==='blade'){
+    ctx.strokeStyle='#fff';ctx.lineWidth=3;
+    ctx.beginPath();ctx.moveTo(-r*0.7,r*0.65);ctx.lineTo(r*0.65,-r*0.7);ctx.stroke();
+    ctx.strokeStyle='#fde047';ctx.lineWidth=2.5;
+    ctx.beginPath();ctx.moveTo(-r*0.55,r*0.2);ctx.lineTo(-r*0.15,r*0.6);ctx.stroke();
+  }else if(id==='guard'||id==='shield'){
+    ctx.fillStyle='#bae6fd';ctx.strokeStyle='#fff';ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(0,-r*0.75);ctx.lineTo(r*0.65,-r*0.4);ctx.lineTo(r*0.5,r*0.3);ctx.lineTo(0,r*0.78);ctx.lineTo(-r*0.5,r*0.3);ctx.lineTo(-r*0.65,-r*0.4);ctx.closePath();ctx.fill();ctx.stroke();
+  }else if(id==='fire'){
+    ctx.fillStyle='#fb923c';ctx.beginPath();ctx.arc(0,r*0.15,r*0.58,0,7);ctx.fill();
+    ctx.fillStyle='#fef08a';ctx.beginPath();ctx.moveTo(0,-r*0.8);ctx.quadraticCurveTo(r*0.6,-r*0.1,0,r*0.5);ctx.quadraticCurveTo(-r*0.6,-r*0.1,0,-r*0.8);ctx.fill();
+  }else if(id==='heal'||id==='vampir'){
+    ctx.fillStyle=id==='heal'?'#86efac':'#fda4af';
+    ctx.beginPath();ctx.arc(-r*0.3,-r*0.15,r*0.36,0,7);ctx.arc(r*0.3,-r*0.15,r*0.36,0,7);
+    ctx.moveTo(-r*0.63,-r*0.02);ctx.lineTo(0,r*0.72);ctx.lineTo(r*0.63,-r*0.02);ctx.closePath();ctx.fill();
+  }else if(id==='bash'){
+    ctx.strokeStyle='#e9d5ff';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-r*0.6,r*0.65);ctx.lineTo(r*0.4,-r*0.35);ctx.stroke();
+    ctx.fillStyle='#fff';roundRect(-r*0.05,-r*0.75,r*0.8,r*0.52,3);ctx.fill();
+  }else{
+    // spark / mana / prism star
+    ctx.fillStyle='#fef08a';ctx.beginPath();
+    for(let k=0;k<8;k++){const a=k*Math.PI/4,rr=k%2===0?r*0.78:r*0.3;ctx.lineTo(Math.cos(a)*rr,Math.sin(a)*rr);}
+    ctx.closePath();ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawHero(x,y){
+  const bob=Math.sin(nowT*3.2)*3;
+  const ox=heroAnim.lunge*34-Math.sin(heroAnim.hit*24)*6;
+  ctx.save();ctx.translate(x+ox,y+bob);
+  // Shadow
+  ctx.fillStyle='rgba(0,0,0,.38)';ctx.beginPath();ctx.ellipse(0,36-bob,26,8,0,0,7);ctx.fill();
+  // Shield aura
+  if(armor>0){
+    ctx.strokeStyle='rgba(56,189,248,'+(0.55+heroAnim.shield*0.4)+')';ctx.lineWidth=3;
+    ctx.beginPath();ctx.arc(0,0,38+heroAnim.shield*4,0,7);ctx.stroke();
+  }
+  // Cape
+  ctx.fillStyle='#1d4ed8';
+  ctx.beginPath();ctx.moveTo(-14,-10);ctx.lineTo(-28,28);ctx.lineTo(14,28);ctx.lineTo(14,-10);ctx.closePath();ctx.fill();
+  // Armor body
+  ctx.fillStyle='#3b82f6';roundRect(-15,-8,30,32,8);ctx.fill();
+  ctx.fillStyle='#93c5fd';ctx.fillRect(-12,2,24,5);
+  // Helmet head
+  ctx.fillStyle='#e0f2fe';ctx.beginPath();ctx.arc(0,-18,15,0,7);ctx.fill();
+  ctx.fillStyle='#0f172a';roundRect(-10,-22,22,8,4);ctx.fill();
+  // Glowing eyes
+  ctx.fillStyle='#38bdf8';ctx.beginPath();ctx.arc(0,-18,2.5,0,7);ctx.arc(7,-18,2.5,0,7);ctx.fill();
+  // Arcane blade
+  ctx.strokeStyle='#fde047';ctx.lineWidth=4;ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(16,6);ctx.lineTo(32,-18);ctx.stroke();
+  ctx.strokeStyle='#fff';ctx.lineWidth=1.8;
+  ctx.beginPath();ctx.moveTo(17,4);ctx.lineTo(31,-17);ctx.stroke();
+  if(heroAnim.hit>0.2){ctx.fillStyle='rgba(255,80,100,.45)';ctx.beginPath();ctx.arc(0,-2,30,0,7);ctx.fill();}
+  ctx.restore();
+}
+
+function drawEnemy(x,y){
+  const bob=Math.sin(nowT*2.8+1.5)*4;
+  const ox=-enemyAnim.lunge*34+Math.sin(enemyAnim.hit*24)*7;
+  ctx.save();ctx.translate(x+ox,y+bob);
+  // Shadow
+  ctx.fillStyle='rgba(0,0,0,.4)';ctx.beginPath();ctx.ellipse(0,36-bob,boss?32:26,8,0,0,7);ctx.fill();
+  // Boss floating rune ring
+  if(boss){
+    ctx.strokeStyle='rgba(251,191,36,.55)';ctx.lineWidth=2;ctx.setLineDash([6,4]);
+    ctx.beginPath();ctx.arc(0,-6,42,nowT,nowT+6.28);ctx.stroke();ctx.setLineDash([]);
+  }
+  if(earmor>0){
+    ctx.strokeStyle='rgba(192,132,252,.7)';ctx.lineWidth=3;
+    ctx.beginPath();ctx.arc(0,0,38,0,7);ctx.stroke();
+  }
+  const mainCol=boss?'#dc2626':(lvl%3===1?'#9333ea':(lvl%3===2?'#ea580c':'#0f766e'));
+  const darkCol=boss?'#7f1d1d':(lvl%3===1?'#4c1d95':(lvl%3===2?'#7c2d12':'#134e4a'));
+  // Floating cloak body
+  ctx.fillStyle=darkCol;
+  ctx.beginPath();ctx.moveTo(-18,-10);ctx.lineTo(-24,30);ctx.lineTo(-6,22);ctx.lineTo(0,32);ctx.lineTo(8,22);ctx.lineTo(24,30);ctx.lineTo(18,-10);ctx.closePath();ctx.fill();
+  ctx.fillStyle=mainCol;roundRect(-17,-14,34,30,10);ctx.fill();
+  // Horns / crown
+  ctx.fillStyle=boss?'#fbbf24':'#e2e8f0';
+  ctx.beginPath();ctx.moveTo(-14,-20);ctx.lineTo(-22,-36);ctx.lineTo(-6,-24);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.moveTo(14,-20);ctx.lineTo(22,-36);ctx.lineTo(6,-24);ctx.closePath();ctx.fill();
+  if(boss){
+    ctx.beginPath();ctx.moveTo(-8,-24);ctx.lineTo(0,-38);ctx.lineTo(8,-24);ctx.closePath();ctx.fill();
+  }
+  // Head & glowing menacing eyes
+  ctx.fillStyle='#1e1b4b';ctx.beginPath();ctx.arc(0,-16,15,0,7);ctx.fill();
+  ctx.fillStyle='#fde047';
+  ctx.beginPath();ctx.ellipse(-6,-17,4,2.5,0.2,0,7);ctx.fill();
+  ctx.beginPath();ctx.ellipse(6,-17,4,2.5,-0.2,0,7);ctx.fill();
+  if(enemyAnim.hit>0.2){ctx.fillStyle='rgba(255,255,255,.5)';ctx.beginPath();ctx.arc(0,-4,30,0,7);ctx.fill();}
+  ctx.restore();
+}
+
+function drawHPBar(x,y,w,cur,max,arm,col){
+  ctx.fillStyle='rgba(10,8,28,.8)';roundRect(x-w/2,y,w,14,7);ctx.fill();
+  const pct=Math.max(0,Math.min(1,cur/Math.max(1,max)));
+  ctx.fillStyle=col;roundRect(x-w/2+2,y+2,(w-4)*pct,10,5);ctx.fill();
+  ctx.fillStyle='#fff';ctx.font='bold 11px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(Math.max(0,cur|0)+'/'+max+(arm>0?'  🛡'+arm:''),x,y+7.5);
+}
+
 function draw(){
-  if(FX)FX.stage(ctx,W,H,'#2a1166','#0a0620');else{ctx.fillStyle='#0a0620';ctx.fillRect(0,0,W,H);}
+  // Arcane temple backdrop
+  const bg=ctx.createLinearGradient(0,0,0,H);
+  bg.addColorStop(0,'#170b3b');bg.addColorStop(0.55,'#291254');bg.addColorStop(0.56,'#1a0d38');bg.addColorStop(1,'#0c061f');
+  ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+
+  // Temple stone pillars & arch glow
+  ctx.fillStyle='rgba(139,92,246,.08)';
+  ctx.beginPath();ctx.arc(W/2,170,130,0,7);ctx.fill();
+  ctx.fillStyle='rgba(10,5,25,.42)';
+  ctx.fillRect(10,0,22,290);ctx.fillRect(W-32,0,22,290);
+
+  // Glowing arcane floor rune circle
+  ctx.save();ctx.translate(W/2,235);ctx.scale(1,0.32);
+  ctx.strokeStyle='rgba(192,132,252,.28)';ctx.lineWidth=3;
+  ctx.beginPath();ctx.arc(0,0,128,0,7);ctx.stroke();
+  ctx.setLineDash([10,8]);ctx.beginPath();ctx.arc(0,0,98,nowT*0.4,nowT*0.4+6.28);ctx.stroke();ctx.setLineDash([]);
+  ctx.restore();
+
+  // Floating arcane motes
+  motes.forEach(m=>{
+    ctx.fillStyle='rgba(253,224,71,'+(0.25+0.25*Math.sin(nowT*3+m.a))+')';
+    ctx.beginPath();ctx.arc(m.x,m.y,m.r,0,7);ctx.fill();
+  });
+
   if(state!=='play'&&state!=='pause')return;
   btnRects=[];
-  // heroes
-  if(FX){FX.orb(ctx,80,160,28,'#ffd34d');FX.orb(ctx,W-80,160,28,boss?'#ff3d6e':'#b26bff');}
-  else{ctx.fillStyle='#ffd34d';ctx.beginPath();ctx.arc(80,160,28,0,7);ctx.fill();ctx.fillStyle='#b26bff';ctx.beginPath();ctx.arc(W-80,160,28,0,7);ctx.fill();}
-  ctx.fillStyle='#fff';ctx.font='bold 14px sans-serif';ctx.textAlign='center';
-  ctx.fillText('你 ♥'+hp+(armor?' 🛡'+armor:''),80,210);
-  ctx.fillText('敌 ♥'+Math.max(0,ehp|0)+(earmor?' 🛡'+earmor:''),W-80,210);
-  ctx.fillText('⚡'+mana+'/'+manaMax+'  回合 '+(turn+1)+(boss?' 👑':''),W/2,40);
-  if(relic){ctx.fillStyle='#ffd34d';ctx.fillText('遗物·'+relic.name,W/2,62);}
+
+  // Top HUD pill
+  ctx.fillStyle='rgba(15,8,40,.78)';roundRect(12,10,W-24,34,12);ctx.fill();
+  ctx.strokeStyle='rgba(192,132,252,.35)';ctx.lineWidth=1.5;roundRect(12,10,W-24,34,12);ctx.stroke();
+  ctx.fillStyle='#f5f3ff';ctx.font='bold 12px sans-serif';ctx.textAlign='left';ctx.textBaseline='middle';
+  ctx.fillText((boss?'👑 Boss · ':'')+'第 '+lvl+' 关  回合 '+(turn+1),22,27);
+  if(relic){
+    ctx.fillStyle='#fde047';ctx.textAlign='right';
+    ctx.fillText('✦ '+relic.name,W-22,27);
+  }
+
+  // Fighters
+  drawHero(82,174);
+  drawEnemy(W-82,174);
+  drawHPBar(82,226,112,hp,hpMax,armor,'#22c55e');
+  drawHPBar(W-82,226,112,ehp,ehpMax,earmor,'#ef4444');
+
+  // Enemy Intent badge
+  if(!picking){
+    const ix=W-82,iy=104+Math.sin(nowT*4)*2;
+    ctx.fillStyle='rgba(127,29,29,.9)';roundRect(ix-46,iy-15,92,30,15);ctx.fill();
+    ctx.strokeStyle='#fca5a5';ctx.lineWidth=1.8;roundRect(ix-46,iy-15,92,30,15);ctx.stroke();
+    ctx.fillStyle='#fff';ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText('⚔ '+enemyIntent.atk+(enemyIntent.def?'  🛡'+enemyIntent.def:''),ix,iy+0.5);
+  }
+
+  // Relic picker overlay on canvas (fits 3-5 relics cleanly!)
   if(picking){
-    const pool=RELICS.slice(0,3+prog.relicLv);
+    ctx.fillStyle='rgba(10,5,28,.82)';roundRect(14,254,W-28,266,18);ctx.fill();
+    ctx.strokeStyle='rgba(253,224,71,.5)';ctx.lineWidth=2;roundRect(14,254,W-28,266,18);ctx.stroke();
+    ctx.fillStyle='#fde047';ctx.font='bold 15px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText('✦ 选择你的秘境遗物 ✦',W/2,280);
+    const pool=RELICS.slice(0,Math.min(RELICS.length,3+prog.relicLv));
+    const cols=pool.length<=3?pool.length:Math.ceil(pool.length/2);
+    const rows=pool.length<=3?1:2;
+    const cw=cols===3?100:136,ch=rows===1?156:94,gap=10;
     pool.forEach((r,i)=>{
-      const x=30+i*110,y=260,w=100,h=120;
-      if(FX)FX.tile(ctx,x,y,w,h,'#4a1a7a',12);else{ctx.fillStyle='#4a1a7a';ctx.fillRect(x,y,w,h);}
-      ctx.fillStyle='#fff';ctx.font='bold 14px sans-serif';ctx.fillText(r.name,x+w/2,y+40);
-      ctx.font='11px sans-serif';ctx.fillText(r.desc,x+w/2,y+70);
-      btnRects.push({x,y,w,h,fn:()=>pickRelic(i)});
+      const rr=rows===1?0:Math.floor(i/cols),cc=rows===1?i:i%cols;
+      const inRow=rr===rows-1?(pool.length-rr*cols):cols;
+      const rowW=inRow*cw+(inRow-1)*gap;
+      const x=W/2-rowW/2+cc*(cw+gap);
+      const y=(rows===1?314:304)+rr*(ch+10);
+      ctx.fillStyle='#24124d';roundRect(x,y,cw,ch,14);ctx.fill();
+      ctx.strokeStyle=r.col;ctx.lineWidth=2.5;roundRect(x,y,cw,ch,14);ctx.stroke();
+      ctx.fillStyle=r.col+'33';ctx.beginPath();ctx.arc(x+cw/2,y+(rows===1?46:28),rows===1?24:17,0,7);ctx.fill();
+      drawCardIcon(r.id,x+cw/2,y+(rows===1?46:28),rows===1?18:13);
+      ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.textAlign='center';
+      ctx.fillText(r.name,x+cw/2,y+(rows===1?94:60));
+      ctx.fillStyle='#e2e8f0';ctx.font='11px sans-serif';
+      ctx.fillText(r.desc,x+cw/2,y+(rows===1?122:78));
+      btnRects.push({x,y,w:cw,h:ch,fn:()=>pickRelic(i)});
     });
     return;
   }
-  // hand
-  const cw=70,gap=8;const total=hand.length*cw+(hand.length-1)*gap;let x0=(W-total)/2;
+
+  // Mana Gems + Combo meter bar
+  const need=relic&&relic.surge2?2:3;
+  const comboCur=playedThisTurn%need;
+  ctx.fillStyle='rgba(15,8,40,.72)';roundRect(14,264,W-28,34,12);ctx.fill();
+  ctx.fillStyle='#38bdf8';ctx.font='bold 13px sans-serif';ctx.textAlign='left';ctx.textBaseline='middle';
+  ctx.fillText('⚡ 法力 '+mana+'/'+manaMax,26,281);
+  // Mana crystals
+  for(let m=0;m<manaMax;m++){
+    const mx=122+m*18,my=281;
+    ctx.fillStyle=m<mana?'#38bdf8':'rgba(148,163,184,.25)';
+    ctx.beginPath();ctx.moveTo(mx,my-8);ctx.lineTo(mx+6,my);ctx.lineTo(mx,my+8);ctx.lineTo(mx-6,my);ctx.closePath();ctx.fill();
+  }
+  ctx.fillStyle='#fde047';ctx.font='bold 12px sans-serif';ctx.textAlign='right';
+  ctx.fillText('共鸣 '+comboCur+'/'+need,W-24,281);
+
+  // Hand of illustrated relic cards (fan layout)
+  const n=hand.length;
+  const cw=n<=4?78:66,ch=124,gap=n<=4?8:5;
+  const totalW=n*cw+(n-1)*gap;
+  const x0=(W-totalW)/2;
   hand.forEach((c,i)=>{
-    const x=x0+i*(cw+gap),y=H-150;
-    if(FX)FX.tile(ctx,x,y,cw,100,c.col,10);else{ctx.fillStyle=c.col;ctx.fillRect(x,y,cw,100);}
-    ctx.fillStyle='#1a0a30';ctx.font='bold 12px sans-serif';ctx.fillText(c.name,x+cw/2,y+30);
-    ctx.font='11px sans-serif';ctx.fillText('费'+c.cost,x+cw/2,y+50);
-    ctx.fillText((c.atk?'攻'+c.atk:'')+(c.def?' 防'+c.def:'')+(c.heal?' 疗'+c.heal:''),x+cw/2,y+72);
-    btnRects.push({x,y,w:cw,h:100,fn:()=>playCard(i)});
+    const canPlay=mana>=c.cost&&enemyBusy<=0;
+    const x=x0+i*(cw+gap);
+    const fanOff=Math.abs(i-(n-1)/2)*5;
+    const y=322+fanOff-(canPlay?4:0);
+    const palette=c.kind==='atk'?{bg:'#4c1125',bdr:'#fb7185',med:'#be123c'}:(c.kind==='def'?{bg:'#0c2d4d',bdr:'#38bdf8',med:'#0284c7'}:{bg:'#2e1055',bdr:'#c084fc',med:'#7e22ce'});
+
+    ctx.save();
+    if(!canPlay)ctx.globalAlpha=0.55;
+    // Card shadow
+    ctx.fillStyle='rgba(0,0,0,.4)';roundRect(x+2,y+5,cw,ch,12);ctx.fill();
+    // Card body
+    ctx.fillStyle=palette.bg;roundRect(x,y,cw,ch,12);ctx.fill();
+    ctx.strokeStyle=canPlay?palette.bdr:'rgba(148,163,184,.4)';ctx.lineWidth=canPlay?2.4:1.5;roundRect(x,y,cw,ch,12);ctx.stroke();
+    // Inner art medallion
+    ctx.fillStyle=palette.med;ctx.beginPath();ctx.arc(x+cw/2,y+44,21,0,7);ctx.fill();
+    ctx.strokeStyle='rgba(255,255,255,.35)';ctx.lineWidth=1.5;ctx.stroke();
+    drawCardIcon(c.id,x+cw/2,y+44,17);
+    // Mana cost gem
+    ctx.fillStyle=canPlay?'#0ea5e9':'#475569';ctx.beginPath();ctx.arc(x+14,y+14,12,0,7);ctx.fill();
+    ctx.strokeStyle='#e0f2fe';ctx.lineWidth=1.5;ctx.stroke();
+    ctx.fillStyle='#fff';ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(String(c.cost),x+14,y+14.5);
+    // Title & effect
+    ctx.fillStyle='#fff';ctx.font='bold '+(n<=4?12:11)+'px sans-serif';
+    ctx.fillText(c.name,x+cw/2,y+84);
+    ctx.fillStyle='#fde68a';ctx.font='bold 11px sans-serif';
+    ctx.fillText(c.desc,x+cw/2,y+106);
+    ctx.restore();
+    btnRects.push({x,y,w:cw,h:ch,fn:()=>playCard(i,x+cw/2,y+ch/2)});
   });
-  // end turn
-  const ex=W/2-50,ey=H-40,ew=100,eh=32;
-  if(FX)FX.tile(ctx,ex,ey,ew,eh,'#ffcf33',8);else{ctx.fillStyle='#ffcf33';ctx.fillRect(ex,ey,ew,eh);}
-  ctx.fillStyle='#7b4a00';ctx.font='bold 13px sans-serif';ctx.fillText('结束回合',W/2,ey+eh/2+4);
+
+  // Flying played card animation
+  flyCards.forEach(fc=>{
+    const px=fc.x+(fc.tx-fc.x)*fc.t,py=fc.y+(fc.ty-fc.y)*fc.t;
+    ctx.save();ctx.globalAlpha=1-fc.t;ctx.translate(px,py);ctx.scale(1-fc.t*0.4,1-fc.t*0.4);
+    ctx.fillStyle='#fde047';roundRect(-24,-34,48,68,8);ctx.fill();
+    drawCardIcon(fc.c.id,0,0,16);
+    ctx.restore();
+  });
+
+  // End Turn button (>=44px height)
+  const ex=W/2-76,ey=H-58,ew=152,eh=46;
+  const grad=ctx.createLinearGradient(ex,ey,ex,ey+eh);
+  grad.addColorStop(0,'#fbbf24');grad.addColorStop(1,'#d97706');
+  ctx.fillStyle=grad;roundRect(ex,ey,ew,eh,14);ctx.fill();
+  ctx.strokeStyle='#fef08a';ctx.lineWidth=2;roundRect(ex,ey,ew,eh,14);ctx.stroke();
+  ctx.fillStyle='#451a03';ctx.font='bold 15px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(enemyBusy>0?'敌方行动中...':'结束回合 ⏭',W/2,ey+eh/2);
   btnRects.push({x:ex,y:ey,w:ew,h:eh,fn:endTurn});
+
+  // Floating combat numbers
+  floats.forEach(f=>{
+    ctx.save();ctx.globalAlpha=Math.max(0,Math.min(1,f.life));
+    ctx.font='bold 16px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillText(f.txt,f.x+1.5,f.y+1.5);
+    ctx.fillStyle=f.col;ctx.fillText(f.txt,f.x,f.y);
+    ctx.restore();
+  });
+
   if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);
 }
-window.__T={go(n){prog.seenTut=1;saveProg(prog);relic=RELICS[0];picking=false;startLevel(n|0||1);},win(){if(state!=='play'){relic=RELICS[0];startLevel(lvl||1);}win();},lose(){if(state!=='play'){relic=RELICS[0];startLevel(lvl||1);}lose('测试失败');},state(){return{state,lvl,hp,ehp,mana,turn,boss,score,picking};}};
 
+window.__T={
+  go(n){prog.seenTut=1;saveProg(prog);relic=RELICS[0];picking=false;startLevel(n|0||1);},
+  win(){if(state!=='play'){relic=RELICS[0];startLevel(lvl||1);}win();},
+  lose(){if(state!=='play'){relic=RELICS[0];startLevel(lvl||1);}lose('测试失败');},
+  state(){return{state,lvl,hp,ehp,mana,turn,boss,score,picking};}
+};
 
 function tutorial(steps,done){
-  let i=0;show('tutScr',true);show('startScr',false);show('lvlScr',false);
+  let i=0;show('tutScr',true);
   const paint=()=>{$('tutH').textContent=steps[i][0];$('tutP').textContent=steps[i][1];$('tutStep').textContent=(i+1)+'/'+steps.length;};
   paint();
   $('tutNext').onclick=()=>{i++;if(i>=steps.length){show('tutScr',false);done();}else paint();};
   $('tutSkip').onclick=()=>{show('tutScr',false);done();};
 }
 function nextPlayable(){
-  const last=Math.min(TOTAL,Math.max(1,prog.unlock|0));
-  for(let n=1;n<=last;n++)if(!prog.stars[n])return n;
-  return last;
+  const last=TOTAL;
+  for(let n=1;n<=last;n++)if(!prog.stars[n]&&n%5!==0)return n;
+  return last%5===0?Math.max(1,last-1):last;
 }
 function openLevels(){
-  state='menu';show('startScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('lvlScr',true);
-  $('lvlInfo').textContent='解锁 '+prog.unlock+'/'+TOTAL+' · 币 '+prog.coins;
+  state='menu';show('startScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('tutScr',false);show('lvlScr',true);
+  $('lvlInfo').textContent='任选 · 建议第 '+nextPlayable()+'关 · 已完成 '+Object.values(prog.stars).filter(Boolean).length+'/'+TOTAL+' · 金币 '+(prog.coins||0);
   const g=$('lvgrid');g.innerHTML='';
   for(let i=1;i<=TOTAL;i++){
     const b=document.createElement('button');b.className='btn lvl';
-    const locked=i>prog.unlock&&!prog.stars[i];const st=prog.stars[i]|0;
-    b.innerHTML=locked?'🔒':(i%5===0?'👑':'')+i+'<small>'+'★'.repeat(st)+'</small>';b.disabled=locked;if(i===nextPlayable()){b.style.outline='2px solid currentColor';b.style.outlineOffset='-3px';}
+    const locked=false;const st=prog.stars[i]|0;
+    b.innerHTML=locked?'🔒':(i%5===0?'✦':'')+i+'<small>'+'★'.repeat(st)+'</small>';b.disabled=locked;if(i===nextPlayable()){b.style.outline='2px solid currentColor';b.style.outlineOffset='-3px';}
     if(!locked)b.onclick=()=>enter(i);g.appendChild(b);
   }
 }
@@ -2443,18 +2822,15 @@ function openShop(){
   }
 }
 $('browseBtn').onclick=openLevels;
-$('startBtn').onclick=()=>{
-  show('startScr',false);
-  const n=nextPlayable();
-  enter(n,false);
-};$('backStart').onclick=()=>{show('lvlScr',false);show('startScr',true);};
+$('startBtn').onclick=()=>{show('startScr',false);enter(nextPlayable());};
+$('backStart').onclick=()=>{show('lvlScr',false);show('startScr',true);};
 $('shopBtn').onclick=openShop;$('shopBack').onclick=openLevels;
 $('pauseBtn').onclick=()=>{if(state==='play'){state='pause';show('pauseOv',true);}else if(state==='pause'){state='play';last=performance.now();show('pauseOv',false);}};
 $('resumeBtn').onclick=()=>{state='play';last=performance.now();show('pauseOv',false);};
 $('menuBtn').onclick=()=>{show('pauseOv',false);state='menu';openLevels();};
-$('restartBtn').onclick=()=>{show('pauseOv',false);startLevel(lvl);};
-$('againBtn').onclick=()=>startLevel(lvl);
-$('nextBtn').onclick=()=>{if(lvl<TOTAL)startLevel(lvl+1);else openLevels();};
+$('restartBtn').onclick=()=>{show('pauseOv',false);relic=null;startLevel(lvl);};
+$('againBtn').onclick=()=>{relic=null;startLevel(lvl);};
+$('nextBtn').onclick=()=>{relic=null;if(lvl<TOTAL)startLevel(lvl+1);else openLevels();};
 $('menu2Btn').onclick=()=>{show('overScr',false);openLevels();};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='play'){state='pause';show('pauseOv',true);}});
 requestAnimationFrame(function frame(t){const dt=Math.min(.05,(t-last)/1000);last=t;if(state==='play'&&typeof update==='function')update(dt);if(typeof draw==='function')draw();requestAnimationFrame(frame);});
