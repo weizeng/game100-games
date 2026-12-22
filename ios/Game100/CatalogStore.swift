@@ -73,7 +73,7 @@ final class CatalogStore: ObservableObject {
             }
             merge(remote: payload)
             persistRemoteManifest(data)
-            statusText = "已同步游戏源（\(games.count) 款）"
+            statusText = "\(games.count) 款离线小游戏 · 秒开即玩"
             lastError = nil
         } catch {
             if !silent {

@@ -5,133 +5,237 @@ struct DiscoverView: View {
     @EnvironmentObject private var user: UserStore
     var onOpen: (GameMeta) -> Void
     var onPlay: (GameMeta) -> Void
+    var onSearch: () -> Void
+    var onTopics: () -> Void
+    var onLab: () -> Void
+    var onRandom: () -> Void
+    var onCollection: (GameCollection) -> Void
+    var onMoreFeatured: () -> Void
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                hero
+            VStack(alignment: .leading, spacing: 14) {
+                searchTrigger
+                actionRow
                 if !continueGames.isEmpty {
-                    section("继续玩") {
-                        gameStrip(continueGames)
+                    SectionHeader(title: "▶ 接着玩", subtitle: "最近 \(continueGames.count) 款 · 一点即续")
+                    stageRail(continueGames, kicker: { _ in "接着玩" }, playOnOpen: true)
+                }
+                SectionHeader(title: "✦ 为你推荐", subtitle: recommendSubtitle, more: "更多", onMore: onMoreFeatured)
+                stageRail(featuredGames, kicker: recommendKicker, playOnOpen: false)
+                if !scenic.isEmpty {
+                    SectionHeader(title: "🏞️ 3D 景区漫游", subtitle: "今日推荐 · 导游带路，实景对照", more: "全部 \(scenicAll.count) 站 ›") {
+                        onCollection(GameCollections.heritage)
                     }
+                    scenicRail
                 }
-                section("精选推荐") {
-                    gameStrip(catalog.featuredGames())
-                }
-                if !catalog.scenicGames().isEmpty {
-                    section("3D 景区漫游") {
-                        gameStrip(catalog.scenicGames())
-                    }
-                }
-                section("分类逛逛") {
-                    categoryGrid
-                }
+                SectionHeader(title: "🧭 主题歌单", subtitle: "按心情选片 · 3分钟爽局 / 烧脑 / 解压", more: "全部专题", onMore: onTopics)
+                collectionRail
+                SectionHeader(title: "🏆 全服口碑榜", subtitle: "全服玩家真实打分与置顶精选", more: "完整榜单", onMore: onTopics)
+                rankList
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 36)
+            .padding(.bottom, 24)
         }
         .refreshable { await catalog.refreshRemote() }
     }
 
-    private var continueGames: [GameMeta] {
-        user.recentIds.compactMap { catalog.game(id: $0) }
-    }
-
-    private var hero: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("口袋里的 \(catalog.games.count) 款街机")
-                .font(.system(size: 26, weight: .heavy))
-                .foregroundStyle(ArcadeTheme.text)
-            Text("全部离线秒开，点开就能玩。下拉可同步最新游戏。")
-                .font(.system(size: 14))
-                .foregroundStyle(ArcadeTheme.secondary)
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(ArcadeTheme.card)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(ArcadeTheme.violet.opacity(0.35), lineWidth: 1)
-                )
+    private var signals: HomeRecommend.Signals {
+        HomeRecommend.Signals(
+            favoriteIds: user.favoriteIds,
+            pinnedIds: user.pinnedIds,
+            recentIds: user.recentIds,
+            scoreOf: { user.bestScore($0) },
+            featuredRankOf: featuredRank
         )
     }
 
-    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title)
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(ArcadeTheme.text)
-            content()
+    private func featuredRank(_ game: GameMeta) -> Int {
+        if let idx = catalog.featuredIds.firstIndex(of: game.id) { return idx + 1 }
+        return game.featured
+    }
+
+    private var continueGames: [GameMeta] {
+        HomeRecommend.pickContinue(items: catalog.games, recentIds: user.recentIds)
+    }
+
+    private var featuredGames: [GameMeta] {
+        HomeRecommend.pickFeatured(items: catalog.games, signals: signals)
+    }
+
+    private var recommendSubtitle: String {
+        let cats = Set(featuredGames.map(\.category)).count
+        if !user.favoriteIds.isEmpty || !user.recentIds.isEmpty {
+            return "按你的口味混搭 · \(cats) 个品类"
+        }
+        return "今日新鲜混搭 · \(cats) 个品类"
+    }
+
+    private var scenicAll: [GameMeta] {
+        GameCollections.games(in: catalog.games, spec: GameCollections.heritage)
+    }
+
+    private var scenic: [GameMeta] {
+        HomeRecommend.scenicPicks(sites: scenicAll, recentIds: user.recentIds, daySeed: signals.daySeed)
+    }
+
+    private var collections: [(GameCollection, [GameMeta])] {
+        GameCollections.all.compactMap { spec in
+            let games = GameCollections.games(in: catalog.games, spec: spec)
+            return games.isEmpty ? nil : (spec, games)
         }
     }
 
-    private func gameStrip(_ games: [GameMeta]) -> some View {
+    private var searchTrigger: some View {
+        Button(action: onSearch) {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(ArcadeTheme.secondary)
+                Text("搜索 500+ 款游戏、主题或出品方…")
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(ArcadeTheme.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                Text("多维筛 ›")
+                    .font(.system(size: 11, weight: .heavy))
+                    .foregroundStyle(ArcadeTheme.gold)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.black.opacity(0.35), in: Capsule())
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 48)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color.black.opacity(0.28))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(ArcadeTheme.violet.opacity(0.35), lineWidth: 1)
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 20)
+        .accessibilityLabel("搜索游戏")
+    }
+
+    private var actionRow: some View {
+        HStack(spacing: 8) {
+            Button(action: onRandom) {
+                Text("🎲 随机来一局").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(CandyButtonStyle(kind: .gold))
+            Button(action: onTopics) {
+                Text("🧭 主题歌单").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(CandyButtonStyle(kind: .glass))
+            Button(action: onLab) {
+                Text("🔬 实验室").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(CandyButtonStyle(kind: .cyan))
+        }
+        .padding(.horizontal, 20)
+    }
+
+    private func stageRail(_ games: [GameMeta], kicker: @escaping (GameMeta) -> String, playOnOpen: Bool) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 12) {
                 ForEach(games) { game in
-                    Button { onOpen(game) } label: {
-                        FeaturedCard(game: game)
-                    }
-                    .buttonStyle(.plain)
-                    .simultaneousGesture(LongPressGesture().onEnded { _ in onPlay(game) })
+                    StageCard(
+                        game: game,
+                        kicker: kicker(game),
+                        meta: metaLine(game),
+                        onOpen: { playOnOpen ? onPlay(game) : onOpen(game) },
+                        onPlay: { onPlay(game) }
+                    )
                 }
             }
+            .padding(.horizontal, 20)
         }
     }
 
-    private var categoryGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-            ForEach(ArcadeTheme.categories.filter { $0 != "全部" && $0 != "精品" }, id: \.self) { cat in
-                let count = catalog.games.filter { $0.category == cat }.count
-                Button {
-                    onOpenCategory(cat)
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(cat).font(.system(size: 15, weight: .bold)).foregroundStyle(ArcadeTheme.text)
-                            Text("\(count) 款").font(.system(size: 12)).foregroundStyle(ArcadeTheme.dim)
+    private func recommendKicker(_ game: GameMeta) -> String {
+        if user.isPinned(game.id) { return "📌 已置顶" }
+        let rank = featuredRank(game)
+        if rank >= 1 && rank <= 6 { return "📌 置顶推荐" }
+        if user.isFavorite(game.id) { return "你的收藏" }
+        if game.premium { return "精选" }
+        return game.category
+    }
+
+    private func metaLine(_ game: GameMeta) -> String {
+        let best = user.bestScore(game.id)
+        if best > 0 { return "\(game.category) · 🏆 \(best)" }
+        return "\(game.category) · \(game.displayStudio)"
+    }
+
+    private var scenicRail: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                ForEach(scenic) { game in
+                    Button { onPlay(game) } label: {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .fill(Color(hex: game.color).candy())
+                                Text(game.icon).font(.system(size: 42))
+                            }
+                            .frame(height: 110)
+                            HStack {
+                                Text(game.name)
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(Color(hex: "#FFF5DD"))
+                                    .lineLimit(1)
+                                Spacer()
+                                Text("实景 ›")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(Color(hex: "#B9EAD9"))
+                            }
                         }
-                        Spacer()
+                        .padding(10)
+                        .frame(width: 240)
+                        .background(Color(hex: "#133936"), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
-                    .padding(14)
-                    .background(ArcadeTheme.elevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+    }
+
+    private var collectionRail: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(collections, id: \.0.id) { spec, games in
+                    CollectionCard(spec: spec, count: games.count, preview: games.prefix(3).map(\.icon), wide: true) {
+                        onCollection(spec)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+
+    private var rankList: some View {
+        VStack(spacing: 8) {
+            ForEach(Array(HomeRecommend.pickChart(items: catalog.games, signals: signals).enumerated()), id: \.element.id) { index, game in
+                Button { onOpen(game) } label: {
+                    RankRow(rank: index + 1, game: game, badge: chartBadge(game))
                 }
                 .buttonStyle(.plain)
             }
         }
+        .padding(.horizontal, 20)
     }
 
-    private func onOpenCategory(_ cat: String) {
-        NotificationCenter.default.post(name: .openLibraryCategory, object: cat)
+    private func chartBadge(_ game: GameMeta) -> String {
+        if user.isPinned(game.id) { return "📌 玩家置顶" }
+        let rank = featuredRank(game)
+        if rank >= 1 && rank <= 12 { return "🔥 殿堂精选" }
+        return game.category
     }
 }
 
 extension Notification.Name {
     static let openLibraryCategory = Notification.Name("openLibraryCategory")
-}
-
-struct FeaturedCard: View {
-    let game: GameMeta
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Color(hex: game.color).opacity(0.28))
-                Text(game.icon)
-                    .font(.system(size: 36))
-            }
-            .frame(width: 132, height: 92)
-            Text(game.name)
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(ArcadeTheme.text)
-                .lineLimit(1)
-            Text("\(game.studioMark) \(game.displayStudio)")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(game.displayStudio == "Grok" ? ArcadeTheme.gold : ArcadeTheme.violet)
-        }
-        .frame(width: 132, alignment: .leading)
-    }
 }

@@ -6,11 +6,13 @@ final class UserStore: ObservableObject {
 
     @Published private(set) var favoriteIds: Set<String>
     @Published private(set) var recentIds: [String]
+    @Published private(set) var pinnedIds: [String]
     @Published var nickname: String
 
     private let defaults = UserDefaults.standard
     private let favKey = "fav_ids"
     private let recentKey = "recent_plays"
+    private let pinKey = "pinned_games"
     private let nickKey = "leaderboard_nickname"
     private let deviceKey = "leaderboard_device_id"
 
@@ -18,6 +20,8 @@ final class UserStore: ObservableObject {
         favoriteIds = Set(defaults.stringArray(forKey: favKey) ?? [])
         let recent = defaults.string(forKey: recentKey) ?? ""
         recentIds = recent.split(separator: ",").map(String.init).filter { !$0.isEmpty }
+        let pinned = defaults.string(forKey: pinKey) ?? ""
+        pinnedIds = pinned.split(separator: ",").map(String.init).filter { !$0.isEmpty }
         let storedNick = defaults.string(forKey: nickKey)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         nickname = storedNick.isEmpty ? "玩家" : String(storedNick.prefix(24))
     }
@@ -33,6 +37,31 @@ final class UserStore: ObservableObject {
         }
         defaults.set(Array(favoriteIds), forKey: favKey)
         return favoriteIds.contains(id)
+    }
+
+    func isPinned(_ id: String) -> Bool { pinnedIds.contains(id) }
+
+    func pin(_ id: String) {
+        var list = pinnedIds.filter { $0 != id }
+        list.insert(id, at: 0)
+        if list.count > 20 { list = Array(list.prefix(20)) }
+        pinnedIds = list
+        defaults.set(list.joined(separator: ","), forKey: pinKey)
+    }
+
+    func unpin(_ id: String) {
+        pinnedIds.removeAll { $0 == id }
+        defaults.set(pinnedIds.joined(separator: ","), forKey: pinKey)
+    }
+
+    @discardableResult
+    func togglePin(_ id: String) -> Bool {
+        if isPinned(id) {
+            unpin(id)
+            return false
+        }
+        pin(id)
+        return true
     }
 
     func recordPlay(_ id: String) {
