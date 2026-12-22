@@ -10,6 +10,8 @@
 
 Android 原生界面调整见 [改动说明](docs/app-ui-redesign.md)，可直接查看 [无需编译的设计预览](docs/app-ui-preview.html)。
 
+iOS 版（口袋街机）工程在 `ios/`，打包步骤见 [docs/IOS-BUILD.md](docs/IOS-BUILD.md)。
+
 新增五款经典游戏（2026-10-17）：四子棋、彩色连珠、快艇骰子、宝石列柱、跳格金字塔，见 [玩法与验证记录](docs/classic-games-2026-10-17.md)。源码位于 `scripts/classics/`，运行 `node scripts/build-classic-games.cjs` 生成可独立离线运行的 HTML，使用 `--check` 核对生成结果。
 
 `node scripts/test-classic-games.cjs` 验证五款游戏的经典与进阶玩法，需要 Playwright；可通过 `CHROME_PATH` 指定 Chrome。只核对这五款的共用界面同步状态：`node scripts/sync-game-ui.cjs --check --only=connectfour,colorlines,yahtzee,columns,pyramid`。
