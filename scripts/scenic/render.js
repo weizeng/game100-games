@@ -23,8 +23,9 @@ function createSceneBatches(gl){
     r=Math.max(r,x);t=Math.max(t,y);f=Math.max(f,z)
    }
    const k=i*6;
-   bounds[k]=l;bounds[k+1]=b;bounds[k+2]=n;
-   bounds[k+3]=r;bounds[k+4]=t;bounds[k+5]=f
+   // Include the maximum leaf displacement from wind.glsl.
+   bounds[k]=l-.06;bounds[k+1]=b;bounds[k+2]=n-.025;
+   bounds[k+3]=r+.06;bounds[k+4]=t;bounds[k+5]=f+.025
   }
   return {bounds,count}
  }

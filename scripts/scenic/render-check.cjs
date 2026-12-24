@@ -71,6 +71,42 @@ function probe() {
     const actual = gl.getUniform(program, loc.scale);
     if (actual.some((v,i) => Math.abs(v-scale[i]*zoom) > .00001)) throw Error('Wrong zoom ' + zoom);
   }
+  // Drive the frozen viewfinder with the same RAF callback as a real device.
+  // A fresh shutter frame is required even when the preview hasn't changed.
+  mode = 'walk';
+  openLens();
+  const preview = (label, expected) => {
+    draws = 0;
+    frame(last+16);
+    if ((draws>0)!==expected) throw Error('Unexpected photo redraw: '+label);
+  };
+  preview('open', true);
+  preview('idle', false);
+  document.getElementById('changeZoom').click();
+  preview('zoom', true);
+  window.dispatchEvent(new Event('resize'));
+  preview('resize', true);
+  preview('idle after resize', false);
+  document.getElementById('shutter').click();
+  preview('shutter', true);
+  if (!prints.length) throw Error('Photo was not saved');
+  closeLens();
+  const station=place.secret;
+  [x,z]=spots[station];
+  [yaw,pitch]=siteView(station);
+  lastView=[x,ground(x,z)+1.68,z,yaw,pitch];
+  openLens();
+  if (composition()) throw Error('Wrong zoom qualified for a private seal');
+  document.getElementById('changeZoom').click();
+  if (!composition()) throw Error('Correct view missed a private seal');
+  document.getElementById('shutter').click();
+  preview('secret view', true);
+  if (!secretFound) throw Error('Missing reward');
+  recordArrival(station);
+  if (!postcards[station]||prints.length!==2) throw Error('Manual and guided albums overlap');
+  coverIndex=0;pickView(-1);
+  if (coverIndex!==place.views.length) throw Error('Locked panorama');
+  mode='title';compare('reward',panorama);
   return { before, after, calls, multi: !!multi, checked, measured: views.length };
 }
 

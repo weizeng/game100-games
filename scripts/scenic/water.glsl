@@ -24,5 +24,13 @@
  float streak=smoothstep(.84,1.,sweep)*smoothstep(.56,.8,wave)*fine;
  lake+=vec3(.64,.87,.83)*(.16*(wave-.5)+.08*(breeze-.5)+.17*streak);
  lake+=vec3(1.,.82,.49)*spark*(.38+.43*middle);
+ // Expanding capillary rings break up the near reflection.
+ if(fine>0.){
+  vec2 cell=floor(uv*.78);
+  float phase=fract(time*.58+hash(cell));
+  float ring=length(fract(uv*.78)-.5)-phase*.43;
+  lake+=vec3(.11,.16,.15)*(1.-smoothstep(.0,.017,abs(ring)))*fine*(1.-phase)*step(.81,hash(cell+5.));
+ }
+// RAFT_WAKE
  lake=mix(lake,haze,.53*smoothstep(95.,600.,dist));
  gl_FragColor=vec4(lake,1.);return;

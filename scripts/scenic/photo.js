@@ -1,12 +1,15 @@
 // Render through a separate camera. Panning a photograph never steers the walker.
 const lens=$('lens'),album=$('album'),finder=lens.querySelector('.finder');
 let lensPose,lensDrag=null,pendingShot=false,albumFrom,selectedPrint=-1;
+let lensDirty=false;
+addEventListener('resize',()=>{lensDirty=true});
 let prints=readLocal('prints'),persisted=true;
 prints=Array.isArray(prints)?prints.filter(p=>typeof p==='string'&&p.startsWith('data:image/jpeg;base64,')).slice(0,6):[];
 function openLens(){
  if(mode!=='walk')return;
  rememberTrip();resetInput();mode='photo';
  lensPose=lastView?.slice()||[x,ground(x,z)+1.62,z,yaw,pitch];
+ lensDirty=true;
  photoZoom=1;$('changeZoom').textContent='1×';
  const nearest=spots.reduce((a,b)=>hypot(x-a[0],z-a[1])<=hypot(x-b[0],z-b[1])?a:b);
  $('photoLocation').textContent=hypot(x-nearest[0],z-nearest[1])<(place.metres?70:9)?nearest[2]:place.title;
@@ -20,6 +23,7 @@ function closeLens(){
 $('takePhoto').onclick=openLens;$('closeLens').onclick=closeLens;
 $('changeZoom').onclick=()=>{
  photoZoom=photoZoom===2?1:photoZoom+.5;
+ lensDirty=true;
  $('changeZoom').textContent=photoZoom+'×'
 };
 $('gridToggle').onclick=()=>{
@@ -36,6 +40,7 @@ lens.onpointermove=e=>{
  const scale=1.6/(min(lens.clientWidth,lens.clientHeight)*photoZoom);
  lensPose[3]-=(e.clientX-lensDrag[1])*scale;
  lensPose[4]=clamp(lensPose[4]+(e.clientY-lensDrag[2])*scale,-1.55,1.55);
+ lensDirty=true;
  lensDrag=[e.pointerId,e.clientX,e.clientY]
 };
 lens.onlostpointercapture=()=>{lensDrag=null};
@@ -51,7 +56,7 @@ function expose(){
  const w=card.width=Math.round(cv.width*factor),h=card.height=Math.round(cv.height*factor);
  const unit=min(w,h)/22;
  try{
-  ink.drawImage(cv,0,0,w,h);
+  ink.drawImage(cv,0,0,w,h);ink.drawImage(weatherLayer,0,0,w,h);
   const wash=ink.createLinearGradient(0,h-unit*6,0,h);
   wash.addColorStop(0,'#05232700');wash.addColorStop(1,'#052327ef');
   ink.fillStyle=wash;ink.fillRect(0,h-unit*6,w,unit*6);
@@ -66,31 +71,50 @@ function expose(){
   if(!data.startsWith('data:image/jpeg'))throw Error('JPEG');
   prints.unshift(data);persisted=writeLocal('prints',prints);
   $('photoStatus').textContent=(persisted?'已存入游戏相册':'空间不足，仅本次可看')+'　'+prints.length+' / 6';
+  if(composition()){
+   secretFound=true;
+   const saved=writeLocal('secret',true);
+   $('composeHint').textContent='私印入册 · 首页解锁「'+place.reward[0]+'」'+(saved?'':'（仅本次）')
+  }
   chime([784,1046])
  }catch{$('photoStatus').textContent='拍摄失败，请重试'}
 }
+function openPrint(i,src){
+ selectedPrint=i;$('prints').classList.add('hidden');$('enlarged').src=src;
+ $('printView').classList.remove('hidden');$('deletePrint').textContent='删除';
+ $('albumTabs').classList.add('hidden')
+}
+$('manualTab').onclick=()=>{showJournal=false;listPrints()};
+$('journalTab').onclick=()=>{showJournal=true;listPrints()};
 function listPrints(){
+ $('albumTabs').classList.remove('hidden');
+ $('manualTab').setAttribute('aria-pressed',String(!showJournal));
+ $('journalTab').setAttribute('aria-pressed',String(showJournal));
+ $('prints').classList.toggle('journal',showJournal);
  selectedPrint=-1;
  $('printView').classList.add('hidden');$('enlarged').removeAttribute('src');
  const list=$('prints');list.classList.remove('hidden');list.replaceChildren();
+ if(showJournal){journalList(list);return}
  $('albumNote').textContent=!persisted?'本次修改未保存，请检查本机空间':prints.length?place.title+'　·　'+prints.length+' / 6　·　仅存于本机':'漫游时点「拍照」，留下第一张风景。';
  prints.forEach((src,i)=>{
   const item=document.createElement('button'),img=new Image();
   img.alt=place.title+'留影 '+(i+1);img.src=src;
   item.append(img);list.append(item);
-  item.onclick=()=>{
-   selectedPrint=i;list.classList.add('hidden');$('enlarged').src=src;
-   $('printView').classList.remove('hidden');$('deletePrint').textContent='删除'
-  }
+  item.onclick=()=>openPrint(i,src)
  })
 }
 function showAlbum(){
- albumFrom=mode;mode='album';album.classList.remove('hidden');
+ showJournal=!prints.length&&postcards.some(Boolean);albumFrom=mode;mode='album';album.classList.remove('hidden');
  listPrints()
 }
 $('deletePrint').onclick=()=>{
  if(selectedPrint<0)return;
  if($('deletePrint').textContent==='删除'){$('deletePrint').textContent='确认删除';return}
+ if(showJournal){
+  postcards[selectedPrint]=null;
+  if(!writeLocal('view'+selectedPrint,null))journalSaved=false;
+  listPrints();return
+ }
  prints.splice(selectedPrint,1);persisted=writeLocal('prints',prints.length?prints:null);
  listPrints()
 };

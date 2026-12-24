@@ -38,6 +38,8 @@ function sheet(kind,title,body){
  const menu=kind==='pause'||kind==='end';
  for(const id of ['restartBtn','homeBtn','openAlbum'])$(id).classList.toggle('hidden',!menu);
  $('resumeBtn').textContent=kind==='about'?'返回':'继续游览';
+ $('quest').classList.toggle('hidden',kind!=='map'&&!menu&&kind!=='about');
+ updateQuest();
  $('guide').classList.toggle('hidden',kind!=='map');
  $('seals').replaceChildren();
  if(kind==='map')map();
@@ -50,7 +52,7 @@ function sheet(kind,title,body){
 }
 function home(){
  if(activeTrip)rememberTrip();
- activeTrip=false;stopTour();mode='title';ac?.suspend();lastView=null;
+ activeTrip=false;stopTour();coverTime=0;mode='title';ac?.suspend();lastView=null;
  $('sheet').classList.add('hidden');$('play').classList.add('hidden');$('startScr').classList.remove('hidden');
  updateCover()
 }
@@ -62,7 +64,7 @@ function resume(){
 }
 function beginTrip(saved){
  resetInput();stopTour();stamps.clear();elapsed=0;freeLookUntil=0;focus=null;visit=-1;finished=false;
- resetPosition();
+ resetPosition();wakePower=0;arrival=-1;
  if(saved){
   ({x,z,yaw,pitch,elapsed}=saved);
   third=saved.third!==false;night=saved.night?1:0;
@@ -86,7 +88,7 @@ $('homeBtn').onclick=home;
 $('pauseBtn').onclick=pause;$('startBtn').onclick=$('restartBtn').onclick=start;
 $('continueBtn').onclick=()=>beginTrip(validTrip(pendingTrip)?pendingTrip:null);
 $('resumeBtn').onclick=resume;
-$('about').onclick=()=>sheet('about',place.where,place.about+'\n\n沿途寻访 '+spots.length+' 处景点，集齐'+place.seal+'。点导览可选站，推摇杆随时接手。点拍照可取景，照片保存在本机的游戏相册。');
+$('about').onclick=()=>sheet('about',place.where,place.about+'\n\n沿途寻访 '+spots.length+' 处景点，集齐'+place.seal+'。点导览可选站，推摇杆随时接手。点拍照留影。打开导览可切换自动旅拍，按线索寻找隐藏机位，拍下指定构图领取私印。气象按钮可切换晴天。');
 $('atlas').onclick=()=>sheet('map',place.title+'导览',(place.id==='gugong'?'左北右南':'上北下南')+' · 蓝点是你，点景名自动前往');
 function changeIcon(id,key){
  $(id).parentElement.querySelector('path').setAttribute('d',symbols[key])
@@ -145,13 +147,36 @@ function updateBearing(){
  if(clock-savedAt>5)rememberTrip()
 }
 function pickView(step){
- coverIndex=(coverIndex+step+place.views.length)%place.views.length;
- $('viewName').textContent=place.views[coverIndex][0]
+ coverTime=0;
+ const total=place.views.length+Number(secretFound);
+ coverIndex=(coverIndex+step+total)%total;
+ $('viewName').textContent=(place.views[coverIndex]||place.reward)[0]
 }
 function panorama(){
+ if(coverIndex===place.views.length){
+  const [,a,b,c,heading,tilt]=place.reward;
+  const arc=calm.matches?0:.23*sin(coverTime*.18);
+  const reach=place.metres||place.id==='yuanmingyuan'?65:18;
+  render(a+reach*(sin(heading)-sin(heading+arc)),b,c+reach*(cos(heading+arc)-cos(heading)),heading+arc,tilt,clock);
+  return
+ }
+ if(place.id==='fenghuang'&&coverIndex===2&&!calm.matches){
+  // The central vault runs from x=10.47 to 15.53 and rises to y=1.64.
+  const t=clamp((coverTime-1)/10,0,1),s=t*t*(3-2*t);
+  const lift=max(0,(s-.78)/.22);
+  render(-3.2+25*s,.88+.44*(1-s)+1.4*lift,1.5*(1-s),1.48-.46*lift,.1-.11*sin(s*3.14)+.19*lift,clock);
+  return
+ }
  const [,u,v,w,h,p,drift]=place.views[coverIndex];
  const altitude=place.id!=='gulangyu'||coverIndex===0?v:v+(coverIndex===1?elev(85,-459):elev(-14.5,152.1));
- const swing=matchMedia('(prefers-reduced-motion: reduce)').matches?0:sin(clock*.27)*drift;
- render(u+swing,altitude,w,h,p,clock)
+ // Descend and orbit about a fixed point on the initial sightline.
+ const still=calm.matches||coverIndex!==0;
+ const intro=still?0:Math.exp(-coverTime*.78);
+ const turn=still?0:sin(coverTime*.24)*.095;
+ const radius=place.metres||place.id==='yuanmingyuan'?52:13;
+ const rise=intro*min(9,radius*.39);
+ const arc=turn*drift;
+ render(u+radius*(sin(h)-sin(h+arc)),altitude+rise,w+radius*(cos(h+arc)-cos(h)),
+  h+arc,Math.atan(Math.tan(p)-rise/radius),clock)
 }
 $('prevView').onclick=()=>pickView(-1);$('nextView').onclick=()=>pickView(1);

@@ -25,9 +25,11 @@ const arrow = (id, label, key) => `<button id="${id}" aria-label="${label}">${ic
 module.exports = function layout(game) {
   const {title, subtitle, seal, total, field, twilight, dark} = game;
   const overview = game.modelMap ? '山水全景' : '实地鸟瞰';
-  return `<div id="play" class="hidden">
+  return `<canvas id="weatherLayer" aria-hidden="true"></canvas>
+<div id="play" class="hidden">
 <div class="topbar">
  <button id="atlas" aria-label="导览图与集印进度">${icon('atlas')}导览 <b id="score">0</b><span>/ ${total}</span></button>
+ <button id="weatherBtn" aria-pressed="true">${game.weather}</button>
  ${tool('light',dark?'日景':twilight?'夕阳':'暮色',dark?'light':'night')}
  ${tool('sound','静音','sound')}
  ${arrow('pauseBtn','暂停','pause')}
@@ -63,6 +65,7 @@ ${field?' <button id="fieldBtn"><img id="thumb" alt="">实景</button>':''}
 </div></div>
 <div id="sheet" class="hidden"><div id="paper" role="dialog" aria-labelledby="heading">
  <h2 id="heading"></h2><p id="note"></p>
+ <section id="quest"><strong id="questTitle"></strong><p id="clue"></p><button id="autoBtn"></button></section>
  <div id="guide"><canvas id="chart"></canvas><div id="sites"></div></div>
  <div id="seals"></div>
  <div class="paperActions">
@@ -76,10 +79,12 @@ ${field?' <button id="fieldBtn"><img id="thumb" alt="">实景</button>':''}
  <div class="finder"></div>
  <div class="lensHead">${arrow('closeLens','退出拍照','exit')}<span id="photoLocation"></span><button id="changeZoom">1×</button></div>
  <div class="shutterBar"><button id="gridToggle" aria-pressed="true">网格</button><button id="shutter" aria-label="拍摄"></button><button id="lensAlbum">相册</button></div>
+ <div id="composeHint"></div>
  <div id="photoStatus" role="status"></div>
 </div>
 <div id="album" class="hidden" role="dialog" aria-label="漫游相册">
  <header><h2>漫游相册</h2>${arrow('closeAlbum','关闭相册','exit')}</header>
+ <div id="albumTabs"><button id="manualTab">我的照片</button><button id="journalTab">旅行纪念册</button></div>
  <div id="prints"></div>
  <div id="printView" class="hidden"><img alt="漫游留影" id="enlarged"><div><button id="backPrint">返回</button><button id="deletePrint">删除</button></div></div>
  <p id="albumNote"></p>

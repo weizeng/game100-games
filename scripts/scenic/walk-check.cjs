@@ -70,6 +70,8 @@ async function check(browser, id, width, height) {
     await page.goto(pathToFileURL(path.resolve(__dirname, '../../games', id, 'index.html')).href);
     await checkControls(page, '#startScr');
     assert.ok(!await page.isVisible('#continueBtn'));
+    const backdrop=await page.locator('#weatherLayer').evaluate(layer=>getComputedStyle(layer).backgroundColor);
+    assert.equal(backdrop,'rgba(0, 0, 0, 0)','Weather must not obscure the landscape');
     const first = await text('#viewName');
     await tap('#nextView');
     assert.notEqual(await text('#viewName'), first);

@@ -34,6 +34,32 @@ $('tour').onclick=()=>{
  const next=spots.findIndex((_,i)=>!stamps.has(i));
  guide(next<0?(visit+1)%spots.length:next);
 };
+// Aim ahead around bends without cutting corners on the actual walking path.
+function guideCamera(a,b,distance,speed,dt) {
+ let ahead=speed*.45-distance;
+ for (let i=1;ahead>0&&i<route.length;i++) {
+  const [u,v]=route[i],len=hypot(u-a,v-b);
+  if (!len) continue;
+  const t=min(1,ahead/len);
+  a+=(u-a)*t;b+=(v-b)*t;
+  ahead-=len;
+ }
+ const range=hypot(a-x,b-z);
+ let angle=range>.001?Math.atan2(a-x,z-b):yaw;
+ let tilt=range>.001?legTilt(a,b,range):pitch;
+ // Ease into the stop's composition before the seal appears. Measure the
+ // remaining walk along the route, even across switchbacks and waterways.
+ const remaining=(distance+tailDistance)/speed;
+ if (!bird&&remaining<2) {
+  const [target,elevation]=siteView(visit);
+  const t=min(1,(2-remaining)/1.3),mix=t*t*(3-2*t);
+  const road=Math.atan2(sin(angle-yaw),cos(angle-yaw));
+  const site=Math.atan2(sin(target-yaw),cos(target-yaw));
+  angle=yaw+road*(1-mix)+site*mix;
+  tilt+=(elevation-tilt)*mix;
+ }
+ turnTo(angle,tilt,dt);
+}
 function follow(dt) {
  if (clock<rest) return;
  if (!route.length) {
@@ -48,7 +74,7 @@ function follow(dt) {
   const speed=legSpeed()*pace;
   const step=min(dt,distance/speed);
   if (!look&&clock>=freeLookUntil&&distance>0) {
-   turnTo(Math.atan2(a-x,z-b),legTilt(a,b,distance),step);
+   guideCamera(a,b,distance,speed,step);
   }
   if (distance>speed*dt) {
    x+=(a-x)*speed*dt/distance;
@@ -62,8 +88,8 @@ function follow(dt) {
  }
  if (route.length) return;
  tailDistance=0;
- rest=clock+4.5;
- lookAtSite(visit);
+ rest=clock+4.5;arrival=visit;
+ if (!bird&&!look&&clock>=freeLookUntil) focus=siteView(visit);
  if (stamps.has(visit)) msg(spots[visit][2]+'\n'+spots[visit][3],4.5);
  if (oneStop||finished) stopTour();
 }

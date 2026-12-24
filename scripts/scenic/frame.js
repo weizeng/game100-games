@@ -1,9 +1,13 @@
 pickView(0);updateCover();
 function frame(ms){
  requestAnimationFrame(frame);
- const dt=min(.08,(ms-last)*.001);last=ms;
+ const dt=clamp((ms-last)*.001,0,.08);last=ms;
  if(mode==='photo'){
+  // The scene clock is frozen. A shutter press still needs a fresh buffer.
+  if(!lensDirty&&!pendingShot)return;
+  lensDirty=false;
   render(...lensPose,clock);
+  drawWeather();composition();
   if(pendingShot)expose();
   return
  }
@@ -14,8 +18,10 @@ function frame(ms){
   solar+=(target-solar)*(1-Math.exp(-dt*1.2));
   dusk=clamp((solar-.51)*1.93,0,1)
  }else dusk+=(night-dusk)*min(1,dt*2.5);
- if(mode==='title')panorama();
+ if(mode==='title'){coverTime+=dt;panorama()}
  else if(place.id==='gulangyu'){update(dt);followView()}
- else walkFrame(dt)
+ else walkFrame(dt);
+ drawWeather();
+ if(arrival>=0){recordArrival(arrival);arrival=-1}
 }
 requestAnimationFrame(frame)

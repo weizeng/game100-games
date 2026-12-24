@@ -53,7 +53,11 @@ function inspect() {
       throw new Error('Wrong bearing or distance on the way to '+spots[visit][2]+': '+label);
   };
   guide(spots.length-1,true);
+  const manual=[yaw,pitch];
+  freeLookUntil=clock+3;
   advance();
+  if (yaw!==manual[0]||pitch!==manual[1]) throw new Error('Guide interrupted free look');
+  freeLookUntil=0;
   keys.KeyW=true;
   advance();
   keys.KeyW=false;
@@ -93,6 +97,10 @@ function inspect() {
     advance();
     if (stamps.size>visits.length) {
       if (!stamps.has(visits.length)) throw new Error('Unordered stamps '+[...stamps]);
+      const [heading,tilt]=views[visits.length];
+      const offset=Math.atan2(Math.sin(heading-yaw),Math.cos(heading-yaw));
+      if (Math.abs(offset)>Math.PI/12||Math.abs(tilt-pitch)>Math.PI/12)
+        throw new Error('Landmark out of frame on arrival at '+spots[visits.length][2]);
       visits.push(spots[visits.length][2]);
     }
   }

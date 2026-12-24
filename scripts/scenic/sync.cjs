@@ -27,6 +27,7 @@ function sync(id, html) {
   block('STYLE', ['<style>', source('walk.css'), source('maps.css'), '</style>'].join('\n'), true);
   block('LAYOUT', layout(place), true);
   block('RENDER', source('render.js'));
+  block('WIND', source('wind.glsl'));
   block('SKY', source('sky.glsl'));
   block('LIGHT', source('light.glsl'));
   const lakes = {
@@ -39,7 +40,7 @@ function sync(id, html) {
   if (lakes[id]) {
     const [day, dusk] = lakes[id];
     block('SHORE', source('shore.js'));
-    block('WATER', source('water.glsl').replace('WATER_DAY', 'vec3(' + day + ')').replace('WATER_DUSK', 'vec3(' + dusk + ')'));
+    block('WATER', source('water.glsl').replace('// RAFT_WAKE', id==='guilin' ? source('wake.glsl') : '').replace('WATER_DAY', 'vec3(' + day + ')').replace('WATER_DUSK', 'vec3(' + dusk + ')'));
   }
   if (html.includes('// SCENIC CANOPY BEGIN')) {
     block('CANOPY', 'const withNormals=' + place.twilight + ';\n' + source('canopy.js'));
@@ -50,7 +51,7 @@ function sync(id, html) {
   block('WALK', [
     'const place=' + JSON.stringify(place) + ';',
     'const symbols=' + JSON.stringify(symbols) + ';',
-    source('walk.js'), source('move.js'), source('photo.js')
+    source('walk.js'), source('move.js'), source('journey.js'), source('photo.js')
   ].join('\n'));
   block('ROUTES', routes.bundle(id));
   if (place.field) block('FIELD', source('field.js'));

@@ -2584,8 +2584,11 @@ global.THREE={
 const W=360,H=480,cv=$('cv');
 let renderer,scene,camera,runner,running=false,raf=0,ended=false,last=0;
 let score=0,lives=3,dist=0,combo=0,maxCombo=0,goalDist=0,hits=0,bossMode=0;
+const steadyView=matchMedia('(prefers-reduced-motion: reduce)');
+let followLane=0,followLift=0;
 let roofs=[],props=[],coins=[],lane=0,targetLane=0,vx=0,vy=0,onGround=true,sliding=0,jumpCD=0,invuln=0,spawnZ=0,runPhase=0;
-const LANES=[-2.4,0,2.4];
+// Looking towards +Z puts world -X on the right side of the screen.
+const LANES=[2.4,0,-2.4];
 const RUN_Z=4, VIEW_BACK=12, VIEW_AHEAD=70;
 const keys={L:0,R:0,J:0,S:0};
 function rnd(a,b){return a+Math.random()*(b-a);}
@@ -2747,7 +2750,7 @@ function makeLevel(i){
   camera.position.set(0,3.8,RUN_Z-8.5);camera.lookAt(0,1.4,RUN_Z+10);
 
   score=0;dist=0;combo=0;maxCombo=0;hits=0;lives=3+Kit.up('life');
-  lane=1;targetLane=1;vx=0;vy=0;onGround=true;sliding=0;jumpCD=0;invuln=0;spawnZ=RUN_Z+18;runPhase=0;
+  lane=0;followLane=followLift=0;targetLane=1;vx=0;vy=0;onGround=true;sliding=0;jumpCD=0;invuln=0;spawnZ=RUN_Z+18;runPhase=0;
   goalDist=180+i*28+(bossMode?60:0)+Kit.up('goal')*25;
   ended=false;$('score').textContent=0;props=[];coins=[];
 
@@ -2863,8 +2866,14 @@ function step(dt){
   else if(!onGround){poseJump(runner);runner.position.y=runner.userData.baseY||0;}
   else{runPhase+=dt*spd*1.6;poseRun(runner,runPhase,spd);runner.position.y=runner.userData.baseY||0;}
 
-  camera.position.set(lane*0.45,3.6+(sliding>0?-0.2:0)+Math.min(0.6,(runner.userData.baseY||0)*.15),RUN_Z-8.2);
-  camera.lookAt(lane*0.3,1.3+(runner.userData.baseY||0)*.2,RUN_Z+12);
+  // Anticipate lane changes while damping the vertical kick on landing.
+  const easing=1-Math.exp(-dt*7),steady=steadyView.matches;
+  followLane+=(lane-followLane)*easing;
+  followLift+=((sliding>0?-.28:Math.min(.66,runner.userData.baseY*.21))-followLift)*easing;
+  const surge=steady?0:Math.min(1,(spd-9.5)/7);
+  camera.fov=52+surge*5;
+  camera.position.set(followLane*.49,3.6+(steady?0:followLift),RUN_Z-8.2-.65*surge);
+  camera.lookAt(followLane*.3+(steady?0:(tx-followLane)*.17),1.3+(steady?0:followLift*.72),RUN_Z+12+surge*4);
 
   // recycle/spawn props
   for(let i=props.length-1;i>=0;i--){
@@ -2910,7 +2919,7 @@ function win(){if(ended)return;ended=true;running=false;
   let st=1;if(hits<=2)st=2;if(hits<=1&&maxCombo>=6&&lives>=2)st=3;
   Kit.win(sc,st,'跑完 '+Math.floor(dist)+'m · 连击 '+maxCombo+' · 撞障 '+hits+'<br>人形跑者穿梭霓虹屋顶。');}
 function lose(m){if(ended)return;ended=true;running=false;Kit.lose(Math.round(score*.35+dist*.2),m);}
-function loop(t){if(!running||Kit.state!=='play')return;const dt=Math.min(.033,(t-last)/1000);last=t;step(dt);
+function loop(t){if(!running||Kit.state!=='play')return;const dt=Math.max(0,Math.min(.033,(t-last)/1000));last=t;step(dt);
   if(renderer&&scene&&camera)renderer.render(scene,camera);raf=requestAnimationFrame(loop);}
 function wirePad(){
   const L=$('btnL'),R=$('btnR'),J=$('btnJ'),S=$('btnS');

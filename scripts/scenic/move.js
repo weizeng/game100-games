@@ -1,6 +1,6 @@
 let keys={},move=null,look=null,dx=0,dy=0,pace=1,freeLookUntil=0;
 let route=[],tour=false,rest=0,visit=-1,oneStop=false,focus=null;
-let afloat=false;
+let afloat=false,wakeAngle=0,wakePower=0;
 const birdHeight=place.metres?110:place.id==='greatwall'?23:25;
 function resetInput(){
  keys={};move=look=null;dx=dy=0;$('nub').style.transform='none'
@@ -44,9 +44,8 @@ $('speed').onclick=()=>{
  pace=pace===1?1.6:pace===1.6?.7:1;
  $('speed').textContent='步速 '+pace+'×'
 };
-function lookAtSite(i){
- if(bird||look||clock<freeLookUntil)return;
- focus=place.id==='gulangyu'&&i===3&&!third?[-2.34,.52]:views[i]
+function siteView(i){
+ return place.id==='gulangyu'&&i===3&&!third?[-2.34,.52]:views[i]
 }
 function turnTo(angle,elevation,dt){
  const turn=Math.atan2(sin(angle-yaw),cos(angle-yaw));
@@ -86,6 +85,10 @@ function update(dt){
   if(ground(x,Z)>=0)z=Z
  }
  const distance=hypot(x-oldX,z-oldZ);
+ if(place.id==='guilin'){
+  if(distance>.001)wakeAngle=Math.atan2(x-oldX,oldZ-z);
+  wakePower+=((distance>.001?1:0)-wakePower)*(1-Math.exp(-dt*3))
+ }
  moving=distance>.001;stride+=min(dt*11,distance*3.8);
  if(place.id==='xihu'||place.id==='yuanmingyuan'){
   const boat=ground(x,z)<.1;

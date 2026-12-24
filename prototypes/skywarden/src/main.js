@@ -85,7 +85,50 @@ function hit(e,n){e.hp-=n;if(e.hp<=0)kill(e);}
 function spawn(isBoss=false){const a=Math.random()*Math.PI*2;const p=isBoss?player.position:phase===2?core.position:player.position;const m=new THREE.Mesh(enemyGeo,mat(isBoss?'#9d697f':'#b17789'));m.position.set(THREE.MathUtils.clamp(p.x+Math.sin(a)*28,-210,210),Math.max(height(p.x,p.z)+5,p.y+8),THREE.MathUtils.clamp(p.z+Math.cos(a)*28,-210,210));scene.add(m);if(isBoss){m.scale.set(5,5,5);const ring=mesh(new THREE.TorusGeometry(1.5,.12,5,24),palette.cream,m);ring.rotation.x=Math.PI/2;}const e={m,hp:isBoss?230+day*70:22+day*5,max:isBoss?230+day*70:22+day*5,boss:isBoss,dead:false,cool:2,wind:0};enemies.push(e);if(isBoss){boss=e;say('蚀日巨灵现身：亮环蓄力后发射追击弹，保持移动！');}}
 function projectile(from,to,hostile){const m=new THREE.Mesh(bulletGeo,mat(hostile?'#f19d83':'#d9ffe2'));m.position.copy(from);const v=to.clone().sub(from).normalize().multiplyScalar(hostile?18:65);scene.add(m);shots.push({m,v,hostile,life:hostile?6:1.2});}
 function pulse(){if(state!=='play'||pulseCD>0)return;pulseCD=8;let count=0;for(const e of enemies)if(!e.dead&&e.m.position.distanceTo(player.position)<24){hit(e,60+level*12);count++;}hp=Math.min(100,hp+5);say('灵爆命中 '+count+' 个目标，恢复少量生命');tone(850);}
-function reset(){for(const e of enemies)scene.remove(e.m);for(const b of shots)scene.remove(b.m);enemies.length=shots.length=0;elapsed=score=kills=dawn=dusk=0;day=level=1;phase=0;hp=100;coreHp=150;phaseIndex=-1;boss=null;bossDone=false;spawnTimer=3;fireTimer=pulseCD=invuln=0;player.position.set(0,height(0,12),12);yaw=0;setTravel('walk');clearInput();crystals.forEach(c=>{c.taken=false;c.m.visible=true;});for(const id of ['startScr','pauseScr','endScr'])show(id,false);state='play';readBest();say('日出：起飞收集前方三枚灵晶。灵舟码头在身后南岸');updateCamera(1,true);tone();}
+// Dawn slalom. Test a swept crossing so dropping a frame can't skip a hoop.
+const archMaterial=new THREE.MeshBasicMaterial({color:0xffc54a});
+const haloMaterial=new THREE.MeshBasicMaterial({color:0x92fff0});
+const ringRoute=[[0,9,-6],[-5,11,-24],[3,14,-43],[9,17,-62],[-2,21,-82]];
+const skyRings=ringRoute.map(([x,y,z])=>{
+ const gate=new THREE.Group();scene.add(gate);gate.position.set(x,y,z);
+ const loop=new THREE.Mesh(new THREE.TorusGeometry(4,.19,7,48),archMaterial);
+ const halo=new THREE.Mesh(new THREE.TorusGeometry(4.45,.065,5,48),haloMaterial);
+ gate.add(loop,halo);
+ for(let j=0;j<4;j++){
+  const gem=new THREE.Mesh(new THREE.OctahedronGeometry(.48),haloMaterial);
+  gem.position.set(4.4*Math.cos(j*Math.PI/2),4.4*Math.sin(j*Math.PI/2),0);gate.add(gem);
+ }
+ gate.visible=false;
+ return gate
+});
+let nextRing=0,chain=0,ringDeadline=0;
+function resetRings(){
+ nextRing=chain=ringDeadline=0;
+ skyRings.forEach(g=>g.visible=false)
+}
+function flyThrough(px,py,pz){
+ if(chain&&elapsed>ringDeadline)chain=0;
+ for(const [i,g] of skyRings.entries()){
+  g.visible=phase===0&&i>=nextRing;
+  if(!g.visible)continue;
+  g.rotation.z=elapsed*.62;
+  g.children[0].material=i===nextRing?archMaterial:haloMaterial;
+ }
+ const g=skyRings[nextRing];
+ if(phase!==0||!g||travel!=='fly')return;
+ const p=player.position,c=g.position;
+ if((pz<c.z)===(p.z<c.z)||pz===p.z)return;
+ const t=(c.z-pz)/(p.z-pz);
+ const offset=Math.hypot(px+(p.x-px)*t-c.x,py+(p.y-py)*t-c.y);
+ if(offset>3.9){chain=0;return}
+ nextRing++;g.visible=false;
+ chain++;ringDeadline=elapsed+6;
+ const gain=20*chain+(offset<1.6?15:0);
+ score+=gain;
+ say((offset<1.6?'精准穿环':'穿环')+' ×'+chain+'　+'+gain+' 分'+(nextRing===skyRings.length?' · 全线完成':''));
+ noticeTime=2
+}
+function reset(){resetRings();for(const e of enemies)scene.remove(e.m);for(const b of shots)scene.remove(b.m);enemies.length=shots.length=0;elapsed=score=kills=dawn=dusk=0;day=level=1;phase=0;hp=100;coreHp=150;phaseIndex=-1;boss=null;bossDone=false;spawnTimer=3;fireTimer=pulseCD=invuln=0;player.position.set(0,height(0,12),12);yaw=0;setTravel('walk');clearInput();crystals.forEach(c=>{c.taken=false;c.m.visible=true;});for(const id of ['startScr','pauseScr','endScr'])show(id,false);state='play';readBest();say('日出：起飞收集前方三枚灵晶。灵舟码头在身后南岸');updateCamera(1,true);tone();}
 function pause(){if(state!=='play')return;state='pause';clearInput();show('pauseScr',true);}
 $('startBtn').onclick=$('restartBtn').onclick=$('againBtn').onclick=reset;$('pauseBtn').onclick=pause;$('resumeBtn').onclick=()=>{state='play';show('pauseScr',false);};$('menuBtn').onclick=()=>{state='start';show('endScr',false);show('startScr',true);};$('flyBtn').onclick=fly;$('boatBtn').onclick=sailing;$('pulseBtn').onclick=pulse;$('muteBtn').onclick=()=>{muted=!muted;$('muteBtn').textContent=muted?'静音':'音效';};document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;document.querySelectorAll('[data-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));readBest();});
 for(const [id,key] of [['upBtn','up'],['downBtn','down']]){const b=$(id);b.onpointerdown=e=>{if(state!=='play')return;b.setPointerCapture(e.pointerId);held[key]=true;if(key==='up'&&travel!=='fly')fly();};b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>held[key]=false;}
@@ -94,10 +137,12 @@ const stickEl=$('stick');function moveStick(e){const r=stickEl.getBoundingClient
 function resize(){renderer.setSize(innerWidth,innerHeight,false);composer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.fov=innerWidth<600?70:58;camera.updateProjectionMatrix();ink.uniforms.resolution.value.set(innerWidth*renderer.getPixelRatio(),innerHeight*renderer.getPixelRatio());}window.addEventListener('resize',resize);resize();
 function updateCamera(dt,snap=false){const d=travel==='walk'?12:17;const t=new THREE.Vector3(player.position.x+Math.sin(yaw)*d,player.position.y+5+pitch*d,player.position.z+Math.cos(yaw)*d);t.y=Math.max(height(t.x,t.z)+3,t.y);camera.position.lerp(t,snap?1:1-Math.exp(-5*dt));camera.lookAt(player.position.x,player.position.y+3,player.position.z);}
 const skies=['#e3bdab','#b9d8da','#d09a91','#687494'];const skyA=new THREE.Color(),skyB=new THREE.Color();const sunOrb=new THREE.Mesh(new THREE.SphereGeometry(10,20,16),new THREE.MeshBasicMaterial({color:'#ffdbab',fog:false}));scene.add(sunOrb);
-function update(dt){elapsed+=dt;day=1+Math.floor(elapsed/180);phase=Math.floor(elapsed%180/45);const idx=Math.floor(elapsed/45);if(idx!==phaseIndex){phaseIndex=idx;if(phase===0){dawn=0;bossDone=false;crystals.forEach(c=>{c.taken=false;c.m.visible=true;});say('日出：收集晨曦灵晶可修复灵核');}if(phase===2){dusk=0;say('日落：敌人转攻灵核！返回中心守住它');}if(phase===3&&!boss){spawn(true);}}
+function update(dt){elapsed+=dt;day=1+Math.floor(elapsed/180);phase=Math.floor(elapsed%180/45);const idx=Math.floor(elapsed/45);if(idx!==phaseIndex){phaseIndex=idx;if(phase===0){resetRings();dawn=0;bossDone=false;crystals.forEach(c=>{c.taken=false;c.m.visible=true;});say('起飞穿金环，6 秒内连续通过可连击');}if(phase===2){dusk=0;say('日落：敌人转攻灵核！返回中心守住它');}if(phase===3&&!boss){spawn(true);}}
 const t=(elapsed%45)/45;scene.background.copy(skyA.set(skies[phase]).lerp(skyB.set(skies[(phase+1)%4]),t));scene.fog.color.copy(scene.background);sun.intensity=.6+Math.max(0,Math.sin(elapsed/180*Math.PI*2))*1.1;sunOrb.position.set(Math.cos(elapsed/180*Math.PI*2)*180,Math.sin(elapsed/180*Math.PI*2)*120,-210);sun.position.copy(sunOrb.position);moon.visible=phase>=2;
+const {x:px,y:py,z:pz}=player.position;
 let x=stick.x+Number(keys.has('KeyD'))-Number(keys.has('KeyA')),z=stick.y+Number(keys.has('KeyS'))-Number(keys.has('KeyW'));const l=Math.max(1,Math.hypot(x,z));x/=l;z/=l;const speed=travel==='fly'?20:travel==='boat'?25:9;velocity.x=THREE.MathUtils.damp(velocity.x,(x*Math.cos(yaw)+z*Math.sin(yaw))*speed,7,dt);velocity.z=THREE.MathUtils.damp(velocity.z,(-x*Math.sin(yaw)+z*Math.cos(yaw))*speed,7,dt);player.position.x=THREE.MathUtils.clamp(player.position.x+velocity.x*dt,-230,230);player.position.z=THREE.MathUtils.clamp(player.position.z+velocity.z*dt,-230,300);if(travel==='walk')player.position.z=Math.min(69,player.position.z);if(travel==='boat')player.position.z=Math.max(74,player.position.z);
 const floor=height(player.position.x,player.position.z);if(travel==='fly'){player.position.y+=(Number(held.up||keys.has('Space'))-Number(held.down||keys.has('KeyQ')))*15*dt;player.position.y=THREE.MathUtils.clamp(player.position.y,Math.max(floor+2,waterY+2),90);}else{player.position.y=THREE.MathUtils.damp(player.position.y,travel==='boat'?waterY+1:floor,6,dt);}for(const o of colliders){const d=Math.hypot(player.position.x-o.x,player.position.z-o.z);if(travel==='walk'&&d<o.r+.6){const a=Math.atan2(player.position.z-o.z,player.position.x-o.x);player.position.x=o.x+Math.cos(a)*(o.r+.6);player.position.z=o.z+Math.sin(a)*(o.r+.6);}}
+flyThrough(px,py,pz);
 if(velocity.length()>.2){const a=Math.atan2(-velocity.x,-velocity.z);player.rotation.y+=Math.atan2(Math.sin(a-player.rotation.y),Math.cos(a-player.rotation.y))*(1-Math.exp(-8*dt));}wings.rotation.z=Math.sin(elapsed*5)*.06;boat.rotation.z=Math.sin(elapsed*2)*.035;core.rotation.y+=dt*.6;
 for(const c of crystals){c.m.rotation.y+=dt;if(phase===0&&!c.taken&&c.m.position.distanceTo(player.position)<3.5){c.taken=true;c.m.visible=false;dawn++;score+=40;hp=Math.min(100,hp+12);coreHp=Math.min(150,coreHp+20);say('晨曦灵晶 '+dawn+'/3：生命与灵核已恢复');tone(800);}}
 spawnTimer-=dt;if(spawnTimer<=0){spawnTimer=Math.max(1.1,4-day*.25);if(enemies.filter(e=>!e.dead&&!e.boss).length<Math.min(22,8+day*2))spawn();}
@@ -105,10 +150,10 @@ invuln=Math.max(0,invuln-dt);pulseCD=Math.max(0,pulseCD-dt);fireTimer-=dt;let ne
 for(const e of enemies){if(e.dead)continue;const target=phase===2&&!e.boss?core.position:player.position;const delta=target.clone().sub(e.m.position);const dist=delta.length();if(dist> (e.boss?16:2)){e.m.position.addScaledVector(delta.normalize(),dt*(e.boss?5:5+day*.4));}e.m.rotation.y+=dt;e.cool-=dt;if(e.boss){e.m.scale.setScalar(5+Math.max(0,1-e.cool)*.4);if(e.cool<=0){e.cool=3;for(let k=-1;k<=1;k++){const dest=player.position.clone();dest.x+=k*4;projectile(e.m.position,dest,true);}}}else if(dist<3&&e.cool<=0){e.cool=1.2;if(phase===2){coreHp-=8;if(coreHp<=0)finish(false);}else hurt(9+day);}}
 for(let i=shots.length-1;i>=0;i--){const b=shots[i];b.life-=dt;b.m.position.addScaledVector(b.v,dt);if(b.hostile){if(b.m.position.distanceTo(player.position)<2.5){hurt(18);b.life=0;}}else for(const e of enemies){if(!e.dead&&b.m.position.distanceTo(e.m.position)<(e.boss?6:1.8)){hit(e,16+level*5);b.life=0;break;}}if(b.life<=0){scene.remove(b.m);shots.splice(i,1);}}
 for(let i=enemies.length-1;i>=0;i--)if(enemies[i].dead)enemies.splice(i,1);
-$('phase').textContent=`第 ${day} 天 · ${['日出','白昼','日落','夜晚'][phase]} ${45-Math.floor(elapsed%45)}s`;$('score').textContent=score;$('vitals').textContent=`生命 ${Math.max(0,Math.ceil(hp))} · 灵核 ${Math.max(0,Math.ceil(coreHp))} · 等级 ${level}`;$('hpBar').style.width=Math.max(0,hp)+'%';$('quest').textContent=phase===0?`日出任务：晨曦灵晶 ${dawn}/3`:phase===1?`白昼清剿：击败敌人升级（累计 ${kills}）`:phase===2?`日落任务：守护中心灵核，击退 ${dusk} 只`:bossDone?'夜晚任务完成：迎接下一个黎明':'夜晚任务：击败蚀日巨灵';$('flightInfo').textContent=`${{walk:'步行',fly:'飞行',boat:'灵舟'}[travel]} · 高度 ${Math.round(player.position.y-Math.max(floor,waterY))}m · 自动锁敌 · 南岸码头 Z 66`;$('pulseBtn').textContent=pulseCD>0?`灵爆 ${Math.ceil(pulseCD)}s`:'灵爆 F';show('bossPanel',!!boss);if(boss){$('bossBar').style.width=Math.max(0,boss.hp/boss.max*100)+'%';$('bossLabel').textContent=`蚀日巨灵 · ${Math.ceil(boss.hp)}/${boss.max}`;}noticeTime-=dt;if(noticeTime<=0)$('notice').textContent='WASD 移动 · E 飞行/降落 · R 灵舟 · F 灵爆';updateCamera(dt);}
+$('phase').textContent=`第 ${day} 天 · ${['日出','白昼','日落','夜晚'][phase]} ${45-Math.floor(elapsed%45)}s`;$('score').textContent=score;$('vitals').textContent=`生命 ${Math.max(0,Math.ceil(hp))} · 灵核 ${Math.max(0,Math.ceil(coreHp))} · 等级 ${level}`;$('hpBar').style.width=Math.max(0,hp)+'%';$('quest').textContent=phase===0?`日出任务：晨曦灵晶 ${dawn}/3`:phase===1?`白昼清剿：击败敌人升级（累计 ${kills}）`:phase===2?`日落任务：守护中心灵核，击退 ${dusk} 只`:bossDone?'夜晚任务完成：迎接下一个黎明':'夜晚任务：击败蚀日巨灵';$('flightInfo').textContent=`${{walk:'步行',fly:'飞行',boat:'灵舟'}[travel]} · 高度 ${Math.round(player.position.y-Math.max(floor,waterY))}m · 自动锁敌 · 南岸码头 Z 66`;$('pulseBtn').textContent=pulseCD>0?`灵爆 ${Math.ceil(pulseCD)}s`:'灵爆 F';show('bossPanel',!!boss);if(boss){$('bossBar').style.width=Math.max(0,boss.hp/boss.max*100)+'%';$('bossLabel').textContent=`蚀日巨灵 · ${Math.ceil(boss.hp)}/${boss.max}`;}noticeTime-=dt;if(noticeTime<=0)$('notice').textContent='WASD 移动 · E 飞行/降落 · R 灵舟 · F 灵爆';if(phase===0)$('quest').textContent+=' · 穿环 '+nextRing+'/'+skyRings.length+(chain?' ×'+chain:'');updateCamera(dt);}
 // Small in-memory FX sprite marks the sanctuary; no external texture is loaded.
 const fx=window.GameUI?.fx,fc=document.createElement('canvas'),fg=fc.getContext('2d');if(fx){fx.hidpi(fc,fg,64,64);fx.orb(fg,32,32,22,'#82bcb2');}else{fc.width=fc.height=64;fg.fillStyle='#82bcb2';fg.beginPath();fg.arc(32,32,22,0,Math.PI*2);fg.fill();}const marker=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(fc),transparent:true}));marker.position.copy(core.position).add(new THREE.Vector3(0,6,0));marker.scale.set(3,3,1);scene.add(marker);
-player.position.set(0,height(0,12),12);updateCamera(1,true);readBest();let last=performance.now();function frame(now){requestAnimationFrame(frame);const dt=Math.min(.05,(now-last)/1000);last=now;if(document.hidden)return;if(state==='play')update(dt);composer.render();}requestAnimationFrame(frame);
+player.position.set(0,height(0,12),12);updateCamera(1,true);readBest();let last=performance.now();function frame(now){requestAnimationFrame(frame);const dt=Math.max(0,Math.min(.05,(now-last)/1000));last=now;if(document.hidden)return;if(state==='play')update(dt);composer.render();}requestAnimationFrame(frame);
 window.skywarden={get state(){return state;},get travel(){return travel;},get position(){return player.position.toArray();},get elapsed(){return elapsed;},get phase(){return phase;},get mode(){return mode;},get enemies(){return enemies.length;},get hp(){return hp;},get score(){return score;}};
 cv.addEventListener('webglcontextlost',e=>{e.preventDefault();pause();$('pauseScr').querySelector('p').textContent='画面已中断，请重新打开游戏。';});
 
