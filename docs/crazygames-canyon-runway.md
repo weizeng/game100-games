@@ -2,7 +2,7 @@
 
 提交目标为 CrazyGames Basic Launch。源码是《峡谷滑索》v13，开发者后台对新开发者的送审暂停至 1 月 10 日，暂停期间可准备草稿。 [CrazyGames 开发者后台](https://developer.crazygames.com/games) · [上线流程](https://docs.crazygames.com/)
 
-## Grok 打包，Muse 上传
+## Muse 打包和上传
 
 | 用途 | 文件 |
 | --- | --- |
@@ -13,7 +13,7 @@
 | 横版无声实机预览 | `media/preview-landscape.mp4` |
 | 竖版无声实机预览 | `media/preview-portrait.mp4` |
 
-Grok 按打包任务单生成游戏 ZIP。Muse 在后台使用 ZIP、素材和下面的英文资料。首发选择英语，勾选支持桌面和移动端后，用平台 Preview 分别检查两端。Basic Launch 的导出版本无 SDK、广告、登录和外部资源，成绩与升级保存在浏览器本地。 [Grok 打包任务单](grok-packaging-handoff.md) · [游戏规格](https://docs.crazygames.com/requirements/gameplay/) · [素材规格](https://docs.crazygames.com/requirements/game-covers/)
+Muse 按上架交接单生成游戏 ZIP，在后台使用 ZIP、素材和下面的英文资料。首发选择英语，勾选支持桌面和移动端后，用平台 Preview 分别检查两端。Basic Launch 的导出版本无 SDK、广告、登录和外部资源，成绩与升级保存在浏览器本地。 [Muse 上架交接单](muse-publishing-handoff.md) · [游戏规格](https://docs.crazygames.com/requirements/gameplay/) · [素材规格](https://docs.crazygames.com/requirements/game-covers/)
 
 ## English listing
 
