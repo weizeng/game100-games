@@ -24,7 +24,7 @@ const tool = (id, label, key, extra='') => `<span class="tool">${icon(key)}<butt
 const arrow = (id, label, key) => `<button id="${id}" aria-label="${label}">${icon(key)}</button>`;
 module.exports = function layout(game) {
   const {title, subtitle, seal, total, field, twilight, dark} = game;
-  const overview = game.modelMap ? '山水全景' : '实地鸟瞰';
+  const overview = game.mapTitle || (game.modelMap ? '山水全景' : '实地鸟瞰');
   return `<canvas id="weatherLayer" aria-hidden="true"></canvas>
 <div id="play" class="hidden">
 <div class="topbar">

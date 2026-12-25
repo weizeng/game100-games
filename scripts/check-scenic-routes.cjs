@@ -14,6 +14,30 @@ function inspect() {
   start();
   const visits = [];
   const verifyStreet = typeof streets !== 'undefined';
+  if (place.id === 'zhongshanling') {
+    // Sample both sides of every landing, including the last nine steps.
+    // The display reports elevation, so descending must undo the count.
+    const originalZ = z;
+    const steps = [24,20,20,29,40,31,31,31,31,30,42,54,9];
+    if (flights.length !== steps.length) throw Error('Missing staircase');
+    const samples = [[z,0]];
+    let total = 0;
+    for (const [i,n] of steps.entries()) {
+      const {foot,top} = flights[i];
+      samples.push([foot+.01,total]);
+      for (let k=1;k<=n;k++) samples.push([foot+(top-foot)*(k-.5)/n,++total]);
+      samples.push([top-.01,total]);
+    }
+    for (const [position,count] of samples.concat([...samples].reverse())) {
+      z=position;
+      readSteps();
+      if (ground(0,z)<0 || altimeter.children[1].textContent!==count+' / 392 级')
+        throw Error('Step counter or collision failed at '+position+', expected '+count);
+    }
+    z=originalZ;
+    if (ground(0,11)>=0 || ground(0,5.47)>=0 || ground(0,44)<0 || ground(0,147)<0)
+      throw Error('Blocked entrance or missing stele/rail collision');
+  }
   if (verifyStreet) {
     for (const part of ['body','arm','forearm','thigh','shin','dome']) {
       if (!figure[part]?.length) throw new Error('Missing Blender geometry ' + part);
