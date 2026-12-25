@@ -16,40 +16,92 @@ struct GameDetailView: View {
         ZStack {
             ArcadeBackground()
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    header
-                    playButton
-                    meta
-                    leaderboard
+                VStack(spacing: 0) {
+                    hero
+                    VStack(alignment: .leading, spacing: 16) {
+                        chips
+                        facts
+                        playButton
+                        Text(game.desc)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(ArcadeTheme.secondary)
+                        leaderboard
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
                 }
-                .padding(16)
             }
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar(.visible, for: .navigationBar)
         .task { await loadBoard() }
     }
 
-    private var header: some View {
-        HStack(alignment: .top, spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(Color(hex: game.color).opacity(0.3))
-                Text(game.icon).font(.system(size: 44))
-            }
-            .frame(width: 84, height: 84)
-            VStack(alignment: .leading, spacing: 6) {
+    private var hero: some View {
+        let base = Color(hex: game.color).candy()
+        return ZStack {
+            LinearGradient(
+                colors: [base.blended(with: .white, amount: 0.35), base, ArcadeTheme.bgTop],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            Text(game.icon)
+                .font(.system(size: 64))
+                .shadow(color: .black.opacity(0.25), radius: 0, y: 5)
+                .padding(.top, 28)
+            VStack {
+                Spacer()
                 Text(game.name)
-                    .font(.system(size: 24, weight: .heavy))
+                    .font(.system(size: 28, weight: .heavy))
                     .foregroundStyle(ArcadeTheme.text)
-                Text("\(game.studioMark) \(game.displayStudio) · \(game.category)")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(ArcadeTheme.secondary)
-                Text(game.desc)
-                    .font(.system(size: 14))
-                    .foregroundStyle(ArcadeTheme.secondary)
+                    .multilineTextAlignment(.center)
+                    .shadow(color: ArcadeTheme.pink.opacity(0.55), radius: 0, y: 4)
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 8)
             }
         }
+        .frame(height: 250)
+    }
+
+    private var chips: some View {
+        HStack(spacing: 8) {
+            chip(game.category)
+            chip("v\(game.version)")
+            chip("\(game.studioMark) \(game.displayStudio)")
+            Spacer()
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func chip(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12.5, weight: .heavy))
+            .foregroundStyle(ArcadeTheme.text)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .background(ArcadeTheme.violet.opacity(0.28), in: Capsule())
+    }
+
+    private var facts: some View {
+        HStack {
+            fact(user.bestScore(game.id) > 0 ? "🏆 \(user.bestScore(game.id))" : "🎯 首局待开", "本机最高")
+            Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1, height: 28)
+            fact(catalog.isPlayable(game.id) ? "✔ 离线可玩" : "需下载", "断网秒开")
+            Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1, height: 28)
+            fact(user.isPinned(game.id) ? "📌 已置顶" : "未置顶", "首页推荐")
+        }
+        .padding(.vertical, 12)
+        .background(ArcadeTheme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func fact(_ value: String, _ title: String) -> some View {
+        VStack(spacing: 3) {
+            Text(value).font(.system(size: 13, weight: .heavy)).foregroundStyle(ArcadeTheme.text).lineLimit(1)
+            Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(ArcadeTheme.secondary)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private var playButton: some View {
@@ -59,24 +111,39 @@ struct GameDetailView: View {
             } label: {
                 HStack {
                     if downloading { ProgressView().tint(ArcadeTheme.coinInk) }
-                    Text(downloading ? "正在准备…" : "开始游戏")
+                    Text(downloading ? "正在准备…" : "▶ 秒开即玩")
                         .font(.system(size: 18, weight: .heavy))
                 }
                 .foregroundStyle(ArcadeTheme.coinInk)
                 .frame(maxWidth: .infinity)
                 .frame(height: 52)
-                .background(ArcadeTheme.gold, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(
+                    LinearGradient(colors: [ArcadeTheme.goldHi, ArcadeTheme.gold, ArcadeTheme.goldLo], startPoint: .top, endPoint: .bottom),
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                )
             }
             .disabled(downloading)
-            Button {
-                _ = user.toggleFavorite(game.id)
-            } label: {
-                Text(user.isFavorite(game.id) ? "♥ 已收藏" : "♡ 收藏游戏")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(user.isFavorite(game.id) ? ArcadeTheme.pink : ArcadeTheme.text)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 46)
-                    .background(ArcadeTheme.elevated, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            HStack(spacing: 8) {
+                Button {
+                    _ = user.toggleFavorite(game.id)
+                } label: {
+                    Text(user.isFavorite(game.id) ? "♥ 已收藏" : "♡ 收藏")
+                        .font(.system(size: 15, weight: .heavy))
+                        .foregroundStyle(user.isFavorite(game.id) ? ArcadeTheme.pink : ArcadeTheme.text)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .background(ArcadeTheme.elevated, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                Button {
+                    _ = user.togglePin(game.id)
+                } label: {
+                    Text(user.isPinned(game.id) ? "📌 已置顶" : "📌 置顶")
+                        .font(.system(size: 15, weight: .heavy))
+                        .foregroundStyle(ArcadeTheme.text)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .background(ArcadeTheme.elevated, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
             }
             if let downloadError {
                 Text(downloadError).font(.system(size: 12)).foregroundStyle(ArcadeTheme.danger)
@@ -84,28 +151,10 @@ struct GameDetailView: View {
         }
     }
 
-    private var meta: some View {
-        HStack {
-            stat("版本", "v\(game.version)")
-            stat("本机最佳", user.bestScore(game.id) > 0 ? "\(user.bestScore(game.id))" : "—")
-            stat("状态", catalog.isPlayable(game.id) ? "可玩" : "需下载")
-        }
-    }
-
-    private func stat(_ title: String, _ value: String) -> some View {
-        VStack(spacing: 4) {
-            Text(value).font(.system(size: 16, weight: .bold)).foregroundStyle(ArcadeTheme.text)
-            Text(title).font(.system(size: 11)).foregroundStyle(ArcadeTheme.dim)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
-        .background(ArcadeTheme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-
     private var leaderboard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("全服排行榜")
-                .font(.system(size: 18, weight: .bold))
+                .font(.system(size: 18, weight: .heavy))
                 .foregroundStyle(ArcadeTheme.text)
             if loadingBoard {
                 ProgressView().tint(ArcadeTheme.mint)

@@ -46,7 +46,7 @@ Bundle ID 默认 `com.game100.center`，版本号与 Android 对齐为 `6.4`（b
 | 能力 | iOS |
 | --- | --- |
 | 内置全部 `games/` | 是，作为 App 资源 `games/` |
-| 大厅 / 搜索 / 分类 / 出品方 | 是 |
+| 大厅 / 搜索 / 分类 / 出品方 | 是，四 Tab 对齐 Android：发现 / 找游戏 / 专题 / 我的 |
 | WKWebView 离线玩 | 是 |
 | `window.NativeBridge` 震动、报分、退出 | 是 |
 | 收藏、最近玩、本机最高分 | 是 |
