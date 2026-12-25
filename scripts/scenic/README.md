@@ -6,6 +6,7 @@
 
 - 在游戏 HTML 中编辑地标模型、步行区域、各站取景、实景数据和坐标换算。保留 `SCENIC` 和 `GAME UI` 标记内的生成内容。
 - 桂林的全景模式直接在漫游场景上转动相机。它将市区和兴坪压缩为一条可乘筏的水路，不含实地测绘数据。调整河岸时，模型、导览图、碰撞共用 `bank`。新增景点要同步调整印记点、到站方向和全景环视中心。
+- 南京中山陵的游线止于祭堂门前。按[中山陵园管理局景区介绍](https://zschina.nanjing.gov.cn/fjms/jqjd/zsljq/)保留 392 级石阶和十个平台，参考[石阶段数和平台陈设](https://zh.wikipedia.org/wiki/中山陵#石阶)与[《吕彦直与南京中山陵》](https://m.thepaper.cn/newsDetail_forward_28204567)设计分段、券洞与檐口。平路长度、高差和山林经过艺术处理。调整 `flights` 或 `landings` 时同时检查 `ascent`、`ground`、站点机位、导览图和全景蓝点。碑亭北面有栏杆，导游需绕行。
 - 在 `places.cjs` 中调整三个封面机位。`guidebook.json` 的 weather 指定气象，secret 是隐藏取景站的零基序号，reward 为解锁后的第四机位。自动旅拍每站只留首张，删除后可重拍。手动相册单独保存。参数依次是景名、相机 X、高度、Z、水平角、俯仰角、横向移动幅度。角度用弧度。鼓浪屿的八卦楼和日光岩高度以各自地面为基准。
 - `canopy.js`、`leaf-texture.js` 和 `leaves.glsl` 共同生成枝叶。水景共用 `shore.js` 和 `water.glsl`，水色由 `sync.cjs` 分别设置。天空和光照在 `sky.glsl`、`light.glsl` 中。
 - `render.js` 只裁剪静态三角形。修改投影时，渲染和裁剪必须使用同样的水平、垂直缩放系数。阴影、倒影、行人和船头的绘制顺序由各游戏保留。
