@@ -52,10 +52,11 @@ async function check(browser, id) {
     await page.tap('#exitGeo');
     assert.ok(await page.isVisible('#tour'));
     if (!places[id].field) {
+      const twilight = places[id].twilight ? '夕阳' : '暮色';
       await page.tap('#light');
-      assert.equal(await page.innerText('#light'), '日景');
+      assert.equal(await page.innerText('#light'), places[id].dark ? twilight : '日景');
       await page.tap('#light');
-      assert.equal(await page.innerText('#light'), places[id].twilight ? '夕阳' : '暮色');
+      assert.equal(await page.innerText('#light'), places[id].dark ? '日景' : twilight);
     } else {
       await page.tap('#fieldBtn');
       await page.locator('#onSite').evaluate(img => img.decode());
