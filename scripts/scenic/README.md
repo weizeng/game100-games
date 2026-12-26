@@ -14,6 +14,8 @@
 
 ## 修改玩法
 
+威尼斯用[里亚托桥资料](https://www.veneziaunica.it/en/things-to-do-in-venice/monuments-and-theatres/rialto-bridge)、[圣马可广场资料](https://www.veneziaunica.it/en/things-to-do-in-venice/public-spaces/piazza-san-marco)和[安康圣母教堂资料](https://www.veneziaunica.it/en/things-to-do-in-venice/other-churches-of-venice/basilica-of-salute)设计地标。运河与码头按游线重排。岸线函数同时用于场景、步行边界、船只碰撞与全景导览。检查两座桥、两个码头的双向划船、后台暂停和靠岸后的续游。
+
 南靖土楼按[漳州地方志](https://zz.fjdsfzw.org.cn/2024-04-10/content_139667.html)和[福建省住建厅的田螺坑介绍](https://zjt.fujian.gov.cn/xxgk/gzdt/bmdt/202606/t20260622_7166441.htm)布置五座楼与梯田。楼距、门向和高程为游戏调整。夯土体验参考[夹墙板夯筑](https://www.ccdi.gov.cn/special/jtsj/jt_jtsj/201708/t20170822_105116.html)。变更楼体时检查入口净宽、回廊视角和下楼位置。
 
 `guidebook.json` 存放游览手册和景区配置。`walk.js` 处理暂停与断点续游，`move.js` 处理输入和集印，`routes.cjs` 选择各景区使用的寻路方式。增删或重排景点时注意存档中的印记按站点序号保存，保留既有最佳成绩的键名。照片以 JPEG 存在本机，每个景区最多六张。
