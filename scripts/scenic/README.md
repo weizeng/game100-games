@@ -14,6 +14,8 @@
 
 ## 修改玩法
 
+南靖土楼按[漳州地方志](https://zz.fjdsfzw.org.cn/2024-04-10/content_139667.html)和[福建省住建厅的田螺坑介绍](https://zjt.fujian.gov.cn/xxgk/gzdt/bmdt/202606/t20260622_7166441.htm)布置五座楼与梯田。楼距、门向和高程为游戏调整。夯土体验参考[夹墙板夯筑](https://www.ccdi.gov.cn/special/jtsj/jt_jtsj/201708/t20170822_105116.html)。变更楼体时检查入口净宽、回廊视角和下楼位置。
+
 `guidebook.json` 存放游览手册和景区配置。`walk.js` 处理暂停与断点续游，`move.js` 处理输入和集印，`routes.cjs` 选择各景区使用的寻路方式。增删或重排景点时注意存档中的印记按站点序号保存，保留既有最佳成绩的键名。照片以 JPEG 存在本机，每个景区最多六张。
 
 喀什古城依据[高台民居与土陶](https://www.kstq.gov.cn/kashi/lyjd/201302/2bb8eff29b494b5f9f4bd9eedad21a52.shtml)及[古城巴扎](https://www.kashi.gov.cn/ksdqxzgs/c106706/202307/0214ae0bd8a24a32b43af8eb0ea32233.shtml)设计。街区与高台按游览节奏重排。调试时从东门点「去做土陶」，抵达后点「动手拉坯」，在陶身不同高度横向拖动，换釉色和花纹，烧制后存入相册。作品占用一张手动照片。检查离开作坊时位置和印记、刷新后的作品、相册满时的提示以及高台阶梯的双向通行。
