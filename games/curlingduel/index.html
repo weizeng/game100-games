@@ -2213,6 +2213,68 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   }
 }());
 
+// Top-down granite stones and regulation marking layers.
+(function (sprites) {
+  sprites.curlingStone = function (g, x, y, radius, color) {
+    g.save();
+    g.translate(x, y);
+    g.scale(radius / 16, radius / 16);
+    function disc(y, radius, fill) {
+      g.fillStyle = fill;
+      g.beginPath();
+      g.arc(0, y, radius, 0, Math.PI * 2);
+      g.fill();
+    }
+    const granite = g.createLinearGradient(-15, -9, 12, 9);
+    granite.addColorStop(0, '#e2eef1');
+    granite.addColorStop(.35, '#8da6b1');
+    granite.addColorStop(1, '#435374');
+    disc(3, 16, '#14284468');
+    disc(1, 16, '#203046');
+    disc(-1, 15.5, granite);
+    disc(-2, 12, '#34435d');
+    disc(-3, 10.5, color);
+    g.lineCap = 'round';
+    g.strokeStyle = '#18213699';
+    g.lineWidth = 6;
+    g.beginPath();g.moveTo(-6, 1);g.lineTo(7, 1);g.stroke();
+    g.strokeStyle = color;
+    g.beginPath();g.moveTo(-6, 0);g.lineTo(-6, -5);g.lineTo(7, -5);g.stroke();
+    g.lineWidth = 1.8;
+    g.strokeStyle = '#ffffffce';
+    g.beginPath();g.moveTo(-6, -6);g.lineTo(7, -6);g.stroke();
+    g.restore();
+  };
+
+  sprites.curlingSheet = function (g, width, height, house, inset) {
+    g.save();
+    const ice = g.createLinearGradient(inset, 0, width - inset, 0);
+    ice.addColorStop(0, '#aacadd');
+    ice.addColorStop(.12, '#e0f1f7');
+    ice.addColorStop(.52, '#f9fcff');
+    ice.addColorStop(.88, '#e0f1f7');
+    ice.addColorStop(1, '#aacadd');
+    g.fillStyle = ice;
+    g.fillRect(inset, 0, width - inset * 2, height);
+    for (const [size, color] of [[1,'#1769ae'],[.75,'#fff'],[.49,'#d84250'],[.21,'#fff']]) {
+      g.fillStyle = color;
+      g.beginPath();g.arc(house.x, house.y, size * house.r, 0, Math.PI * 2);g.fill();
+    }
+    g.fillStyle = '#2a455d65';
+    g.fillRect(house.x - .75, 0, 1.5, height);
+    g.fillRect(inset, house.y - .75, width - inset * 2, 1.5);
+    g.fillStyle = '#df5164ba';
+    g.fillRect(inset, house.y + house.r + 36, width - inset * 2, 5);
+    for (let y = 15; y < height; y += 16) {
+      const length = y % 80 === 15 ? 13 : 7;
+      g.fillStyle = '#426c8d83';
+      g.fillRect(inset, y, length, 2);
+      g.fillRect(width - inset - length, y, length, 2);
+    }
+    g.restore();
+  };
+})(window.GameUI.equipment = {});
+
 </script>
 <!-- GAME UI END -->
 </head>
@@ -2235,7 +2297,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
 <div class="overlay hidden" id="pauseOv"><h2>⏸ 已暂停</h2><div class="rowbtns"><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="restartBtn">重新开始</button><button class="btn ghost" id="menuBtn">选关</button></div></div>
 <div class="overlay hidden" id="overScr"><h2 id="overH">过关！</h2><div class="score" id="finalScore">★★★</div><p id="overText"></p><div class="rowbtns"><button class="btn" id="nextBtn">下一关</button><button class="btn ghost" id="againBtn">再玩一次</button><button class="btn ghost" id="menu2Btn">选关</button></div></div>
-<div id="toast"></div>
+<div id="toast" style="top:52%"></div>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -2263,10 +2325,10 @@ const TOTAL=20;
 const HOUSE={x:W/2,y:110,r:70};
 const THROW_Y=480;
 let state='menu',lvl=1,score=0,sparks=[],last=0,boss=false;
-let stones=[],turn='player',throwsLeft=0,myScore=0,aiScore=0,endScore=0;
+let aiDelay=0,stones=[],turn='player',throwsLeft=0,myScore=0,aiScore=0,endScore=0;
 let aiming=false,aimStart=null,aimCur=null,wind=0,icePatches=[],moving=false,endNum=0,endsGoal=1;
 
-function friction(){return 0.985-prog.sweepLv*0.008;}
+function friction(){return .986+prog.sweepLv*.0005;}
 function stoneR(){return 14;}
 function mass(){return 1+prog.weightLv*0.15;}
 
@@ -2283,7 +2345,7 @@ function startLevel(n){
   // each end: player and AI alternate, total 4 stones each side for normal, 3 for early
   const per=n===1?2:(boss?4:3);
   throwsLeft=per*2; // total remaining throws this end
-  moving=false;aiming=false;aimStart=null;aimCur=null;
+  aiDelay=0;moving=false;aiming=false;aimStart=null;aimCur=null;
   state='play';last=performance.now();
   show('startScr',false);show('lvlScr',false);show('shopScr',false);show('tutScr',false);show('pauseOv',false);show('overScr',false);
   $('hint').textContent=boss?'👑 特别挑战：大风偏转 + 碎冰区，连胜 '+endsGoal+' 局':'向下拖蓄力，松手抛壶 · 进营得分';
@@ -2354,13 +2416,8 @@ function throwStone(side,vx,vy){
 function aiThrow(){
   // aim toward house with noise
   const targetX=HOUSE.x+(Math.random()-0.5)*(50-prog.aimLv*8)+(wind*-0.3);
-  const power=380+Math.random()*120+lvl*5;
-  const ang=Math.atan2(HOUSE.y-THROW_Y,targetX-W/2);
-  const vx=Math.sin(ang)*power*0.15+ (Math.random()-0.5)*20;
-  const vy=-power;
-  // simplify: mainly upward
-  const dx=(targetX-W/2)/180;
-  throwStone('ai',dx*power*0.25,-power*(0.55+Math.random()*0.15));
+  const speed=292+Math.random()*62+lvl*1.5;
+  throwStone('ai',(targetX-W/2)*speed/(THROW_Y-HOUSE.y),-speed);
   turn='player';
 }
 
@@ -2405,6 +2462,7 @@ function resolvePhysics(dt){
 
 function update(dt){
   if(state!=='play')return;
+  if(aiDelay>0){aiDelay=Math.max(0,aiDelay-dt);if(!aiDelay)aiThrow();}
   if(moving){
     const any=resolvePhysics(dt);
     if(!any){
@@ -2415,42 +2473,33 @@ function update(dt){
       const playerThrown=stones.filter(s=>s.side==='player').length;
       const aiThrown=stones.filter(s=>s.side==='ai').length;
       if(playerThrown<=aiThrown) turn='player';
-      else {turn='ai'; setTimeout(()=>{if(state==='play'&&!moving)aiThrow();},450);}
+      else {turn='ai';aiDelay=.45;}
     }
   }
 }
 
 function draw(){
   if(FX)FX.stage(ctx,W,H,'#b8d4ff','#4C86FF');else{ctx.fillStyle='#4C86FF';ctx.fillRect(0,0,W,H);}
-  // sheet
-  ctx.fillStyle='rgba(255,255,255,.55)';ctx.fillRect(30,40,W-60,H-80);
-  // house rings
-  const rings=[['#ff6b6b',HOUSE.r],['#fff',HOUSE.r*0.7],['#4C86FF',HOUSE.r*0.4],['#fff',HOUSE.r*0.15]];
-  for(const[c,r] of rings){ctx.beginPath();ctx.arc(HOUSE.x,HOUSE.y,r,0,7);ctx.fillStyle=c;ctx.globalAlpha=.85;ctx.fill();}
-  ctx.globalAlpha=1;
-  ctx.fillStyle='#333';ctx.beginPath();ctx.arc(HOUSE.x,HOUSE.y,3,0,7);ctx.fill();
+  UI.equipment.curlingSheet(ctx,W,H,HOUSE,12);
   // ice patches
   for(const p of icePatches){
     ctx.fillStyle='rgba(180,220,255,.7)';ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,7);ctx.fill();
     ctx.strokeStyle='rgba(255,255,255,.8)';ctx.stroke();
   }
   // HUD
-  ctx.fillStyle='rgba(0,0,0,.3)';ctx.fillRect(8,8,W-16,36);
+  ctx.fillStyle='#17314a';ctx.fillRect(8,8,W-16,32);
   ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.textAlign='left';
   ctx.fillText((boss?'👑 ':'')+'你 '+myScore+' : '+aiScore+' AI · 剩'+throwsLeft+'掷'+(wind?(' · 风'+(wind>0?'→':'←')):''),16,30);
   // stones
   for(const s of stones){
-    const col=s.side==='player'?'#FF5C8A':'#FFD34D';
-    if(FX)FX.orb(ctx,s.x,s.y,s.r,col);else{ctx.fillStyle=col;ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,7);ctx.fill();}
-    ctx.fillStyle='#fff';ctx.font='10px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
-    ctx.fillText(s.side==='player'?'P':'A',s.x,s.y);ctx.textBaseline='alphabetic';
+    UI.equipment.curlingStone(ctx,s.x,s.y,s.r,s.side==='player'?'#e63746':'#ffbc21');
   }
   // aim
   if(aiming&&aimStart&&aimCur&&turn==='player'&&!moving){
-    const dx=aimStart.x-aimCur.x,dy=aimStart.y-aimCur.y;
+    const dx=aimStart.x-aimCur.x,dy=aimCur.y-aimStart.y;
     const power=Math.min(520,Math.hypot(dx,dy)*3.2);
-    const ang=Math.atan2(-Math.max(20,dy),dx*0.35);
-    ctx.strokeStyle='rgba(255,255,255,.8)';ctx.lineWidth=3;
+    const ang=Math.atan2(-power*.75,dx*.35/(1+prog.aimLv*.05));
+    ctx.strokeStyle='#235a83';ctx.lineWidth=3;
     ctx.beginPath();ctx.moveTo(W/2,THROW_Y);
     ctx.lineTo(W/2+Math.cos(ang)*power*0.25,THROW_Y+Math.sin(ang)*power*0.25);ctx.stroke();
     // power bar
@@ -2460,8 +2509,8 @@ function draw(){
   // hack line
   ctx.strokeStyle='rgba(0,0,0,.2)';ctx.setLineDash([6,6]);
   ctx.beginPath();ctx.moveTo(40,THROW_Y);ctx.lineTo(W-40,THROW_Y);ctx.stroke();ctx.setLineDash([]);
-  if(turn==='player'&&!moving&&!aiming){
-    ctx.fillStyle='#FF5C8A';ctx.beginPath();ctx.arc(W/2,THROW_Y,stoneR(),0,7);ctx.fill();
+  if(turn==='player'&&!moving){
+    UI.equipment.curlingStone(ctx,W/2,THROW_Y,stoneR(),'#e63746');
   }
   if(FX)FX.drawBurst(ctx,sparks);
 }
@@ -2476,11 +2525,11 @@ cv.addEventListener('pointermove',e=>{if(aiming)aimCur=posOf(e);});
 function endAim(e){
   if(!aiming||state!=='play')return;aiming=false;
   const p=posOf(e);aimCur=p;
-  const dx=aimStart.x-p.x,dy=aimStart.y-p.y;
+  const dx=aimStart.x-p.x,dy=p.y-aimStart.y;
   if(dy<12){toast('向下拉蓄力');return;}
   const power=Math.min(520,Math.hypot(dx,dy)*3.2);
-  const vx=(dx*0.35)*(1+prog.aimLv*0.05);
-  const vy=-power*(0.5+prog.sweepLv*0.03);
+  const vx=dx*.35/(1+prog.aimLv*.05);
+  const vy=-power*.75;
   throwStone('player',vx,vy);
   turn='ai';
 }

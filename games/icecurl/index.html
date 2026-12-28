@@ -2227,19 +2227,81 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   }
 }());
 
+// Top-down granite stones and regulation marking layers.
+(function (sprites) {
+  sprites.curlingStone = function (g, x, y, radius, color) {
+    g.save();
+    g.translate(x, y);
+    g.scale(radius / 16, radius / 16);
+    function disc(y, radius, fill) {
+      g.fillStyle = fill;
+      g.beginPath();
+      g.arc(0, y, radius, 0, Math.PI * 2);
+      g.fill();
+    }
+    const granite = g.createLinearGradient(-15, -9, 12, 9);
+    granite.addColorStop(0, '#e2eef1');
+    granite.addColorStop(.35, '#8da6b1');
+    granite.addColorStop(1, '#435374');
+    disc(3, 16, '#14284468');
+    disc(1, 16, '#203046');
+    disc(-1, 15.5, granite);
+    disc(-2, 12, '#34435d');
+    disc(-3, 10.5, color);
+    g.lineCap = 'round';
+    g.strokeStyle = '#18213699';
+    g.lineWidth = 6;
+    g.beginPath();g.moveTo(-6, 1);g.lineTo(7, 1);g.stroke();
+    g.strokeStyle = color;
+    g.beginPath();g.moveTo(-6, 0);g.lineTo(-6, -5);g.lineTo(7, -5);g.stroke();
+    g.lineWidth = 1.8;
+    g.strokeStyle = '#ffffffce';
+    g.beginPath();g.moveTo(-6, -6);g.lineTo(7, -6);g.stroke();
+    g.restore();
+  };
+
+  sprites.curlingSheet = function (g, width, height, house, inset) {
+    g.save();
+    const ice = g.createLinearGradient(inset, 0, width - inset, 0);
+    ice.addColorStop(0, '#aacadd');
+    ice.addColorStop(.12, '#e0f1f7');
+    ice.addColorStop(.52, '#f9fcff');
+    ice.addColorStop(.88, '#e0f1f7');
+    ice.addColorStop(1, '#aacadd');
+    g.fillStyle = ice;
+    g.fillRect(inset, 0, width - inset * 2, height);
+    for (const [size, color] of [[1,'#1769ae'],[.75,'#fff'],[.49,'#d84250'],[.21,'#fff']]) {
+      g.fillStyle = color;
+      g.beginPath();g.arc(house.x, house.y, size * house.r, 0, Math.PI * 2);g.fill();
+    }
+    g.fillStyle = '#2a455d65';
+    g.fillRect(house.x - .75, 0, 1.5, height);
+    g.fillRect(inset, house.y - .75, width - inset * 2, 1.5);
+    g.fillStyle = '#df5164ba';
+    g.fillRect(inset, house.y + house.r + 36, width - inset * 2, 5);
+    for (let y = 15; y < height; y += 16) {
+      const length = y % 80 === 15 ? 13 : 7;
+      g.fillStyle = '#426c8d83';
+      g.fillRect(inset, y, length, 2);
+      g.fillRect(width - inset - length, y, length, 2);
+    }
+    g.restore();
+  };
+})(window.GameUI.equipment = {});
+
 </script>
 <!-- GAME UI END -->
 </head>
 <body>
 <div class="wrap">
   <div class="topbar">
-    <span class="stat"><span id="iconT"></span><span>❤️<b id="lifeT">3</b></span><span id="hitLbl">击 <b id="hitT">0</b></span><span>得分 <b id="score">0</b></span></span>
+    <span class="stat"><span id="iconT"></span><span>❤️<b id="lifeT">3</b></span><span id="hitLbl">壶 <b id="hitT">0</b></span><span>得分 <b id="score">0</b></span></span>
     <span class="tools"><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button><button class="iconbtn" id="pauseBtn" aria-label="暂停游戏">⏸</button></span>
   </div>
   <div class="subbar"><span id="goalLbl">目标</span><div class="prog"><i id="progI"></i></div><span id="infoT"></span></div>
   <div class="stagebox" id="box"><canvas id="cv"></canvas></div>
   <div class="sliders"><label>瞄准角度 <b id="angT">0</b>°</label><input type="range" id="ang" min="-18" max="18" value="0" step="1">
-<label>力度 <b id="powT">50</b></label><input type="range" id="pow" min="20" max="100" value="50" step="1"></div>
+<label>力度 <b id="powT">90</b></label><input type="range" id="pow" min="20" max="100" value="90" step="1"></div>
 <div class="row2"><button class="btn" id="btnThrow">掷壶</button><button class="btn ghost" id="btnSweep">擦冰</button><button class="btn ghost" id="btnHint">提示</button></div>
   <div class="aids" id="aids"></div>
   <div class="hint" id="hint"></div>
@@ -2399,7 +2461,7 @@ const LV=[
  {boss:{name:'终末冰壶魔',stones:8,need:5,ai:0.92,ice:0.65,time:38}}
 ];
 let L,lives,score,ended,raf=0,last=0,fast=1,boss,timeLeft,sparks,stones,mine,aiS,turn,moving,sweep,house;
-function start(i){L=LV[i];score=0;ended=false;lives=3+Kit.up('life');sparks=[];mine=[];aiS=[];turn='p';moving=null;sweep=0;
+function start(i){L=LV[i];score=0;ended=false;lives=3+Kit.up('life');sparks=[];mine=[];aiS=[];turn='p';moving=null;sweep=0;aiDelay=0;
   const b=L.boss||L;boss=L.boss?{name:L.boss.name}:null;stones=b.stones;house={x:W/2,y:90,r:55};
   timeLeft=b.time+Kit.up('time')*10;hud();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);Kit.sfx('tap');}
 $('ang').oninput=()=>$('angT').textContent=$('ang').value;
@@ -2407,22 +2469,49 @@ $('pow').oninput=()=>$('powT').textContent=$('pow').value;
 $('btnThrow').onclick=()=>{if(Kit.state!=='play'||ended||moving||turn!=='p')return;
   if(mine.length+aiS.length>=stones*2)return;const ang=+$('ang').value*Math.PI/180,pow=+$('pow').value/100;
   const ice=(L.boss||L).ice;moving={x:W/2,y:H-40,vx:Math.sin(ang)*pow*220,vy:-pow*320*ice,who:1,sweep:0};Kit.sfx('tap');};
-$('btnSweep').onclick=()=>{if(!moving||moving.who!==1)return;moving.sweep=Math.min(1,moving.sweep+0.15+Kit.up('hint')*0.05);Kit.sfx('coin');Kit.toast('擦冰加速');};
+$('btnSweep').onclick=()=>{if(Kit.state!=='play'||!moving||moving.who!==1)return;moving.sweep=Math.min(1,moving.sweep+0.15+Kit.up('hint')*0.05);Kit.sfx('coin');Kit.toast('擦冰加速');};
 $('btnHint').onclick=()=>{Kit.toast('瞄准营垒中心，力度适中，途中可擦冰');Kit.sfx('coin');};
-function collide(a,b){const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1;if(d>=28)return;
-  const nx=dx/d,ny=dy/d,p=2*(a.vx*nx+a.vy*ny-b.vx*nx-b.vy*ny)/2;
-  a.vx-=p*nx;a.vy-=p*ny;b.vx+=p*nx;b.vy+=p*ny;a.x-=nx*2;b.x+=nx*2;}
+function collide(a,b){
+  const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);
+  if(d>=28)return;
+  const nx=d?dx/d:1,ny=d?dy/d:0,overlap=(28-d)*.5;
+  a.x-=nx*overlap;a.y-=ny*overlap;b.x+=nx*overlap;b.y+=ny*overlap;
+  const approach=(a.vx-b.vx)*nx+(a.vy-b.vy)*ny;
+  if(approach<=0)return;
+  const impulse=.94*approach;
+  a.vx-=impulse*nx;a.vy-=impulse*ny;b.vx+=impulse*nx;b.vy+=impulse*ny;
+}
+function slide(dt){
+  // A struck stone can push another stone. End the turn only when all are at rest.
+  const group=allStones(),steps=Math.max(1,Math.ceil(dt*60)),h=dt/steps;
+  for(let k=0;k<steps;k++){
+    for(const s of group){
+      const friction=Math.pow(.985+(s.sweep||0)*.01,h*60);
+      s.vx*=friction;s.vy*=friction;
+      s.x+=s.vx*h;s.y+=s.vy*h;s.sweep=Math.max(0,(s.sweep||0)-h*.3);
+    }
+    for(let i=1;i<group.length;i++)for(let j=0;j<i;j++)collide(group[i],group[j]);
+    for(const s of group){
+      if(s.x<14){s.x=14;s.vx=Math.abs(s.vx)*.4;}
+      if(s.x>W-14){s.x=W-14;s.vx=-Math.abs(s.vx)*.4;}
+      if(s.y<14){s.y=14;s.vy=Math.abs(s.vy)*.3;}
+      if(s.y>H-14){s.y=H-14;s.vy=-Math.abs(s.vy)*.3;}
+      if(Math.hypot(s.vx,s.vy)<8)s.vx=s.vy=0;
+    }
+  }
+  return group.some(s=>s.vx||s.vy);
+}
 function allStones(){return [...mine,...aiS, ...(moving?[moving]:[])];}
-function upd(dt){if(ended)return;timeLeft-=dt;if(timeLeft<=0){timeLeft=0;return endLv(false,'时间到');}
-  if(moving){const fric=0.985+(moving.sweep||0)*0.01;moving.vx*=Math.pow(fric,dt*60);moving.vy*=Math.pow(fric,dt*60);
-    moving.x+=moving.vx*dt;moving.y+=moving.vy*dt;moving.sweep=Math.max(0,moving.sweep-dt*0.3);
-    if(moving.x<14){moving.x=14;moving.vx*=-0.4;}if(moving.x>W-14){moving.x=W-14;moving.vx*=-0.4;}
-    if(moving.y<14){moving.y=14;moving.vy*=-0.3;}
-    allStones().forEach(s=>{if(s!==moving)collide(moving,s);});
-    if(Math.hypot(moving.vx,moving.vy)<8||moving.y>H-10){
+let aiDelay=0;
+function upd(dt){if(ended)return;
+  // Only count the player's aiming time. Late rounds have up to 16 throws.
+  if(turn==='p'&&!moving)timeLeft-=dt;
+  if(aiDelay>0){aiDelay=Math.max(0,aiDelay-dt);if(!aiDelay)aiThrow();}if(timeLeft<=0){timeLeft=0;return endLv(false,'时间到');}
+  if(moving){
+    if(!slide(dt)){
       const s={x:moving.x,y:moving.y,vx:0,vy:0,who:moving.who};if(moving.who===1)mine.push(s);else aiS.push(s);
       moving=null;if(mine.length+aiS.length>=stones*2)return settle();
-      if(turn==='p'){turn='a';setTimeout(aiThrow,300);}else turn='p';}
+      if(turn==='p'){turn='a';aiDelay=.3;}else turn='p';}
   }hud();}
 function aiThrow(){if(ended)return;const b=L.boss||L;const aim=(Math.random()-0.5)*(1.2-b.ai)*30;const pow=0.55+b.ai*0.35+(Math.random()-0.5)*0.1;
   moving={x:W/2,y:H-40,vx:Math.sin(aim*Math.PI/180)*pow*200,vy:-pow*300*b.ice,who:2,sweep:b.ai*0.4};Kit.sfx('hit');}
@@ -2432,21 +2521,35 @@ function settle(){const inH=s=>distH(s)<=house.r+10;const ps=mine.filter(inH).so
   let pts=0;if(ps.length&&(!as.length||distH(ps[0])<distH(as[0]))){for(const s of ps){if(as.length&&distH(s)>=distH(as[0]))break;pts++;}}
   score+=pts*20;Kit.toast('本局得分 '+pts);if(pts>=(L.boss||L).need){score+=30+Math.floor(timeLeft);return endLv(true);}
   lives--;if(lives<=0)return endLv(false,'得分不足');mine=[];aiS=[];turn='p';Kit.toast('再掷一轮');}
-function hud(){$('iconT').innerHTML='🥌<b id="lvT">'+(Kit.lv+1)+'</b>';$('lifeT').textContent=lives;$('hitT').textContent=mine.length+aiS.length+'/'+(stones*2);
-  $('hitLbl').innerHTML='壶 <b id="hitT">'+mine.length+aiS.length+'/'+(stones*2)+'</b>';$('score').textContent=score;
+function hud(){$('iconT').innerHTML='🥌<b id="lvT">'+(Kit.lv+1)+'</b>';$('lifeT').textContent=lives;$('hitT').textContent=(mine.length+aiS.length)+'/'+(stones*2);
+  $('score').textContent=score;
   $('goalLbl').textContent=boss?'👑 '+boss.name:'营内得分≥'+(L&&(L.boss||L).need);$('progI').style.width=((mine.length+aiS.length)/(stones*2)*100)+'%';
-  $('infoT').textContent='⏱'+Math.ceil(timeLeft)+' '+(turn==='p'?'你':'AI');$('hint').textContent='调角度力度掷壶，滑动中可擦冰';}
+  $('infoT').textContent='⏱'+Math.ceil(timeLeft)+' '+(turn==='p'?'你':'AI');$('hint').textContent='瞄准时计时 · 投黄壶后点擦冰延长距离';}
 function endLv(won,why){if(ended)return;ended=true;
   if(won){const st=lives>=3?3:lives>=2?2:1;Kit.afterRound(()=>Kit.win(st,score,boss?'击败 '+boss.name:'占营成功'),280);}
   else Kit.afterRound(()=>Kit.lose(why||'失败',score),250);}
 function frame(t){const dt=Math.min(.033,(t-last)/1000)*fast;last=t;if(Kit.state==='play'&&!ended)upd(dt);draw();raf=requestAnimationFrame(frame);}
 function draw(){
   if(FX)FX.stage(ctx,W,H,'#4fc3f7','#0277bd');else{ctx.fillStyle='#0277bd';ctx.fillRect(0,0,W,H);}
-  // house rings
-  [[house.r,'#ef9a9a'],[house.r*0.66,'#fff'],[house.r*0.33,'#ef9a9a']].forEach(([r,c])=>{ctx.strokeStyle=c;ctx.lineWidth=3;ctx.beginPath();ctx.arc(house.x,house.y,r,0,7);ctx.stroke();});
-  ctx.fillStyle='#ffffff33';ctx.fillRect(20,H-70,W-40,50);
-  function stone(s,col){if(FX)FX.orb(ctx,s.x,s.y,14,col,'#333');else{ctx.fillStyle=col;ctx.beginPath();ctx.arc(s.x,s.y,14,0,7);ctx.fill();}}
-  mine.forEach(s=>stone(s,'#ffcc80'));aiS.forEach(s=>stone(s,'#ef9a9a'));if(moving)stone(moving,moving.who===1?'#ffe082':'#ffcdd2');
+  UI.equipment.curlingSheet(ctx,W,H,house,7);
+  const home='#ffbb19',away='#e63746';
+  for(const s of mine)UI.equipment.curlingStone(ctx,s.x,s.y,14,home);
+  for(const s of aiS)UI.equipment.curlingStone(ctx,s.x,s.y,14,away);
+  if(moving){
+    UI.equipment.curlingStone(ctx,moving.x,moving.y,14,moving.who===1?home:away);
+  }else if(turn==='p'&&!ended){
+    const angle=+$('ang').value*Math.PI/180;
+    const distance=48+ +$('pow').value*1.35;
+    ctx.save();
+    ctx.translate(W/2,H-40);
+    ctx.rotate(Math.atan2(Math.sin(angle)*220,320*(L.boss||L).ice));
+    ctx.strokeStyle='#185979';ctx.lineWidth=3;ctx.setLineDash([8,6]);
+    ctx.beginPath();ctx.moveTo(0,-18);ctx.lineTo(0,-distance);ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();ctx.moveTo(-7,-distance+9);ctx.lineTo(0,-distance);ctx.lineTo(7,-distance+9);ctx.stroke();
+    ctx.restore();
+    UI.equipment.curlingStone(ctx,W/2,H-40,14,home);
+  }
   if(FX)FX.drawBurst(ctx,sparks);
 }
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}

@@ -2391,7 +2391,7 @@ const LV=[
  {boss:{name:'终极螺神',wins:3,ai:130,ring:95,hp:5}}
 ];
 let L,me,ai,ringR,cx,cy,lives,score,ended,raf=0,last=0,fast=1,need,mw,aw,charging,pow,phase,boss,sparks,spinT;
-function mkTop(x,y,pow0,col){return{x,y,vx:0,vy:0,spin:pow0,r:18,col,alive:true};}
+function mkTop(x,y,pow0,col){return{x,y,vx:0,vy:0,angle:0,spin:pow0,r:18,col,alive:true};}
 function start(i){L=LV[i];score=0;ended=false;mw=0;aw=0;charging=false;pow=0;phase='ready';sparks=[];spinT=0;lives=3+Kit.up('life');
   const b=L.boss||L;need=b.wins;ringR=b.ring;cx=W/2;cy=H/2-10;
   const boost=1+Kit.up('whip')*.12;me=mkTop(cx-40,cy,'#4fc3f7');me.base=80*boost;me.col='#4fc3f7';me.spin=0;
@@ -2411,7 +2411,7 @@ function roundEnd(winner){if(winner==='me'){mw++;score+=50;Kit.sfx('good');if(bo
   phase='ready';pow=0;me.x=cx-40;me.y=cy;me.vx=0;me.vy=0;me.spin=0;me.alive=true;
   ai.x=cx+40;ai.y=cy;ai.vx=0;ai.vy=0;ai.spin=0;ai.alive=true;hud();}
 function upd(dt){if(ended||phase!=='fight'){if(charging)pow=Math.min(1,pow+dt*1.1);return;}
-  spinT+=dt;[me,ai].forEach(t=>{if(!t.alive)return;t.spin=Math.max(0,t.spin-25*dt);t.x+=t.vx*dt;t.y+=t.vy*dt;t.vx*=.992;t.vy*=.992;
+  spinT+=dt;[me,ai].forEach(t=>{if(!t.alive)return;t.spin=Math.max(0,t.spin-25*dt);t.angle+=(t===me?1:-1)*t.spin*.125*dt;t.x+=t.vx*dt;t.y+=t.vy*dt;t.vx*=.992;t.vy*=.992;
     const d=Math.hypot(t.x-cx,t.y-cy);if(d>ringR-t.r){const nx=(t.x-cx)/d,ny=(t.y-cy)/d;t.x=cx+nx*(ringR-t.r);t.y=cy+ny*(ringR-t.r);t.vx*=.7;t.vy*=.7;}
     if(t.spin<=0){t.alive=false;}});
   const dx=ai.x-me.x,dy=ai.y-me.y,dist=Math.hypot(dx,dy);
@@ -2430,13 +2430,37 @@ function endLv(won,why){if(ended)return;ended=true;charging=false;
   if(won){const st=mw>aw+1?3:2;Kit.afterRound(()=>Kit.win(st,score,boss?'击败 '+boss.name:'比分 '+mw+':'+aw),300);}
   else Kit.afterRound(()=>Kit.lose(why,score),250);}
 function frame(t){const dt=Math.min(.033,(t-last)/1000);last=t;if(Kit.state==='play'&&!ended)for(let k=0;k<fast;k++){if(!ended)upd(dt);}draw();raf=requestAnimationFrame(frame);}
+function drawTop(t){
+  const r=t.r,c=t.col;
+  ctx.save();ctx.translate(t.x,t.y);
+  if(FX)FX.shadow(ctx,0,r*.55,r,.55*r,.5);
+  ctx.rotate(t.angle);
+  const disk=(rad,fill)=>{ctx.fillStyle=fill;ctx.beginPath();ctx.arc(0,0,rad,0,7);ctx.fill();};
+  disk(.84*r,'#141a3a');
+  ctx.lineJoin='round';ctx.lineWidth=1.3;ctx.strokeStyle='#141a3a';
+  for(let i=0;i<6;i++){
+    ctx.rotate(Math.PI/3);
+    ctx.fillStyle='#adbdd3';ctx.beginPath();ctx.moveTo(4,-9);ctx.lineTo(16,-9);
+    ctx.lineTo(19,0);ctx.lineTo(9,6);ctx.lineTo(5,4);ctx.closePath();ctx.fill();ctx.stroke();
+    ctx.fillStyle=c;ctx.beginPath();ctx.moveTo(5,-8);ctx.lineTo(15,-8);ctx.lineTo(16,-4);ctx.lineTo(8,3);ctx.fill();
+    ctx.fillStyle='#fff';ctx.fillRect(9,-8,6,1.5);
+  }
+  disk(10,'#192342');disk(8,c);disk(5.8,'#293353');
+  ctx.fillStyle='#fff4bd';ctx.beginPath();
+  for(let i=0;i<6;i++)ctx.lineTo(4.5*Math.cos(i*Math.PI/3),4.5*Math.sin(i*Math.PI/3));ctx.fill();
+  ctx.fillStyle='#924727';ctx.fillRect(-2,-.8,4,1.6);
+  ctx.restore();
+}
 function draw(){
   if(FX)FX.stage(ctx,W,H,'#3a1a5c','#1a0a2e');else{ctx.fillStyle='#1a0a2e';ctx.fillRect(0,0,W,H);}
   ctx.strokeStyle='rgba(255,213,79,.7)';ctx.lineWidth=4;ctx.beginPath();ctx.arc(cx,cy,ringR,0,7);ctx.stroke();
   ctx.fillStyle='rgba(255,255,255,.08)';ctx.beginPath();ctx.arc(cx,cy,ringR,0,7);ctx.fill();
-  for(const t of [me,ai]){if(!t)continue;const a=performance.now()/80;ctx.save();ctx.translate(t.x,t.y);ctx.rotate(a*(t.spin/50));
-    if(FX)FX.orb(ctx,0,0,t.r|0,t.col);else{ctx.fillStyle=t.col;ctx.beginPath();ctx.arc(0,0,t.r,0,7);ctx.fill();}
-    ctx.fillStyle='#fff';ctx.fillRect(-2,-t.r-4,4,t.r);ctx.restore();}
+  ctx.save();ctx.translate(cx,cy);
+  ctx.strokeStyle='#f2ccff45';ctx.lineWidth=2;
+  for(const r of [ringR*.48,ringR-13]){ctx.beginPath();ctx.arc(0,0,r,0,7);ctx.stroke();}
+  for(let i=0;i<36;i++){ctx.rotate(Math.PI/18);ctx.fillStyle=i%3?'#fff3':'#ffdf88';ctx.fillRect(-2,ringR-11,4,i%3?3:7);}
+  ctx.restore();
+  for(const t of [me,ai])if(t)drawTop(t);
   if(charging){ctx.fillStyle='rgba(255,213,79,.9)';ctx.fillRect(W/2-50,H-28,100*pow,10);}
   if(FX)FX.drawBurst(ctx,sparks);
 }

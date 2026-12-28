@@ -2211,6 +2211,110 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   }
 }());
 
+// Football equipment shared by the overhead pitch and penalty camera.
+(function (sprites) {
+  sprites.football = function (g, x, y, radius, angle) {
+    g.save();
+    g.translate(x, y);
+    g.scale(radius / 16, radius / 16);
+    g.fillStyle = '#082a37a0';
+    g.beginPath();
+    g.ellipse(1, 12, 15, 6, 0, 0, Math.PI * 2);
+    g.fill();
+    const leather = g.createRadialGradient(-6, -8, 1, 0, 0, 16);
+    leather.addColorStop(0, '#ffffff');
+    leather.addColorStop(.72, '#f3f6ed');
+    leather.addColorStop(1, '#96acbf');
+    g.fillStyle = leather;
+    g.beginPath();
+    g.arc(0, 0, 16, 0, Math.PI * 2);
+    g.fill();
+    g.clip();
+    g.rotate(angle);
+    g.fillStyle = '#14243c';
+    g.strokeStyle = '#5d6a75';
+    g.lineWidth = 1;
+    for (let i = 0; i < 5; i++) {
+      g.rotate(Math.PI * .4);
+      g.beginPath();
+      g.moveTo(0, -6);
+      g.lineTo(0, -12);
+      g.stroke();
+      g.beginPath();
+      g.moveTo(0, -12);
+      g.lineTo(5, -15);
+      g.lineTo(3, -19);
+      g.lineTo(-5, -15);
+      g.fill();
+    }
+    g.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const a = i * Math.PI * .4;
+      g.lineTo(6 * Math.sin(a), -6 * Math.cos(a));
+    }
+    g.fill();
+    g.restore();
+  };
+
+  sprites.footballer = function (g, x, y, size, keeper, tilt) {
+    g.save();
+    g.translate(x, y);
+    g.scale(size / 20, size / 20);
+    g.fillStyle = '#0b243460';
+    g.beginPath();
+    g.ellipse(1, 17, 15, 4, 0, 0, Math.PI * 2);
+    g.fill();
+    g.rotate(tilt);
+    function part(x, y, w, h, color) {
+      g.fillStyle = color;
+      g.beginPath();
+      g.roundRect(x, y, w, h, Math.min(w, h) * .38);
+      g.fill();
+    }
+    const kit = keeper ? '#ffbf2f' : '#ed384e';
+    for (const d of [-1, 1]) {
+      g.save();
+      g.scale(d, 1);
+      part(2, 7, 6, 11, '#e9f4ff');
+      part(2, 15, 9, 5, '#14233b');
+      part(6, -6, keeper ? 16 : 8, 7, kit);
+      part(keeper ? 19 : 11, -8, 7, 9, keeper ? '#e0f6ff' : '#f5bb88');
+      g.restore();
+    }
+    part(-9, 5, 18, 7, '#152642');
+    part(-9, -8, 18, 15, kit);
+    part(-2, -5, 4, 10, keeper ? '#17263b' : '#fff');
+    part(-9, -19, 18, 15, '#ffc490');
+    part(-10, -22, 20, 8, '#412332');
+    part(-10, -17, 4, 6, '#412332');
+    for (const dx of [-5, 3]) part(dx, -12, 2.5, 3.5, '#261d27');
+    g.restore();
+  };
+
+  sprites.goalNet = function (g, x, y, w, h) {
+    g.save();
+    g.translate(x, y);
+    g.fillStyle = '#0c344b8a';
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#c8f3f682';
+    g.lineWidth = 1;
+    g.beginPath();
+    for (let i = 1; i < 18; i++) {
+      g.moveTo(w * i / 18, 0);
+      g.lineTo(w * i / 18, h);
+    }
+    for (let i = 1; i < 9; i++) {
+      g.moveTo(0, h * i / 9);
+      g.lineTo(w, h * i / 9);
+    }
+    g.stroke();
+    g.lineWidth = 4;
+    g.strokeStyle = '#fff';
+    g.strokeRect(0, 0, w, h);
+    g.restore();
+  };
+})(window.GameUI.equipment = {});
+
 </script>
 <!-- GAME UI END -->
 </head>
@@ -2269,7 +2373,7 @@ function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];rng=mulberry32(n
   goalie={x:W/2,y:70,w:50+(boss&&lvl>10?20:0),h:18,vx:boss&&lvl>10?(60+n*3):0};
   pads=[];if(boss&&lvl<=10){pads.push({x:80+rng()*200,y:280,w:60,h:14});pads.push({x:60+rng()*180,y:200,w:50,h:14});}
   show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent='拖球绕防 · 射门';}
-function resetBall(){ball.x=W/2;ball.y=H-60;ball.vx=0;ball.vy=0;ball.held=false;}
+function resetBall(){dragging=false;ball.x=W/2;ball.y=H-60;ball.vx=0;ball.vy=0;ball.held=false;}
 function win(){if(state!=='play')return;finishWin(goals>=need?3:2,50+(boss?45:0),'破门成功！');}
 function lose(msg){if(state!=='play')return;finishLose(msg);}
 function update(dt){timer-=dt;if(timer<=0)return lose('时间到');
@@ -2291,16 +2395,19 @@ let prevPx=W/2,dragVx=0;
 cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault();const p=posOf(e);if(Math.hypot(p.x-ball.x,p.y-ball.y)<54){dragging=true;ball.held=true;prevPx=p.x;dragVx=0;cv.setPointerCapture&&cv.setPointerCapture(e.pointerId);}});
 cv.addEventListener('pointermove',e=>{if(!dragging||state!=='play')return;const p=posOf(e);dragVx=Math.max(-220,Math.min(220,(p.x-prevPx)*14));prevPx=p.x;ball.x=Math.max(30,Math.min(W-30,p.x));ball.y=Math.min(H-30,Math.max(110,p.y));});
 ['pointerup','pointercancel'].forEach(ev=>cv.addEventListener(ev,e=>{if(!dragging)return;dragging=false;ball.held=false;ball.vx=dragVx;ball.vy=-320-(prog.kickLv|0)*50;if(ball.y<220){ball.vy=-360-(prog.kickLv|0)*60;}beep(600,.05);}));
-function draw(){if(FX)FX.stage(ctx,W,H,'#ff8ac6','#8d58ff');else{ctx.fillStyle='#8d58ff';ctx.fillRect(0,0,W,H);}if(state!=='play'&&state!=='pause')return;
+function draw(){if(FX)FX.stage(ctx,W,H,'#236644','#094641');else{ctx.fillStyle='#155d43';ctx.fillRect(0,0,W,H);}if(state!=='play'&&state!=='pause')return;
   // field
+  ctx.fillStyle='#e5ffd414';
+  for(let y=40;y<H-40;y+=92)ctx.fillRect(20,y,W-40,46);
   ctx.strokeStyle='rgba(255,255,255,.4)';ctx.lineWidth=2;ctx.strokeRect(20,40,W-40,H-80);ctx.beginPath();ctx.moveTo(20,H/2);ctx.lineTo(W-20,H/2);ctx.stroke();
-  ctx.strokeRect(W/2-55,40,110,50); // goal box
+  ctx.beginPath();ctx.arc(W/2,H/2,52,0,Math.PI*2);ctx.stroke();
+  ctx.strokeRect(78,40,204,94);
+  UI.equipment.goalNet(ctx,W/2-55,40,110,50);
   // pads
   for(const p of pads){if(FX)FX.tile(ctx,p.x,p.y,p.w,p.h,'#33e1a0',6);else{ctx.fillStyle='#33e1a0';ctx.fillRect(p.x,p.y,p.w,p.h);}}
-  // goalie
-  if(FX)FX.tile(ctx,goalie.x-goalie.w/2,goalie.y,goalie.w,goalie.h,'#ffcf33',6);else{ctx.fillStyle='#ffcf33';ctx.fillRect(goalie.x-goalie.w/2,goalie.y,goalie.w,goalie.h);}
-  for(const d of defs){if(FX)FX.orb(ctx,d.x,d.y,d.r,'#ff3d6e');else{ctx.fillStyle='#ff3d6e';ctx.beginPath();ctx.arc(d.x,d.y,d.r,0,7);ctx.fill();}}
-  if(FX){FX.shadow(ctx,ball.x,ball.y+10,10,4);FX.orb(ctx,ball.x,ball.y,ball.r,'#fff');}else{ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(ball.x,ball.y,ball.r,0,7);ctx.fill();}
+  UI.equipment.footballer(ctx,goalie.x,goalie.y,goalie.w/2.6,true,goalie.vx/420);
+  for(const d of defs)UI.equipment.footballer(ctx,d.x,d.y,d.r,false,Math.sin(d.phase)*.25);
+  UI.equipment.football(ctx,ball.x,ball.y,ball.r,(ball.y+ball.x)/21);
   ctx.fillStyle='#fff';ctx.font='bold 12px sans-serif';ctx.textAlign='left';ctx.fillText('进'+goals+'/'+need+' · '+Math.ceil(timer)+'s'+(boss?' 👑':''),10,22);
   if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);}
 window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);goals=need;win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,score,boss,goals,need}}};
