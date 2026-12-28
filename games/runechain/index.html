@@ -12,7 +12,7 @@ body{display:flex;justify-content:center;touch-action:manipulation;-webkit-user-
 .topbar .tools{display:flex;gap:8px}
 .topbar .tools .iconbtn{min-width:44px;min-height:44px}
 .stagebox{width:100%;display:flex;justify-content:center}
-#cv{width:100%;max-height:calc(100svh - 170px);aspect-ratio:360/540;object-fit:contain;touch-action:none;border-radius:16px}
+#cv{width:min(100%,calc((100svh - 170px) * 2 / 3));max-height:calc(100svh - 170px);aspect-ratio:360/540;object-fit:contain;touch-action:none;border-radius:16px}
 .hint{font-size:13px;text-align:center}
 .overlay{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:14px;z-index:20;padding:24px;text-align:center}
 .overlay.hidden{display:none}
@@ -2226,7 +2226,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="stagebox"><canvas id="cv"></canvas></div>
   <p class="hint" id="hint">点符文按元素连锁 · 打出连击</p>
 </div>
-<div class="overlay" id="startScr"><h1>🔮 符链远征</h1><p>rogue 符文链：按元素衔接打出卡牌。<br>房间间构筑牌组，连击倍率叠加。<br>Boss：需要超长连锁。</p><p id="bestLine"></p><button class="btn" id="startBtn">继续挑战</button><button class="btn ghost" id="browseBtn">关卡与成长</button></div>
+<div class="overlay" id="startScr"><h1>🔮 符链远征</h1><p>按圆环接上相同或相邻的元素。<br>连锁越长伤害越高，手牌不足时可以抽牌。<br>打满伤害条即可过关。</p><p id="bestLine"></p><button class="btn" id="startBtn">继续挑战</button><button class="btn ghost" id="browseBtn">关卡与成长</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
@@ -2265,21 +2265,94 @@ let hand,lastEl,chain,dmg,goal,draws,rng;
 function mk(){return{e:(rng()*4)|0,p:4+((rng()*5)|0)};}
 function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];rng=mulberry32(n*7331+7);hand=[];lastEl=-1;chain=0;dmg=0;goal=40+lvl*8+(boss?36:0);draws=10+(prog.drawLv|0)*2;const hs=4+(prog.handLv|0);for(let i=0;i<hs;i++)hand.push(mk());show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent='点符文连锁 · 打满伤害';}
 function canPlay(c){if(lastEl<0)return true;if(c.e===lastEl)return true;return Math.abs(c.e-lastEl)===1||(c.e+lastEl===3);}
-function play(i){const c=hand[i];if(!canPlay(c)){toast('元素无法衔接');beep(200,.08,'sawtooth');return;}hand.splice(i,1);chain++;const mult=1+chain*0.35+(prog.chainLv|0)*0.2;const hit=(c.p*mult)|0;dmg+=hit;score+=hit;$('score').textContent=score;lastEl=c.e;beep(600+chain*40,.06);if(FX)FX.burst(sparks,W/2,200,EL[c.e].c,10);if(boss&&chain<3+(lvl/5|0)&&hand.every(h=>!canPlay(h))){/*force redraw pressure*/}if(dmg>=goal)return win();if(!hand.length&&draws<=0){if(dmg>=goal*0.7)win();else lose('符力枯竭');}}
-function drawOne(){if(draws<=0){toast('无抽牌');return;}if(hand.length>=7){toast('手牌已满');return;}draws--;hand.push(mk());beep(500,.04);}
+function play(i){const c=hand[i];if(!canPlay(c)){toast('元素无法衔接');beep(200,.08,'sawtooth');return;}hand.splice(i,1);chain++;const mult=1+chain*0.35+(prog.chainLv|0)*0.2;const hit=(c.p*mult)|0;dmg+=hit;score+=hit;$('score').textContent=score;lastEl=c.e;beep(600+chain*40,.06);if(FX)FX.burst(sparks,W/2,200,EL[c.e].c,10);if(dmg>=goal)return win();
+  checkChain();
+}
+function checkChain(){
+  if(hand.some(canPlay))return;
+  if(!hand.length&&!draws){
+    lose('符力枯竭');
+    return;
+  }
+  if(hand.length===7||!draws){
+    chain=0;
+    lastEl=-1;
+    toast('无可接符文，开启新连锁');
+  }
+}
+function drawOne(){
+  if(draws<=0){toast('抽牌次数用完了');return;}
+  if(hand.length>=7){toast('手牌已满');return;}
+  draws--;
+  hand.push(mk());
+  checkChain();
+  beep(500,.04);
+}
 function win(){if(state!=='play')return;const stars=chain>=6?3:chain>=3?2:1;finishWin(stars,40+stars*15+(boss?55:0)+chain*5,'符链贯通！');}
 function lose(msg){if(state!=='play')return;finishLose(msg);}
 function update(){}
-cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault();const p=posOf(e);if(p.y>H-56){drawOne();return;}const n=hand.length;if(!n)return;const bw=Math.min(70,W/n-4);for(let i=0;i<n;i++){const x=W/2-(n*bw)/2+i*bw+bw/2;if(Math.abs(p.x-x)<bw/2&&p.y>H-160&&p.y<H-70){play(i);return;}}});
-function draw(){if(FX)FX.stage(ctx,W,H,'#ff8ac6','#8d58ff');else{ctx.fillStyle='#8d58ff';ctx.fillRect(0,0,W,H);}if(state!=='play'&&state!=='pause')return;
-  ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.textAlign='left';ctx.fillText('伤'+dmg+'/'+goal+' 链'+chain+' 抽'+draws+(boss?' 👑':''),10,22);
-  // goal bar
-  ctx.fillStyle='rgba(255,255,255,.15)';ctx.fillRect(20,40,W-40,12);ctx.fillStyle='#ffd34d';ctx.fillRect(20,40,Math.min(1,dmg/goal)*(W-40),12);
-  if(lastEl>=0){ctx.fillStyle=EL[lastEl].c;ctx.font='16px sans-serif';ctx.textAlign='center';ctx.fillText('上一元素：'+EL[lastEl].n,W/2,80);}
-  const n=hand.length;const bw=Math.min(70,W/Math.max(1,n)-4);
-  for(let i=0;i<n;i++){const c=hand[i];const x=W/2-(n*bw)/2+i*bw+4;const y=H-150;const ok=canPlay(c);if(FX)FX.tile(ctx,x,y,bw-6,70,c.e!==undefined?EL[c.e].c:'#fff',10);else{ctx.fillStyle=EL[c.e].c;ctx.fillRect(x,y,bw-6,70);}ctx.fillStyle=ok?'#222':'#666';ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.fillText(EL[c.e].n,x+(bw-6)/2,y+28);ctx.fillText(c.p,x+(bw-6)/2,y+50);if(!ok){ctx.fillStyle='rgba(0,0,0,.35)';ctx.fillRect(x,y,bw-6,70);}}
-  ctx.fillStyle='rgba(255,207,51,.55)';ctx.fillRect(W*0.2,H-52,W*0.6,44);ctx.fillStyle='#7b4a00';ctx.font='13px sans-serif';ctx.textAlign='center';ctx.fillText('抽取符文',W/2,H-24);
-  if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);}
+cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault();const p=posOf(e);if(p.y>H-62&&p.y<H-8&&Math.abs(p.x-W/2)<115){drawOne();return;}const n=hand.length;if(!n)return;const bw=Math.min(70,W/n-4);for(let i=0;i<n;i++){const x=W/2-(n*bw)/2+i*bw+bw/2;if(Math.abs(p.x-x)<bw/2&&p.y>H-176&&p.y<H-76){play(i);return;}}});
+function plate(x,y,w,h,color,r=10){
+  ctx.fillStyle=color;
+  ctx.beginPath();
+  ctx.roundRect(x,y,w,h,r);
+  ctx.fill();
+}
+function label(text,x,y,size,color='#fff'){
+  ctx.fillStyle=color;
+  ctx.font='bold '+size+'px sans-serif';
+  ctx.textAlign='center';
+  ctx.textBaseline='middle';
+  ctx.fillText(text,x,y);
+}
+const sigils=['flame','wave','vortex','gem'];
+function sigil(element,x,y,r){
+  UI.sprites[sigils[element]](ctx,x,y,r,{wind:1,c1:'#ffe37e',c2:'#a34a19'});
+}
+function draw(){
+  if(FX)FX.stage(ctx,W,H,'#633778','#1e193e');
+  else{ctx.fillStyle='#301d51';ctx.fillRect(0,0,W,H);}
+  if(state!=='play'&&state!=='pause')return;
+  ctx.save();
+  plate(14,12,332,62,'#161334c9');
+  label('伤害 '+dmg+'/'+goal+'     连锁 '+chain+'     可抽 '+draws+' 次',180,32,15);
+  plate(32,52,296,9,'#493658');
+  if(dmg>0)plate(32,52,296*Math.min(1,dmg/goal),9,'#fed782');
+  for(const radius of [86,93]){
+    ctx.strokeStyle='#f5c98f99';
+    ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(180,200,radius,0,Math.PI*2);ctx.stroke();
+  }
+  for(let i=0;i<4;i++){
+    const a=i*Math.PI/2-Math.PI/2;
+    const x=180+89*Math.cos(a),y=200+89*Math.sin(a);
+    ctx.save();
+    if(!canPlay({e:i}))ctx.globalAlpha=.38;
+    ctx.fillStyle=lastEl===i?'#fff6ca':'#302046';
+    ctx.strokeStyle=EL[i].c;ctx.lineWidth=3;
+    ctx.beginPath();ctx.arc(x,y,22,0,Math.PI*2);ctx.fill();ctx.stroke();
+    sigil(i,x,y,15);
+    ctx.restore();
+  }
+  UI.sprites.voidMage(ctx,180,193,45,{boss});
+  label(lastEl<0?'选择起始元素':'上次施放 · '+EL[lastEl].n,180,253,13,'#fff4ca');
+  const hint=hand.some(canPlay)?'可出 '+EL.filter((_,e)=>canPlay({e})).map(el=>el.n).join(' · '):'点击下方抽取符文';
+  label(hint,180,337,15);
+  const bw=Math.min(70,W/Math.max(1,hand.length)-4);
+  hand.forEach((card,i)=>{
+    const x=W/2+(i-(hand.length-1)/2)*bw, y=H-176;
+    const ok=canPlay(card);
+    plate(x-bw/2+3,y,bw-6,100,ok?EL[card.e].c:'#777188');
+    plate(x-bw/2+6,y+3,bw-12,48,'#33264d',8);
+    sigil(card.e,x,y+27,14);
+    label(EL[card.e].n,x,y+66,15,'#1f1938');
+    const hit=Math.floor(card.p*(1+(chain+1)*.35+(prog.chainLv|0)*.2));
+    label(ok?'伤'+hit:'锁定',x,y+86,12,ok?'#1f1938':'#fff');
+  });
+  plate(65,H-62,230,54,draws&&hand.length<7?'#ffdf91':'#c3b5ce',14);
+  label(!draws?'抽牌次数已用完':hand.length>=7?'手牌已满':'抽取符文   '+draws,180,H-34,16,'#321435');
+  ctx.restore();
+  if(FX)FX.drawBurst(ctx,sparks);
+}
 window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);dmg=goal;win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,score,boss,dmg,goal,chain}}};
 
 function finishWin(stars,gain,title){state='over';show('nextBtn',lvl<TOTAL);$('nextBtn').textContent='下一关';const prev=prog.stars[lvl]|0;if(stars>prev)prog.stars[lvl]=stars;prog.coins+=gain;if(lvl>=prog.unlock&&lvl<TOTAL)prog.unlock=lvl+1;saveProg(prog);if(score>best){best=score;UI.storageSet(HK,best);$('best').textContent=best;}$('overH').textContent=title||'过关！';$('finalScore').textContent='★'.repeat(stars);$('overText').textContent='关卡 '+lvl+' · +'+gain+'币';show('overScr',true);beep(880,.2);}

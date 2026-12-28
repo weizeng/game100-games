@@ -2229,7 +2229,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="stagebox"><canvas id="cv"></canvas></div>
   <p class="hint" id="hint">点手牌再点格落牌</p>
 </div>
-<div class="overlay" id="startScr"><h1>👑 王格争霸</h1><p>每「年」打 1 张牌到王国棋盘，然后自动打一波敌军。<br>守住 6 年挑战敌王；胜则掠夺卡牌。<br>15 关敌王与卡池递增。</p><p id="bestLine"></p><button class="btn" id="startBtn">继续挑战</button><button class="btn ghost" id="browseBtn">关卡与成长</button></div>
+<div class="overlay" id="startScr"><h1>👑 王格争霸</h1><p>每年部署一张手牌，守住来袭的敌军。<br>相邻同类单位能提升火力，投石可伤害全军。<br>守住最后一波即可过关。</p><p id="bestLine"></p><button class="btn" id="startBtn">继续挑战</button><button class="btn ghost" id="browseBtn">关卡与成长</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
@@ -2260,7 +2260,7 @@ if(!prog.seenTut)prog.seenTut=0;
 let best=+UI.storageGet(HK)||0;$('best').textContent=best;$('bestLine').textContent='解锁 '+prog.unlock+'/15 · 币 '+prog.coins;
 const TOTAL=15;
 let state='menu',lvl=1,score=0,sparks=[],last=performance.now(),boss=false;
-const TUT=[["落牌","点手牌，再点棋盘空格落下。"],["年波","落牌后敌军来袭，单位自动防守。"],["相邻","同类建筑相邻可加成。"],["Boss","末年挑战敌王；胜可掠夺。"]];
+const TUT=[["落牌","点手牌，再点棋盘空格落下。"],["年波","落牌后敌军来袭，单位自动防守。"],["相邻","同类建筑相邻可加成。"],["Boss","最后一年敌军会增援，留一次投石支援防守。"]];
 const SHOP=[{k:'handLv',name:'手牌加一',max:2,cost(){return 50+(prog.handLv|0)*40;},desc(){return '手牌上限提升';}},{k:'wallLv',name:'城墙加固',max:3,cost(){return 45+(prog.wallLv|0)*30;},desc(){return '开局城防提升';}},{k:'stoneLv',name:'王座投石',max:2,cost(){return 55+(prog.stoneLv|0)*35;},desc(){return '投石次数提升';}}];
 
 
@@ -2275,31 +2275,131 @@ const CARDS=[
   {id:'h',n:'医院',t:'b',atk:0,hp:20,c:'#ff8ac6',heal:8},
 ];
 const GS=3;let grid=[],hand=[],year=0,throne=100,wave=[],sel=-1,stones=0,yearMax=7;
-function startLevel(n){lvl=n|0;boss=false;score=0;sparks=[];year=0;yearMax=6+(lvl>10?1:0);throne=100+(prog.wallLv|0)*15;grid=Array(GS*GS).fill(null);hand=[];stones=1+(prog.stoneLv|0);sel=-1;refill();show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent='年 '+(year+1)+'/'+yearMax+' · 点牌落格';}
-function refill(){const n=3+(prog.handLv|0);const pool=CARDS.slice(0,Math.min(CARDS.length,4+((lvl-1)/3|0)));hand=[];for(let i=0;i<n;i++)hand.push({...pool[Math.random()*pool.length|0]});}
-function cellAt(p){const ox=(W-GS*70)/2,oy=70;const x=((p.x-ox)/70)|0,y=((p.y-oy)/70)|0;if(x<0||y<0||x>=GS||y>=GS)return -1;return y*GS+x;}
-function playCard(ci,gi){if(ci<0||gi<0||grid[gi])return false;const card=hand[ci];if(card.t==='s'){wave.forEach(e=>e.hp-=card.atk);score+=card.atk;hand.splice(ci,1);sel=-1;beep(880,.1);resolveYear();return true;}grid[gi]={...card,hp:card.hp};hand.splice(ci,1);sel=-1;beep(700,.06);resolveYear();return true;}
+function startLevel(n){lvl=n|0;boss=false;score=0;sparks=[];year=0;yearMax=6+(lvl>10?1:0);throne=100+(prog.wallLv|0)*15;grid=Array(GS*GS).fill(null);hand=[];stones=1+(prog.stoneLv|0);wave=[];sel=-1;refill();show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent='年 '+(year+1)+'/'+yearMax+' · 点牌落格';}
+function refill(){const n=3+(prog.handLv|0);const pool=CARDS.slice(0,Math.min(CARDS.length,4+((lvl-1)/3|0)));hand=[];for(let i=0;i<n;i++)hand.push({...pool[Math.random()*pool.length|0]});
+  if(!hand.some(card=>card.t==='u'))hand[0]={...CARDS[0]};
+}
+function cellAt(p){const ox=(W-GS*70)/2,oy=70;const x=Math.floor((p.x-ox)/70),y=Math.floor((p.y-oy)/70);if(x<0||y<0||x>=GS||y>=GS)return -1;return y*GS+x;}
+function playCard(ci,gi){if(wave.length||!hand[ci]||gi<0||grid[gi])return false;const card=hand[ci];if(card.t==='s'){hand.splice(ci,1);sel=-1;beep(880,.1);resolveYear();wave.forEach(e=>e.hp-=card.atk);score+=card.atk;return true;}grid[gi]={...card};
+  if(card.gold)score+=card.gold;
+  if(card.heal)throne=Math.min(100+(prog.wallLv|0)*15,throne+card.heal);
+  hand.splice(ci,1);sel=-1;beep(700,.06);resolveYear();return true;}
 function resolveYear(){year++;const n=3+year+((lvl-1)/2|0)+(year>=yearMax?8:0);wave=[];for(let i=0;i<n;i++)wave.push({x:40+Math.random()*(W-80),y:-20-i*18,hp:12+lvl*2+year*3,spd:40+lvl});boss=year>=yearMax;$('hint').textContent=(boss?'👑敌王年 ':'年 ')+year+'/'+yearMax;toast(boss?'敌王来袭！':'敌军来袭');}
-function update(dt){if(!wave.length&&year>0&&year<yearMax&&hand.length===0){refill();return;}
-  // auto defend
-  for(const e of wave){e.y+=e.spd*dt;for(const g of grid){if(!g||g.atk<=0)continue;if(Math.random()<dt*1.2){e.hp-=g.atk*(0.3+dt);score+=1;}}}
-  wave=wave.filter(e=>{if(e.hp<=0){score+=5;return false;}if(e.y>H-80){throne-=8+lvl;beep(180,.05,'triangle');return false;}return true;});
+function update(dt){
+  if(!wave.length)return;
+  for(const enemy of wave){
+    enemy.y+=enemy.spd*dt;
+    if(enemy.flash>0)enemy.flash-=dt;
+    if(enemy.y<0)continue;
+    for(const [index,unit] of grid.entries()){
+      if(!unit||unit.atk<=0||Math.random()>=dt*1.2)continue;
+      const x=index%GS, y=Math.floor(index/GS);
+      const pair=grid.some((near,i)=>near?.id===unit.id&&Math.abs(i%GS-x)+Math.abs(Math.floor(i/GS)-y)===1);
+      enemy.hp-=unit.atk*(pair ? .48 : .36);
+      if(enemy.y>55){
+        enemy.source=index;
+        enemy.flash=.10;
+      }
+      score++;
+    }
+  }
+  wave=wave.filter(e=>{if(e.hp<=0){score+=5;return false;}if(e.y>H-80){throne-=Math.max(1,8+lvl-grid.filter(card=>card?.id==='w').length*3);beep(180,.05,'triangle');return false;}return true;});
   $('score').textContent=score|0;
   if(throne<=0)lose('王座陷落');
   else if(wave.length===0&&year>=yearMax)win();
-  else if(wave.length===0&&year>0&&year<yearMax&&hand.length===0)refill();
+  else if(!wave.length){
+    if(!hand.length)refill();
+    $('hint').textContent='第 '+(year+1)+' 年 · 选择手牌后点空格';
+  }
 }
 function win(){if(state!=='play')return;const stars=throne>70?3:throne>40?2:1;const gain=40+stars*18+(boss?80:0)+Math.floor(score/10);finishWin(stars,gain,'王国屹立！');}
 function lose(msg){if(state!=='play')return;finishLose(msg);}
-cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault();const p=posOf(e);if(p.y>H-100){const tw=W/Math.max(1,hand.length);sel=Math.max(0,Math.min(hand.length-1,((p.x/tw)|0)));beep(600,.04);return;}
-  if(stones>0&&p.y<60){stones--;wave.forEach(e=>e.hp-=20);toast('王座投石！');beep(990,.1);return;}
-  if(sel>=0){const gi=cellAt(p);if(gi>=0)playCard(sel,gi);}});
-function draw(){if(FX)FX.stage(ctx,W,H,'#c4b5fd','#6d28d9');else{ctx.fillStyle='#6d28d9';ctx.fillRect(0,0,W,H);}if(state!=='play'&&state!=='pause')return;
-  ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.textAlign='left';ctx.fillText('王座'+(throne|0)+' 年'+year+'/'+yearMax+(stones?' 🪨'+stones:''),10,22);
-  const ox=(W-GS*70)/2,oy=70;for(let i=0;i<9;i++){const x=ox+(i%GS)*70,y=oy+((i/GS)|0)*70;ctx.fillStyle='rgba(255,255,255,.12)';ctx.fillRect(x+2,y+2,66,66);const g=grid[i];if(g){if(FX)FX.tile(ctx,x+8,y+8,54,54,g.c);else{ctx.fillStyle=g.c;ctx.fillRect(x+8,y+8,54,54);}ctx.fillStyle='#111';ctx.font='11px sans-serif';ctx.textAlign='center';ctx.fillText(g.n,x+35,y+38);}}
-  for(const e of wave){if(FX)FX.orb(ctx,e.x,e.y,9,'#ff3d6e');else{ctx.fillStyle='#ff3d6e';ctx.beginPath();ctx.arc(e.x,e.y,9,0,7);ctx.fill();}}
-  const tw=W/Math.max(1,hand.length);hand.forEach((c,i)=>{const x=tw*i+4,y=H-88;ctx.fillStyle=i===sel?'rgba(255,230,100,.35)':'rgba(255,255,255,.15)';ctx.fillRect(x,y,tw-8,78);ctx.fillStyle=c.c;ctx.fillRect(x+8,y+8,tw-24,40);ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.textAlign='center';ctx.fillText(c.n,x+(tw-8)/2,y+64);});
-  if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);}
+function plate(x,y,w,h,color,r=10){
+  ctx.fillStyle=color;
+  ctx.beginPath();
+  ctx.roundRect(x,y,w,h,r);
+  ctx.fill();
+}
+function label(text,x,y,size,color='#fff'){
+  ctx.fillStyle=color;
+  ctx.font='bold '+size+'px sans-serif';
+  ctx.textAlign='center';
+  ctx.textBaseline='middle';
+  ctx.fillText(text,x,y);
+}
+cv.addEventListener('pointerdown',e=>{
+  if(state!=='play')return;
+  e.preventDefault();
+  const p=posOf(e);
+  if(wave.length){
+    if(stones&&p.y<62&&p.x>=212){
+      stones--;
+      wave.forEach(enemy=>enemy.hp-=20);
+      toast('投石命中全军');
+      beep(990,.1);
+    }
+    return;
+  }
+  if(p.y>=H-92&&hand.length){
+    sel=Math.floor(p.x*hand.length/W);
+    beep(600,.04);
+  }else if(sel>=0)playCard(sel,cellAt(p));
+});
+const pieces={s:'sword',a:'castle',k:'shield',f:'sprout',w:'castle',m:'bolt',c:'boulder',h:'heart'};
+function piece(card,x,y){
+  UI.sprites[pieces[card.id]](ctx,x,y,17,{house:card.id==='a'});
+}
+function draw(){
+  if(FX)FX.stage(ctx,W,H,'#3a5071','#162837');
+  else{ctx.fillStyle='#1d3646';ctx.fillRect(0,0,W,H);}
+  if(state!=='play'&&state!=='pause')return;
+  ctx.save();
+  const width=W/Math.max(1,hand.length);
+  plate(65,60,230,230,'#112636');
+  for(let i=0;i<9;i++){
+    const x=75+i%3*70, y=70+Math.floor(i/3)*70;
+    const card=grid[i];
+    plate(x+2,y+2,66,66,card?card.c:sel>=0?'#4c8172':'#374f5a');
+    if(card){
+      piece(card,x+35,y+25);
+      label(card.n,x+35,y+52,12,'#172338');
+    }else label('+',x+35,y+35,20,sel>=0?'#ceff9c':'#8198a0');
+  }
+  for(let i=0;i<7;i++)UI.sprites.castle(ctx,30+i*50,408,i===3?35:23);
+  UI.sprites.crown(ctx,180,367,18);
+  if(!wave.length)label(hand[sel]?'点亮起的空格部署'+hand[sel].n:'从下方选一张牌',180,323,16,'#ffe3a3');
+  for(const enemy of wave){
+    if(enemy.y<0)continue;
+    if(enemy.flash>0){
+      ctx.strokeStyle='rgba(255,228,145,'+Math.min(.8,enemy.flash*8)+')';
+      ctx.lineWidth=1.5;
+      ctx.beginPath();
+      ctx.moveTo(110+enemy.source%GS*70,100+Math.floor(enemy.source/GS)*70);
+      ctx.lineTo(enemy.x,enemy.y);
+      ctx.stroke();
+    }
+    UI.sprites.monster(ctx,enemy.x,enemy.y,13,{color:boss?'#d64962':'#ef7836'});
+    const health=enemy.hp/(12+lvl*2+year*3);
+    if(health>0&&health<1){
+      plate(enemy.x-11,enemy.y-17,22,3,'#151525',1);
+      plate(enemy.x-11,enemy.y-17,22*health,3,'#ff9666',1);
+    }
+  }
+  plate(8,6,196,48,'#142038');
+  label('王座 '+Math.ceil(throne)+'   第 '+Math.min(yearMax,year+(wave.length?0:1))+'/'+yearMax+' 年',106,31,15);
+  plate(212,6,140,48,stones&&wave.length?'#ffdb86':'#bcc8da');
+  label('全军投石 ×'+stones,282,31,14,'#152336');
+  hand.forEach((card,i)=>{
+    const x=width*(i+.5);
+    plate(i*width+4,H-92,width-8,84,i===sel?'#fff2b1':card.c);
+    piece(card,x,H-70);
+    label(card.n,x,H-43,14,'#172338');
+    const stat=card.atk?'攻击 '+card.atk:card.gold?'得分 +'+card.gold:card.heal?'治疗 '+card.heal:'减伤 3';
+    label(stat,x,H-23,12,'#172338');
+  });
+  ctx.restore();
+  if(FX)FX.drawBurst(ctx,sparks);
+}
 window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);year=yearMax;wave=[];throne=Math.max(throne,50);win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,score,boss,year,throne}}};
 
 

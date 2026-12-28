@@ -12,7 +12,7 @@ body{display:flex;justify-content:center;touch-action:manipulation;-webkit-user-
 .topbar .tools{display:flex;gap:8px}
 .topbar .tools .iconbtn{min-width:44px;min-height:44px}
 .stagebox{width:100%;display:flex;justify-content:center}
-#cv{width:100%;max-height:calc(100svh - 170px);aspect-ratio:360/540;object-fit:contain;touch-action:none;border-radius:16px}
+#cv{width:min(100%,calc((100svh - 170px) * 2 / 3));max-height:calc(100svh - 170px);aspect-ratio:360/540;object-fit:contain;touch-action:none;border-radius:16px}
 .hint{font-size:13px;text-align:center}
 .overlay{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:14px;z-index:20;padding:24px;text-align:center}
 .overlay.hidden{display:none}
@@ -2261,50 +2261,159 @@ const TOTAL=15;
 let state='menu',lvl=1,score=0,sparks=[],last=performance.now(),boss=false;
 
 const TUT=[["部署","点底部兵种再点车道部署。"],["狙击","点敌军直接开枪，注意装填。"],["能量","命中回能，满可放重炮。"],["防守","别让敌人冲到底线。"]];
-const SHOP=[{k:'reloadLv',name:'装填',max:3,cost(){return 40+(prog.reloadLv|0)*30;},desc(){return '装填加速+'}},{k:'dmgLv',name:'狙击伤',max:2,cost(){return 45+(prog.dmgLv|0)*35;},desc(){return '伤害+'}},{k:'energyLv',name:'充能',max:2,cost(){return 50+(prog.energyLv|0)*40;},desc(){return '能量获取+'}}];
-let lanes,enemies,units,energy,reload,selUnit,wave,spawnT,lives,rng,deployBtns,cannonAim=null,beams=[],rings=[],pops=[],spd=1;
+const SHOP=[{k:'reloadLv',name:'装填',max:3,cost(){return 40+(prog.reloadLv|0)*30;},desc(){return '装填加速+'}},{k:'dmgLv',name:'火力强化',max:2,cost(){return 45+(prog.dmgLv|0)*35;},desc(){return '狙击伤害 +10，守军攻击 +18%'}},{k:'energyLv',name:'充能',max:2,cost(){return 50+(prog.energyLv|0)*40;},desc(){return '能量获取+'}}];
+let lanes,enemies,units,energy,reload,selUnit,wave,spawnT,lives,rng,deployBtns,deployGold=0,beams=[],rings=[],pops=[],spd=1;
 const FRONTS=[{name:'晴空公路',bg1:'#5aa9ff',bg2:'#2948b8'},{name:'翠林防区',bg1:'#2d9e78',bg2:'#124735'},{name:'黄昏堡垒',bg1:'#b84b4b',bg2:'#421621'}];
 const TYPES=[{k:'grunt',name:'步',ic:'🪖',cost:20,hp:30,atk:4,col:'#4fc3f7'},{k:'shield',name:'盾',ic:'🛡️',cost:35,hp:70,atk:3,col:'#33e1a0'},{k:'gun',name:'机',ic:'🔫',cost:45,hp:25,atk:9,col:'#ff9f2e'}];
-function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];beams=[];rings=[];pops=[];rng=mulberry32(n*1103+7);lanes=1+Math.min(2,(n/5)|0);enemies=[];units=[];energy=0;reload=0;selUnit=0;wave=0;spawnT=1;lives=3+(prog.energyLv|0>0?1:0);
-  deployBtns=TYPES.map((t,i)=>({...t,x:20+i*110,y:H-48,w:100,h:36}));
-  show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent='部署+狙击';}
-function laneY(i){return 100+i*((H-180)/Math.max(1,lanes-1||1));}
-function spawn(){const li=(rng()*lanes)|0;const armored=boss&&rng()<.4;enemies.push({x:W+20,y:laneY(li),lane:li,hp:30+lvl*5+(armored?40:0),max:30+lvl*5+(armored?40:0),spd:30+lvl*2,armored,r:12});wave++;}
+function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];beams=[];rings=[];pops=[];rng=mulberry32(n*1103+7);lanes=1+Math.min(2,(n/5)|0);enemies=[];units=[];energy=0;reload=0;selUnit=0;wave=0;spawnT=1;lives=3+((prog.energyLv|0)>0?1:0);
+  deployGold=100+n*10;
+  deployBtns=TYPES.map((t,i)=>({...t,x:10+i*115,y:H-67,w:110,h:56}));
+  show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent='点左侧阵地部署 · 点怪物狙击';}
+function laneY(i){return 263+(i-(lanes-1)/2)*130;}
+function spawn(){
+  const li=Math.floor(rng()*lanes);
+  const armored=boss&&rng()<.4;
+  const hp=30+lvl*5+(armored?40:0);
+  const x=enemies.reduce((start,e)=>e.lane===li?Math.max(start,e.x+36):start,W+20);
+  enemies.push({x,y:laneY(li),lane:li,hp,max:hp,spd:30+lvl*2,armored,r:12});
+  wave++;
+}
 function win(){if(state!=='play')return;finishWin(3,50+(boss?40:0),'防线守住！');}
 function lose(m){if(state!=='play')return;finishLose(m);}
-function update(dt){reload=Math.max(0,reload-dt);spawnT-=dt;if(spawnT<=0){spawnT=Math.max(.8,2.4-lvl*.08);spawn();if(boss)spawn();}
-  for(const e of enemies){e.x-=e.spd*dt;for(const u of units){if(u.lane===e.lane&&Math.abs(u.x-e.x)<30){e.hp-=u.atk*dt;u.hp-=4*dt;}}}
-  for(let i=enemies.length-1;i>=0;i--){if(enemies[i].hp<=0){score+=20;$('score').textContent=score;energy=Math.min(100,energy+8+(prog.energyLv|0)*3);if(FX)FX.burst(sparks,enemies[i].x,enemies[i].y,'#ffd34d',10);enemies.splice(i,1);continue;}
+function update(dt){reload=Math.max(0,reload-dt);spawnT-=dt;if(spawnT<=0&&wave<10+lvl){spawnT=Math.max(1.6,2.4-lvl*.05);spawn();if(boss&&wave<10+lvl)spawn();}
+  for(const e of enemies){
+    const blocked=units.some(u=>u.hp>0&&u.lane===e.lane&&Math.abs(u.x-e.x)<22);
+    if(!blocked)e.x-=e.spd*dt;
+    for(const u of units){
+      if(u.hp<=0||u.lane!==e.lane)continue;
+      const distance=Math.abs(u.x-e.x);
+      if(distance<22)u.hp-=4*dt;
+      if(distance<(u.k==='gun'?156:90)){
+        const damage=u.atk*(1+(prog.dmgLv|0)*.18);
+        e.hp-=damage*dt;
+      }
+    }
+  }
+  for(let i=enemies.length-1;i>=0;i--){if(enemies[i].hp<=0){score+=20;deployGold+=5;$('score').textContent=score;energy=Math.min(100,energy+8+(prog.energyLv|0)*3);if(FX)FX.burst(sparks,enemies[i].x,enemies[i].y,'#ffd34d',10);enemies.splice(i,1);continue;}
     if(enemies[i].x<40){lives--;enemies.splice(i,1);beep(160,.2,'sawtooth');if(lives<=0)return lose('防线失守');}}
   units=units.filter(u=>u.hp>0);
   if(wave>=10+lvl&&enemies.length===0)return win();}
 cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault();const p=posOf(e);
   for(let i=0;i<deployBtns.length;i++){const b=deployBtns[i];if(p.x>b.x&&p.x<b.x+b.w&&p.y>b.y&&p.y<b.y+b.h){selUnit=i;toast(TYPES[i].name);return;}}
   // cannon
-  if(energy>=100&&p.y>60&&p.y<H-60){energy=0;rings.push({x:p.x,y:p.y,maxR:75,col:'#ff6b9a',t:1});pops.push({x:p.x,y:p.y-14,txt:'💥重炮!',col:'#ffe066',t:1});for(const e of enemies){if(Math.hypot(e.x-p.x,e.y-p.y)<70)e.hp-=50+(prog.dmgLv|0)*15;}if(FX)FX.burst(sparks,p.x,p.y,'#ff6b9a',20);beep(200,.3,'square');toast('重炮！');return;}
-  // deploy on lane
-  for(let li=0;li<lanes;li++){const ly=laneY(li);if(Math.abs(p.y-ly)<30&&p.x<W*0.55){const t=TYPES[selUnit];const cost=t.cost;
-    if(!deployGold)deployGold=100;if(deployGold<cost){toast('资源不足');return;}deployGold-=cost;units.push({x:p.x,y:ly,lane:li,hp:t.hp,max:t.hp,atk:t.atk,col:t.col,ic:t.ic});if(FX)FX.burst(sparks,p.x,ly,t.col,6);beep(650,.05);return;}}
+  if(energy>=100&&enemies.some(enemy=>enemy.x<W&&Math.hypot(enemy.x-p.x,enemy.y-p.y)<70)){energy=0;rings.push({x:p.x,y:p.y,maxR:75,col:'#ff6b9a',t:1});pops.push({x:p.x,y:p.y-14,txt:'💥重炮!',col:'#ffe066',t:1});for(const e of enemies){if(Math.hypot(e.x-p.x,e.y-p.y)<70)e.hp-=50+(prog.dmgLv|0)*15;}if(FX)FX.burst(sparks,p.x,p.y,'#ff6b9a',20);beep(200,.3,'square');toast('重炮！');return;}
+  if(!enemies.some(enemy=>Math.hypot(enemy.x-p.x,enemy.y-p.y)<enemy.r+16)){
+    const lane=Array.from({length:lanes},(_,i)=>i).find(i=>Math.abs(p.y-laneY(i))<32);
+    if(lane===undefined||p.x<40||p.x>W*.55)return;
+    const t=TYPES[selUnit], x=Math.max(53,Math.min(183,p.x));
+    if(units.some(u=>u.lane===lane&&Math.abs(u.x-x)<30))return toast('请留出部署空间');
+    if(deployGold<t.cost)return toast('资源不足');
+    deployGold-=t.cost;
+    units.push({...t,x,y:laneY(lane),lane,max:t.hp});
+    if(FX)FX.burst(sparks,x,laneY(lane),t.col,6);
+    beep(650,.05);
+    return;
+  }
   // sniper shot
   if(reload>0){toast('装填中');return;}
   for(const e of enemies){if(Math.hypot(e.x-p.x,e.y-p.y)<e.r+16){const dmg=Math.round((25+(prog.dmgLv|0)*10)*(e.armored?.6:1));e.hp-=dmg;reload=Math.max(.8,3-(prog.reloadLv|0)*.5);energy=Math.min(100,energy+5+(prog.energyLv|0)*2);score+=5;$('score').textContent=score;beams.push({x1:24,y1:e.y,x2:e.x,y2:e.y,t:1});rings.push({x:e.x,y:e.y,maxR:24,col:'#ffe066',t:1});pops.push({x:e.x,y:e.y-16,txt:'-'+dmg,col:'#ffe066',t:1});beep(1000,.05);if(FX)FX.burst(sparks,e.x,e.y,'#fff',6);return;}}
 });
-let deployGold=100;
-function draw(){const fr=FRONTS[Math.min(2,Math.floor((lvl-1)/5))];if(FX)FX.stage(ctx,W,H,fr.bg1,fr.bg2);else{ctx.fillStyle=fr.bg2;ctx.fillRect(0,0,W,H);}if(state!=='play'&&state!=='pause')return;
-  for(let i=0;i<lanes;i++){const y=laneY(i);ctx.strokeStyle='rgba(255,255,255,.22)';ctx.lineWidth=26;ctx.beginPath();ctx.moveTo(30,y);ctx.lineTo(W-16,y);ctx.stroke();}
-  for(const u of units){if(FX)FX.shadow(ctx,u.x,u.y+12,13,4);if(FX)FX.tile(ctx,u.x-12,u.y-12,24,24,u.col,6);else{ctx.fillStyle=u.col;ctx.fillRect(u.x-12,u.y-12,24,24);}ctx.font='13px sans-serif';ctx.textAlign='center';ctx.fillText(u.ic||'🛡',u.x,u.y+5);if(u.max&&u.hp<u.max){ctx.fillStyle='rgba(0,0,0,.5)';ctx.fillRect(u.x-12,u.y-17,24,3);ctx.fillStyle='#33e1a0';ctx.fillRect(u.x-12,u.y-17,24*Math.max(0,u.hp/u.max),3);}}
-  for(const e of enemies){if(FX)FX.shadow(ctx,e.x,e.y+e.r*.85,e.r*.9,3.5);if(FX)FX.orb(ctx,e.x,e.y,e.r,e.armored?'#888':'#e74c3c');else{ctx.fillStyle=e.armored?'#888':'#e74c3c';ctx.beginPath();ctx.arc(e.x,e.y,e.r,0,7);ctx.fill();}ctx.font='12px sans-serif';ctx.textAlign='center';ctx.fillText(e.armored?'🛡️':'👾',e.x,e.y+4);ctx.fillStyle='rgba(0,0,0,.5)';ctx.fillRect(e.x-12,e.y-e.r-6,24,3);ctx.fillStyle='#ff6b6b';ctx.fillRect(e.x-12,e.y-e.r-6,24*Math.max(0,e.hp/e.max),3);}
+function plate(x,y,w,h,color,r=10){
+  ctx.fillStyle=color;
+  ctx.beginPath();
+  ctx.roundRect(x,y,w,h,r);
+  ctx.fill();
+}
+function label(text,x,y,size,color='#fff'){
+  ctx.fillStyle=color;
+  ctx.font='bold '+size+'px sans-serif';
+  ctx.textAlign='center';
+  ctx.textBaseline='middle';
+  ctx.fillText(text,x,y);
+}
+function drawTerrain(){
+  const colors=lvl<=5?['#fff0b6','#597ba3','#345778']:lvl<=10?['#f9e896','#336f58','#184438']:['#ffcc7d','#823e58','#542f46'];
+  const horizon=laneY(0)-32;
+  ctx.fillStyle=colors[0];
+  ctx.beginPath();ctx.arc(265,horizon-65,24,0,Math.PI*2);ctx.fill();
+  for(let layer=0;layer<2;layer++){
+    ctx.fillStyle=colors[layer+1];
+    ctx.beginPath();
+    ctx.moveTo(0,horizon);
+    for(let x=0;x<=W;x+=30){
+      ctx.lineTo(x,horizon-45+layer*27+Math.sin(x*.042+layer)*14);
+    }
+    ctx.lineTo(W,horizon);
+    ctx.fill();
+  }
+  for(let i=0;i<7;i++){
+    UI.sprites.pine(ctx,21+i*51,horizon-9,.54+(i%3)*.14);
+  }
+  const ground=laneY(lanes-1)+34;
+  ctx.fillStyle=colors[2];
+  ctx.fillRect(0,ground,W,H-ground);
+  for(let i=0;i<10;i++){
+    const y=ground+10+Math.sin(i*2)*5;
+    plate(i*38,y,22,3,colors[1],1);
+  }
+  if(lanes<3){
+    UI.sprites.castle(ctx,65,ground+63,33);
+    UI.sprites.flag(ctx,65,ground+24,12);
+    label('守住防线',208,ground+45,17,'#ffecb0');
+    label('消灭敌人可补充 5 点资源',208,ground+72,13);
+  }
+}
+function draw(){
+  const fr=FRONTS[Math.min(2,Math.floor((lvl-1)/5))];
+  if(FX)FX.stage(ctx,W,H,fr.bg1,fr.bg2);
+  else{ctx.fillStyle=fr.bg2;ctx.fillRect(0,0,W,H);}
+  if(state!=='play'&&state!=='pause')return;
+  ctx.save();
+  drawTerrain();
+  for(let i=0;i<lanes;i++){
+    const y=laneY(i);
+    plate(-5,y-33,W+10,68,'#172a41');
+    plate(40,y-28,158,56,'#2e685e',6);
+    for(let x=206;x<W;x+=24)plate(x,y-1,12,2,'#617688',1);
+    UI.sprites.castle(ctx,18,y,20);
+    if(!units.some(u=>u.lane===i)&&!enemies.some(e=>e.lane===i&&e.x<218)){
+      label('点此部署',119,y,15,'#c1ffe7');
+    }
+  }
+  for(const u of units){
+    if(FX)FX.shadow(ctx,u.x,u.y+15,14,4);
+    if(u.k==='grunt')UI.sprites.robot(ctx,u.x,u.y,17);
+    if(u.k==='shield')UI.sprites.shield(ctx,u.x,u.y,16);
+    if(u.k==='gun')UI.sprites.blaster(ctx,u.x,u.y,17);
+    plate(u.x-14,u.y-23,28,4,'#131929',2);
+    plate(u.x-14,u.y-23,28*u.hp/u.max,4,u.col,2);
+  }
+  for(const e of enemies){
+    if(FX)FX.shadow(ctx,e.x,e.y+14,14,4);
+    UI.sprites.monster(ctx,e.x,e.y,17,{color:e.armored?'#9ca3af':'#e94c46'});
+    if(e.armored)UI.sprites.shield(ctx,e.x-8,e.y+6,9);
+    plate(e.x-14,e.y-23,28,4,'#12182b',2);
+    plate(e.x-14,e.y-23,28*Math.max(0,e.hp/e.max),4,'#ff746b',2);
+  }
+  ctx.restore();
   for(let i=beams.length-1;i>=0;i--){const b=beams[i];b.t-=0.1;if(b.t<=0){beams.splice(i,1);continue;}ctx.save();ctx.globalAlpha=b.t;ctx.strokeStyle='#ffe066';ctx.lineWidth=3*b.t;ctx.beginPath();ctx.moveTo(b.x1,b.y1);ctx.lineTo(b.x2,b.y2);ctx.stroke();ctx.restore();}
   for(let i=rings.length-1;i>=0;i--){const r=rings[i];r.t-=0.06;if(r.t<=0){rings.splice(i,1);continue;}ctx.save();ctx.globalAlpha=r.t;ctx.strokeStyle=r.col;ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(r.x,r.y,8+(r.maxR-8)*(1-r.t),0,7);ctx.stroke();ctx.restore();}
   for(let i=pops.length-1;i>=0;i--){const p=pops[i];p.t-=0.03;p.y-=0.6;if(p.t<=0){pops.splice(i,1);continue;}ctx.save();ctx.globalAlpha=Math.min(1,p.t*1.2);ctx.fillStyle=p.col;ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.fillText(p.txt,p.x,p.y);ctx.restore();}
-  for(let i=0;i<deployBtns.length;i++){const b=deployBtns[i];if(FX)FX.tile(ctx,b.x,b.y,b.w,b.h,b.col,6);else{ctx.fillStyle=b.col;ctx.fillRect(b.x,b.y,b.w,b.h);}if(i===selUnit){ctx.strokeStyle='#ffe066';ctx.lineWidth=3;ctx.strokeRect(b.x-1,b.y-1,b.w+2,b.h+2);}ctx.fillStyle='#fff';ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.fillText(b.ic+b.name+b.cost,b.x+b.w/2,b.y+22);}
-  // energy bar
-  ctx.fillStyle='#333';ctx.fillRect(14,36,120,10);ctx.fillStyle=energy>=100?'#ff6b9a':'#ffd34d';ctx.fillRect(14,36,energy*1.2,10);
-  if(energy>=100){ctx.fillStyle='#ffe066';ctx.font='bold 11px sans-serif';ctx.textAlign='left';ctx.fillText('💥重炮就绪！点敌轰炸',142,45);}
-  ctx.fillStyle='#fff';ctx.font='bold 12px sans-serif';ctx.textAlign='left';ctx.fillText('关'+lvl+' '+fr.name+' · ❤'+lives+' · 资'+deployGold+' · 填'+reload.toFixed(1)+(boss?' 👑':''),10,22);
-  if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);}
-// fix deployGold reset
-const _sl=startLevel;startLevel=function(n){deployGold=100+n*10;_sl(n);};
+  ctx.save();
+  plate(10,9,340,68,'#0f2138eb');
+  label(fr.name+'    防线 '+lives+'    来袭 '+wave+'/'+(10+lvl)+'    资源 '+deployGold,180,28,14);
+  plate(24,51,112,9,'#42516e');
+  if(energy)plate(24,51,1.12*energy,9,'#ffd34d');
+  label(energy>=100?'重炮就绪 · 点敌群':reload>0?'装填 '+reload.toFixed(1)+' 秒':'狙击就绪 · 点怪物',231,56,13,'#ffe09b');
+  deployBtns.forEach((b,i)=>{
+    plate(b.x,b.y,b.w,b.h,i===selUnit?'#fff6c1':'#192b45');
+    UI.sprites[['robot','shield','blaster'][i]](ctx,b.x+22,b.y+28,15);
+    label(['步兵','重盾','机炮'][i],b.x+72,b.y+18,15,i===selUnit?'#15253a':'#fff');
+    label('消耗 '+b.cost,b.x+72,b.y+39,12,i===selUnit?'#3a4233':'#cce2fb');
+  });
+  ctx.restore();
+  if(FX)FX.drawBurst(ctx,sparks);
+}
 window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);wave=99;enemies.length=0;win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,score,boss,lives,wave,energy:energy|0}}};
 
 

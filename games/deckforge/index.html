@@ -12,8 +12,10 @@ body{display:flex;justify-content:center;touch-action:manipulation;-webkit-user-
 .topbar .tools{display:flex;gap:8px}
 .topbar .tools .iconbtn{min-width:44px;min-height:44px}
 .stagebox{width:100%;display:flex;justify-content:center}
-#cv{width:100%;max-height:calc(100svh - 170px);aspect-ratio:360/540;object-fit:contain;touch-action:none;border-radius:16px}
+#cv{width:min(100%,calc((100svh - 170px) * 2 / 3));max-height:calc(100svh - 170px);aspect-ratio:360/540;object-fit:contain;touch-action:none;border-radius:16px}
 .hint{font-size:13px;text-align:center}
+#toast{position:fixed;top:12%;left:50%;transform:translateX(-50%);z-index:50;padding:8px 16px;color:#fff;background:#23172ee8;border-radius:16px;opacity:0;pointer-events:none}
+#toast.on{opacity:1}
 .overlay{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:14px;z-index:20;padding:24px;text-align:center}
 .overlay.hidden{display:none}
 .lvgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;width:min(360px,92vw)}
@@ -2225,7 +2227,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
   <div class="stagebox"><canvas id="cv"></canvas></div>
   <p class="hint" id="hint">每层从 3 张卡中选 1 张加入牌组。</p>
 </div>
-<div class="overlay" id="startScr"><h1>🃏 铸牌远征</h1><p>每层从 3 张卡中选 1 张加入牌组。<br>自动/点选打牌对战 AI 血量。<br>15 层；5/10/15 为 Boss。</p><p id="bestLine"></p><button class="btn" id="startBtn">继续挑战</button><button class="btn ghost" id="browseBtn">关卡与成长</button></div>
+<div class="overlay" id="startScr"><h1>🃏 铸牌远征</h1><p>从三张牌中选一张入组，消耗法力出牌。<br>用护盾抵挡下一击，击败守卫就能上楼。<br>每五层挑战一位领主。</p><p id="bestLine"></p><button class="btn" id="startBtn">继续挑战</button><button class="btn ghost" id="browseBtn">关卡与成长</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
@@ -2263,26 +2265,90 @@ const POOL=[{id:'atk',n:'斩击',c:'#ff6b6b',cost:1,atk:3},{id:'atk2',n:'重劈'
 let deck=[],hand=[],discard=[],hp=0,ehp=0,egoal=0,mana=0,mmax=0,shield=0,eburn=0,floorDraft=null,phase='draft';
 function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];deck=[{...POOL[0]},{...POOL[0]},{...POOL[2]},{...POOL[3]}];for(let i=0;i<(prog.deckLv|0);i++)deck.push({...POOL[i%POOL.length]});hp=20+(prog.healLv|0)*4;ehp=12+lvl*3+(boss?12:0);egoal=ehp;mana=0;mmax=3+(prog.manaLv|0);shield=0;eburn=0;hand=[];discard=[];phase='draft';floorDraft=pick3();
   show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent='选一张加入牌组';}
-function pick3(){const a=[];while(a.length<3){const c=POOL[Math.random()*POOL.length|0];if(!a.find(x=>x.id===c.id)||Math.random()<0.4)a.push({...c});}return a;}
+function pick3(){const a=[];while(a.length<3){const c=POOL[Math.random()*POOL.length|0];if(!a.some(x=>x.id===c.id))a.push({...c});}return a;}
 function shuffleIn(){while(discard.length)deck.push(discard.pop());for(let i=deck.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[deck[i],deck[j]]=[deck[j],deck[i]];}}
 function drawCards(n){for(let i=0;i<n;i++){if(!deck.length)shuffleIn();if(!deck.length)break;hand.push(deck.pop());}}
 function startCombat(){phase='fight';hand=[];discard=[];shuffleIn();mana=mmax;drawCards(4);shield=0;$('hint').textContent='点卡出牌 · 点结束回合';}
-function enemyTurn(){if(eburn>0){ehp-=eburn;score+=eburn;toast('灼烧 -'+eburn);eburn=Math.max(0,eburn-1);}const dmg=2+((lvl/2)|0)+(boss?2:0);const take=Math.max(0,dmg-shield);shield=Math.max(0,shield-dmg);hp-=take;beep(200,.1,'triangle');if(hp<=0){lose('阵亡');return;}mana=mmax;drawCards(1);while(hand.length>6)discard.push(hand.shift());}
+function incomingDamage(){return 2+Math.floor(lvl/3)+(boss?2:0);}
+function enemyTurn(){if(eburn>0){ehp-=eburn;score+=eburn;if(ehp<=0){score+=30;return win();}toast('灼烧 -'+eburn);eburn=Math.max(0,eburn-1);}const dmg=incomingDamage();const take=Math.max(0,dmg-shield);shield=Math.max(0,shield-dmg);hp-=take;beep(200,.1,'triangle');if(hp<=0){lose('阵亡');return;}mana=mmax;drawCards(Math.max(1,4-hand.length));while(hand.length>6)discard.push(hand.shift());}
 function win(){if(state!=='play')return;const stars=hp>15?3:hp>8?2:1;finishWin(stars,40+stars*15+(boss?60:0)+score,'远征胜利！');}
 function lose(msg){if(state!=='play')return;finishLose(msg);}
-function update(dt){if(phase==='fight'&&ehp<=0){score+=30;win();}}
+function update(dt){if($('score').textContent!==String(score))$('score').textContent=score;if(phase==='fight'&&ehp<=0){score+=30;win();}}
 cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault();const p=posOf(e);
-  if(phase==='draft'){const w=W/3;const i=(p.x/w)|0;if(i>=0&&i<3&&floorDraft[i]){deck.push({...floorDraft[i]});beep(760,.08);toast('获得 '+floorDraft[i].n);floorDraft=null;startCombat();}return;}
-  if(phase==='fight'){if(p.y>H-70){enemyTurn();return;}const cw=W/Math.max(1,hand.length);const i=(p.x/cw)|0;if(i<0||i>=hand.length)return;const c=hand[i];if(c.cost>mana){toast('法力不足');return;}mana-=c.cost;hand.splice(i,1);discard.push(c);
+  if(phase==='draft'){const w=W/3;const i=Math.floor(p.x/w);if(p.y<230||p.y>366||p.x-i*w<7||p.x-i*w>w-7)return;if(i>=0&&i<3&&floorDraft[i]){deck.push({...floorDraft[i]});beep(760,.08);toast('获得 '+floorDraft[i].n);floorDraft=null;startCombat();}return;}
+  if(phase==='fight'){
+    if(p.y>=H-65&&p.y<=H-11&&p.x>=40&&p.x<=W-40){enemyTurn();return;}
+    if(p.y<H-194||p.y>H-86)return;
+    const cw=W/Math.max(1,hand.length);
+    const i=Math.floor(p.x/cw);
+    if(p.x-i*cw<3||p.x-i*cw>cw-3)return;
+    if(i<0||i>=hand.length)return;const c=hand[i];if(c.cost>mana){toast('法力不足');return;}mana-=c.cost;hand.splice(i,1);discard.push(c);
     if(c.atk){ehp-=c.atk;score+=c.atk;beep(820,.05);if(FX)FX.burst(sparks,W*0.7,180,'#ff6b6b',10);}
     if(c.sh){shield+=c.sh;beep(600,.05);}if(c.draw)drawCards(c.draw);if(c.burn){eburn+=c.burn;toast('灼烧+'+c.burn);}
     if(ehp<=0){score+=30;win();}}});
-function draw(){if(FX)FX.stage(ctx,W,H,'#f5e6c8','#c4a574');else{ctx.fillStyle='#c4a574';ctx.fillRect(0,0,W,H);}if(state!=='play'&&state!=='pause')return;
-  ctx.fillStyle='#222';ctx.font='bold 13px sans-serif';ctx.textAlign='left';ctx.fillText('❤'+hp+' 🛡'+shield+' 蓝'+mana+'/'+mmax+' 层'+lvl+(boss?' 👑':''),10,22);
-  ctx.fillStyle='#fff';ctx.fillRect(W*0.55,80,W*0.35,100);ctx.fillStyle='#c92a2a';ctx.font='bold 16px sans-serif';ctx.textAlign='center';ctx.fillText('敌 '+Math.max(0,ehp|0),W*0.725,140);
-  if(phase==='draft'&&floorDraft){floorDraft.forEach((c,i)=>{const x=20+i*(W/3),y=220;ctx.fillStyle=c.c;ctx.fillRect(x,y,90,120);ctx.fillStyle='#111';ctx.font='12px sans-serif';ctx.fillText(c.n,x+45,y+40);ctx.fillText('费'+c.cost,x+45,y+60);ctx.fillText(c.atk?'攻'+c.atk:c.sh?'盾'+c.sh:c.burn?'烧'+c.burn:'抽',x+45,y+90);});ctx.fillStyle='#222';ctx.fillText('三选一',W/2,200);}
-  if(phase==='fight'){hand.forEach((c,i)=>{const cw=W/hand.length;const x=i*cw+4,y=H-160;ctx.fillStyle=c.c;ctx.fillRect(x,y,cw-8,90);ctx.fillStyle='#111';ctx.font='11px sans-serif';ctx.textAlign='center';ctx.fillText(c.n,x+(cw-8)/2,y+30);ctx.fillText('费'+c.cost,x+(cw-8)/2,y+50);});ctx.fillStyle='rgba(0,0,0,.25)';ctx.fillRect(40,H-58,W-80,44);ctx.fillStyle='#fff';ctx.font='13px sans-serif';ctx.fillText('结束回合',W/2,H-30);}
-  if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);}
+function plate(x,y,w,h,color,r=10){
+  ctx.fillStyle=color;
+  ctx.beginPath();
+  ctx.roundRect(x,y,w,h,r);
+  ctx.fill();
+}
+function label(text,x,y,size,color='#fff'){
+  ctx.fillStyle=color;
+  ctx.font='bold '+size+'px sans-serif';
+  ctx.textAlign='center';
+  ctx.textBaseline='middle';
+  ctx.fillText(text,x,y);
+}
+function drawCard(card,index,count,draft){
+  const slot=W/count, x=index*slot+slot/2, y=draft?230:H-194;
+  const w=slot-(draft?14:6), h=draft?136:108;
+  const icon=card.atk?'sword':card.sh?'shield':card.burn?'flame':'bulb';
+  const effect=card.atk?'攻'+card.atk+(card.sh?' 盾'+card.sh:''):card.sh?'盾'+card.sh:card.burn?'灼烧'+card.burn:'抽'+card.draw+'张';
+  const active=draft||mana>=card.cost;
+  plate(x-w/2,y+4,w,h,'#462a30');
+  plate(x-w/2,y,w,h,active?'#fff4d9':'#ccc4b4');
+  plate(x-w/2+4,y+4,w-8,h-51,active?card.c:'#938e96',7);
+  UI.sprites[icon](ctx,x,y+(h-45)/2, draft?24:16);
+  label(card.n,x,y+h-34,14,'#432836');
+  label(effect,x,y+h-15,11,'#613d38');
+  plate(x-w/2+2,y+2,20,20,'#243468');
+  label(card.cost,x-w/2+12,y+13,12);
+}
+function draw(){
+  if(FX)FX.stage(ctx,W,H,'#202741','#965239');
+  else{ctx.fillStyle='#37283b';ctx.fillRect(0,0,W,H);}
+  if(state!=='play'&&state!=='pause')return;
+  ctx.save();
+  const draft=phase==='draft';
+  plate(12,12,W-24,32,'#171931cc');
+  label('第 '+lvl+' 层     法力 '+mana+'/'+mmax+'     护盾 '+shield+'     灼烧 '+eburn,W/2,29,14,'#fff0c1');
+  for(const x of [74,286]){
+    plate(x-54,130,108,12,'#261b32');
+    plate(x-48,127,96,6,'#c98552');
+  }
+  UI.sprites.voidMage(ctx,74,95,36);
+  UI.sprites.monster(ctx,286,95,42,{color:boss?'#d02a37':'#da693a'});
+  if(boss)UI.sprites.crown(ctx,286,55,15);
+  label('术士  '+hp,74,162,15);
+  label((boss?'领主  ':'守卫  ')+Math.max(0,ehp)+'/'+egoal,286,162,15);
+  label('对决',180,101,16,'#ffe7a4');
+  if(draft){
+    label('选择一张牌加入牌组',180,202,17);
+    floorDraft.forEach((card,i)=>drawCard(card,i,3,true));
+    label('左上角数字为法力消耗',180,409,14,'#ffe8c9');
+  }else{
+    plate(35,207,290,78,'#261c32b8');
+    const incoming=incomingDamage();
+    label('敌方下次攻击 '+incoming+'  ·  护盾抵消 '+Math.min(shield,incoming),180,231,15);
+    label('牌堆 '+deck.length+'   弃牌 '+discard.length,180,261,13,'#ffdd99');
+    label(hand.some(c=>c.cost<=mana)?'点击手牌施放':'结束回合，恢复法力并抽牌',180,316,14);
+    hand.forEach((card,i)=>drawCard(card,i,hand.length,false));
+    plate(40,H-65,W-80,54,'#ffda8e',15);
+    label('结束回合',180,H-37,17,'#402039');
+  }
+  ctx.restore();
+  if(FX)FX.drawBurst(ctx,sparks);
+}
 window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);ehp=0;phase='fight';win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,score,boss,hp,ehp,phase}}};
 
 function finishWin(stars,gain,title){state='over';show('nextBtn',lvl<TOTAL);$('nextBtn').textContent='下一关';const prev=prog.stars[lvl]|0;if(stars>prev)prog.stars[lvl]=stars;prog.coins+=gain;if(lvl>=prog.unlock&&lvl<TOTAL)prog.unlock=lvl+1;saveProg(prog);if(score>best){best=score;UI.storageSet(HK,best);$('best').textContent=best;}$('overH').textContent=title||'过关！';$('finalScore').textContent='★'.repeat(stars);$('overText').textContent='关卡 '+lvl+' · +'+gain+'币';show('overScr',true);beep(880,.2);}

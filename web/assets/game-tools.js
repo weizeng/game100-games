@@ -24,21 +24,164 @@
     stylesheet.href = '/assets/game-visuals.css';
     document.head.append(stylesheet);
 
-    const bar = document.querySelector('.wrap > .topbar:has(> .title):has(> .stat):has(> .tools)');
-    if (bar && window.ResizeObserver) {
-      const title = bar.querySelector(':scope > .title');
-      const watch = new ResizeObserver(() => {
-        const computed = getComputedStyle(title);
-        const line = parseFloat(computed.lineHeight) || parseFloat(computed.fontSize) * 1.32;
-        if (innerWidth <= 440 && title.getBoundingClientRect().height > line * 1.62) {
-          bar.classList.add('web-compact-hud');
-          watch.disconnect();
-        }
-      });
-      watch.observe(title);
-    }
-
+    const toast = document.querySelector('body > #toast');
+    if (toast && getComputedStyle(toast).position === 'static') toast.classList.add('web-message');
+    document.addEventListener('DOMContentLoaded', () => illustrateStart(config, genre), { once: true });
     polishStage(window.GameUI?.fx, genre);
+  }
+
+  // Paint once, off the playfield. Some games use document.querySelector('canvas') for input.
+  function illustrateStart(config, genre) {
+    const emblems = document.querySelectorAll('.ui-panel > .ui-emblem');
+    if (!emblems.length) return;
+    const themes = {
+      action: ['#23386e', '#64baf0', '#ff9c58', 'pilot'],
+      rhythm: ['#382560', '#db77cb', '#81ecf5', 'studio'],
+      garden: ['#146055', '#a6de87', '#ffcd56', 'leaf'],
+      tabletop: ['#693f50', '#eb9561', '#ffdb83', 'crown'],
+      puzzle: ['#383f78', '#a9a5f6', '#ffcf82', 'cat'],
+      simulation: ['#854755', '#ffb889', '#ffdf8e', 'cat'],
+      lab: ['#17476b', '#53cccb', '#cefc94', 'robot'],
+    };
+    const [shade, light, accent, role] = themes[genre];
+    const art = document.createElement('canvas');
+    art.width = 640;
+    art.height = 224;
+    const pen = art.getContext('2d');
+    if (!pen) return;
+    pen.scale(2.5, 2.5);
+    const sky = pen.createLinearGradient(0, 0, 0, 90);
+    sky.addColorStop(0, shade);
+    sky.addColorStop(1, light);
+    pen.fillStyle = sky;
+    pen.fillRect(0, 0, 256, 90);
+    function oval(x, y, rx, ry, fill) {
+      pen.fillStyle = fill;
+      pen.beginPath();
+      pen.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+      pen.fill();
+    }
+    function box(x, y, w, h, r, fill) {
+      pen.beginPath();
+      pen.roundRect(x, y, w, h, r);
+      pen.fillStyle = fill;
+      pen.fill();
+    }
+    const seed = [...config.id].reduce((n, letter) => (n * 31 + letter.charCodeAt(0)) >>> 0, 0);
+    for (let i = 1; i <= 24; i++) {
+      const x = (i * 71 + seed) % 256;
+      const y = (i * 29 + (seed >>> 5)) % 55;
+      oval(x, y, i % 3 ? .7 : 1.5, i % 3 ? .7 : 1.5, '#ffffff91');
+    }
+    oval(197, 25, 15, 15, '#fff8ce55');
+    if (role === 'studio' || role === 'pilot' || role === 'robot') {
+      for (let i = 0; i < 22; i++) {
+        const y = 39 + ((seed >>> (i % 22)) % 32);
+        box(i * 12, y, 11, 54, 2, shade + 'ad');
+        box(i * 12 + 3, y + 4, 5, 2, 1, light);
+      }
+    } else {
+      for (let i = 0; i < 6; i++) {
+        oval(i * 55, 92, 53, 24 + (seed >>> (i * 4)) % 25, shade + '85');
+      }
+    }
+    oval(125, 100, 186, 32, shade);
+    const ink = '#142339';
+    const trim = '#fff1cd';
+    // Match the lead to the game's subject. Abstract puzzles and labs use the guide.
+    const characters = [
+      [/花园保卫战/, 'sunflower'], [/企鹅|🐧/, 'penguin'], [/雪怪/, 'yeti'],
+      [/滑雪|⛷/, 'skier'], [/攀岩|攀登|峡谷|爬塔/, 'climber'], [/🐸|青蛙/, 'frog'],
+      [/🐟|🐠|鱼群|捕鱼|钓鱼/, 'fish'], [/章鱼|🐙/, 'octopus'], [/🦀|螃蟹/, 'crab'],
+      [/鸭|🐤/, 'duck'], [/幽灵|幽魂|鬼影|👻/, 'ghost'], [/猫|🐱/, 'cat'],
+      [/直升机|🚁/, 'copter'], [/🛸|飞碟/, 'ufo'], [/战机|飞机|空战|✈/, 'starfighter'],
+      [/星际|星球|星空|宇宙|太空|🚀|🛰|🪐/, 'astronaut'], [/🚢|战舰|帆船|海战/, 'boat'],
+      [/🚗|赛车|飙车|停车|出租车|🏎/, 'bumperCar'], [/弓箭|射手|🏹|牌阵围城/, 'archer'],
+      [/法师|魔法|符文|符链|铸牌|🔮/, 'voidMage'], [/城堡|王格|🏰/, 'castle'],
+      [/怪物|👾|恶魔|怪兽|👹/, 'monster'],
+    ];
+    const subject = characters.find(([pattern]) => pattern.test(config.name + config.icon))?.[1];
+    if (subject === 'sunflower') {
+      box(93, 50, 7, 32, 3, '#8ed149');
+      oval(85, 72, 12, 5, '#b4e36a');
+      oval(109, 69, 12, 5, '#83cf53');
+      for (let i = 0; i < 12; i++) {
+        const angle = i * Math.PI / 6;
+        oval(96 + 22 * Math.cos(angle), 38 + 22 * Math.sin(angle), 8, 8, '#ffce3a');
+      }
+      oval(96, 38, 19, 19, '#ffad42');
+      oval(96, 38, 17, 17, '#fff0a1');
+      oval(90, 36, 2, 3, ink);
+      oval(102, 36, 2, 3, ink);
+      pen.strokeStyle = '#7e4024';
+      pen.lineWidth = 2;
+      pen.beginPath();
+      pen.arc(96, 41, 5, .25, Math.PI - .25);
+      pen.stroke();
+    } else if (subject && window.GameUI?.sprites?.[subject]) {
+      pen.save();
+      pen.translate(94, 48);
+      if (subject === 'archer') pen.scale(1.45, 1.45);
+      window.GameUI.sprites[subject](pen, 0, 0, 26, { color: accent });
+      pen.restore();
+    } else {
+      const coat = pen.createLinearGradient(0, 16, 0, 72);
+      coat.addColorStop(0, '#fffce5');
+      coat.addColorStop(1, accent);
+      oval(97, 83, 40, 4, '#1119337a');
+      box(75, 57, 44, 25, 10, ink);
+      box(78, 58, 38, 22, 9, coat);
+      box(94, 67, 8, 9, 3, shade);
+      if (role === 'cat') {
+        for (const x of [73, 110]) {
+          box(x, 12, 13, 23, 6, ink);
+          box(x + 3, 15, 7, 19, 3, accent);
+        }
+      } else if (role === 'leaf') {
+        oval(90, 16, 11, 6, '#c7ee69');
+        oval(106, 12, 8, 8, '#8fda50');
+      } else if (role === 'crown') {
+        for (const x of [82, 94, 106]) box(x, x === 94 ? 7 : 12, 8, 16, 3, accent);
+      } else {
+        box(94, 10, 4, 16, 2, ink);
+        oval(96, 10, 5, 5, accent);
+      }
+      box(66, 19, 62, 46, 20, ink);
+      box(69, 22, 56, 40, 18, coat);
+      box(75, 30, 47, 27, 13, ink);
+      box(81, 33, 28, 3, 2, '#ffffff29');
+      for (const x of [89, 108]) {
+        oval(x, 43, 3.2, 5, '#c4ffff');
+        oval(x + 1, 41, 1.5, 1.5, 'white');
+      }
+      if (role === 'studio' || role === 'pilot') {
+        for (const x of [62, 122]) {
+          box(x, 34, 11, 21, 5, ink);
+          box(x + 2, 36, 7, 16, 4, accent);
+        }
+      }
+      oval(111, 25, 6, 1.5, '#fffdf6');
+      oval(76, 69, 8, 7, ink);
+      oval(76, 68, 6, 5, trim);
+      oval(126, 62, 11, 7, ink);
+      oval(126, 61, 9, 5, trim);
+    }
+    oval(160, 71, 25, 4, '#10182b55');
+    oval(160, 44, 28, 28, '#fff8dc40');
+    oval(160, 44, 25, 25, '#fff6e1');
+    pen.textAlign = 'center';
+    pen.textBaseline = 'middle';
+    pen.font = '34px "Apple Color Emoji","Segoe UI Emoji",sans-serif';
+    pen.fillStyle = ink;
+    pen.fillText(config.icon, 160, 45, 43);
+    const url = art.toDataURL();
+    for (const emblem of emblems) {
+      const image = new Image();
+      image.alt = '';
+      image.src = url;
+      image.className = 'web-portrait';
+      emblem.replaceChildren(image);
+    }
   }
 
   function polishStage(fx, genre) {
@@ -174,17 +317,30 @@
         return { top: position.top, side: position.side === 'left' ? 'left' : 'right' };
       }
     } catch {}
-    return { top: Math.min(96, innerHeight * .13), side: 'right' };
+    return { top: null, side: 'right' };
   }
 
   const position = readPosition();
+  const dock = document.querySelector('html[data-game100-web-look] .wrap > .topbar:has(> .tools)');
+  if (dock && position.top === null) {
+    dock.classList.add('web-dock');
+    if (window.ResizeObserver) new ResizeObserver(() => {
+      if (!drag) placeToggle();
+    }).observe(dock);
+  }
   let drag;
   let moved = false;
 
   function placeToggle() {
+    if (dock && position.top === null && innerWidth <= 580 && dock.offsetHeight) {
+      const bounds = dock.getBoundingClientRect();
+      host.style.right = Math.max(8, innerWidth - bounds.right + 5) + 'px';
+      host.style.top = Math.max(6, bounds.top + (bounds.height - toggle.offsetHeight) / 2) + 'px';
+      return;
+    }
     host.style.left = position.side === 'left' ? '8px' : 'auto';
     host.style.right = position.side === 'right' ? '8px' : 'auto';
-    host.style.top = Math.max(8, Math.min(position.top, innerHeight - toggle.offsetHeight - 8)) + 'px';
+    host.style.top = Math.max(8, Math.min(position.top ?? Math.min(96, innerHeight * .13), innerHeight - toggle.offsetHeight - 8)) + 'px';
   }
 
   function placeMenu() {
@@ -252,6 +408,7 @@
     drag = null;
     if (!moved) return;
     const bounds = toggle.getBoundingClientRect();
+    dock?.classList.remove('web-dock');
     position.top = bounds.top;
     position.side = bounds.left + bounds.width / 2 < innerWidth / 2 ? 'left' : 'right';
     placeToggle();
