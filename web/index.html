@@ -42,7 +42,7 @@ h1 span{display:block}
 .hero-library:hover{background:#2b415e}
 .featured{padding-top:26px}
 h2{font-size:1.35rem;line-height:1.3;letter-spacing:-.015em}
-.feature-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px}
+.feature-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:12px}
 .pick{display:flex;align-items:center;gap:11px;min-height:79px;padding:10px 12px;background:#203047;border:1px solid #384e66;border-radius:11px}
 .pick:hover,.card:hover{border-color:var(--gold);background:#263850}
 .icon{display:grid;place-items:center;flex:none;width:43px;height:43px;border-radius:9px;background:#2a3e57;background:color-mix(in srgb,var(--tile,#849abe) 22%,#203149);border:1px solid color-mix(in srgb,var(--tile,#849abe) 58%,#34465b);font-size:1.39rem}
@@ -86,6 +86,7 @@ h1{font-size:clamp(2.45rem,8vw,3.4rem)}
 .primary,.hero-library{padding-inline:12px;font-size:.83rem}
 .featured{padding-top:20px}
 .feature-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.feature-grid .pick:last-child:nth-child(odd){grid-column:span 2}
 .pick{min-height:66px;gap:8px;padding:8px}
 .pick .icon,.icon{width:35px;height:35px;font-size:1.12rem}
 .game-name{font-size:.825rem}
@@ -136,7 +137,8 @@ h1{font-size:clamp(2.45rem,8vw,3.4rem)}
 </main>
 <script>
 const pageSize = 48;
-const featuredGameIds = ['harbinice', 'zipcanyon', 'starorchard', 'tangram'];
+const featuredGameIds = ['gardenguard', 'harbinice', 'zipcanyon', 'starorchard', 'tangram'];
+const favoritesLabel = '我的收藏';
 const search = document.getElementById('search');
 const filters = document.getElementById('filters');
 const gameGrid = document.getElementById('games');
@@ -169,16 +171,26 @@ function gameLink(game, featured = false) {
   return link;
 }
 
+function savedGames() {
+  try {
+    const ids = JSON.parse(localStorage.getItem('game100-web-favorites') || '[]');
+    return new Set(Array.isArray(ids) ? ids : []);
+  } catch { return new Set(); }
+}
+
 function render() {
+  const favorites = category === favoritesLabel ? savedGames() : null;
   const query = search.value.trim().toLowerCase();
-  const matches = games.filter(game => (!category || game.category === category) &&
+  const matches = games.filter(game => (favorites ? favorites.has(game.id) : !category || game.category === category) &&
     (!query || game.searchText.includes(query)));
   statusLine.textContent = matches.length + ' 款游戏';
   gameGrid.replaceChildren(...matches.slice(0, visibleCount).map(game => gameLink(game)));
   if (!matches.length) {
     const empty = document.createElement('p');
     empty.className = 'empty';
-    empty.textContent = '没有找到游戏。试试其他关键词或分类。';
+    empty.textContent = favorites && !favorites.size
+      ? '还没有收藏。打开游戏后，可从游戏菜单收藏。'
+      : '没有找到游戏。试试其他关键词或分类。';
     gameGrid.append(empty);
   }
   more.hidden = visibleCount >= matches.length;
@@ -186,7 +198,7 @@ function render() {
 
 function setFilters() {
   const categories = [...new Set(games.map(game => game.category))].sort((a,b) => a.localeCompare(b, 'zh-CN'));
-  for (const name of ['', ...categories]) {
+  for (const name of ['', favoritesLabel, ...categories]) {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = name || '全部';
@@ -226,6 +238,7 @@ async function load() {
 
 search.addEventListener('input', () => { visibleCount = pageSize; render(); });
 more.addEventListener('click', () => { visibleCount += pageSize; render(); });
+window.addEventListener('pageshow', () => { if (category === favoritesLabel) render(); });
 load();
 </script>
 </body>

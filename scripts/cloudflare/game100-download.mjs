@@ -20,6 +20,107 @@ async function servePublicFile(request, sourcePath, contentType, ttl) {
   });
 }
 
+const feedbackEndpoint = "https://whhwkfqrrqukfwqzqpif.supabase.co/rest/v1/feedbacks";
+const feedbackAnonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndoaHdrZnFycnF1a2Z3cXpxcGlmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI4MDEzMTksImV4cCI6MjEwODM3NzMxOX0.75rBJzVj_lzIVPdDa3xP6wKlesRDIFWm3w_l3t0pPV0";
+
+const feedbackCategories = new Map([
+  ["pin_recommend", "[我要置顶]"],
+  ["love_more", "[好玩求升级/变体]"],
+  ["not_fun", "[游戏不好玩]"],
+  ["crash_black", ""],
+  ["stuck", ""],
+  ["visual", ""],
+  ["ugly_visual", "[画面丑陋]"],
+  ["rough_character", "[角色不精细]"],
+  ["bad_audio", "[音效不好]"],
+  ["controls", "[操作不顺手]"],
+  ["hard_to_find", ""],
+  ["other", ""],
+]);
+const feedbackTagOnly = new Set(["not_fun", "ugly_visual", "rough_character", "bad_audio"]);
+
+let gameRewriter;
+
+async function serveGame(request, gameId) {
+  const response = await servePublicFile(request, "/games/" + gameId + "/index.html", "text/html; charset=utf-8", 300);
+  if (!response.ok || request.method === "HEAD") return response;
+
+  gameRewriter ??= new HTMLRewriter().on("head", {
+    element(head) {
+      head.prepend('<script src="/assets/game-tools.js" defer></script>', { html: true });
+    },
+  });
+  return gameRewriter.transform(response);
+}
+
+function feedbackResponse(status) {
+  return new Response(null, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+async function readFeedback(request) {
+  const reader = request.body?.getReader();
+  if (!reader) return null;
+  const decoder = new TextDecoder();
+  let size = 0;
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > 10000) {
+      await reader.cancel();
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  try { return JSON.parse(text + decoder.decode()); } catch { return null; }
+}
+
+function postFeedback(gameId, category, message) {
+  return fetch(feedbackEndpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: feedbackAnonKey,
+      Authorization: "Bearer " + feedbackAnonKey,
+      Prefer: "return=minimal",
+    },
+    body: JSON.stringify({ game_id: gameId, category, message, app_version: "web", device_info: "Web", status: "open" }),
+    signal: AbortSignal.timeout(10000),
+  });
+}
+
+async function submitFeedback(request) {
+  const origin = request.headers.get("Origin");
+  if (origin && origin !== new URL(request.url).origin) return feedbackResponse(403);
+  if (request.headers.get("Content-Type")?.split(";")[0].trim() !== "application/json") return feedbackResponse(415);
+
+  const input = await readFeedback(request);
+  if (!input || typeof input.gameId !== "string" ||
+      !/^[a-z0-9][a-z0-9-]{0,63}$/.test(input.gameId) ||
+      !feedbackCategories.has(input.category) ||
+      typeof input.message !== "string" || input.message.length > 1000) {
+    return feedbackResponse(400);
+  }
+
+  const { gameId, category } = input;
+  const message = input.message.trim();
+  const tag = feedbackCategories.get(category);
+  const taggedMessage = [tag, message].filter(Boolean).join(" ");
+  if (feedbackTagOnly.has(category)) {
+    const result = await postFeedback(gameId, "other", taggedMessage);
+    return feedbackResponse(result.ok ? 204 : 502);
+  }
+
+  const first = await postFeedback(gameId, category, message);
+  if (first.ok) return feedbackResponse(204);
+  if (tag && [400, 401, 403].includes(first.status)) {
+    const fallback = await postFeedback(gameId, "other", taggedMessage);
+    if (fallback.ok) return feedbackResponse(204);
+  }
+  return feedbackResponse(502);
+}
+
 async function serveCatalog(request) {
   const source = await fetch(rawSource + "/manifest.json");
   if (!source.ok) return unavailable();
@@ -98,18 +199,24 @@ async function serveApk(request, path, version) {
 
 export default {
   async fetch(request) {
+    const path = new URL(request.url).pathname;
+    if (path === "/api/feedback" && request.method === "POST") {
+      try { return await submitFeedback(request); } catch { return feedbackResponse(502); }
+    }
+
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("Method not allowed.", { status: 405, headers: { Allow: "GET, HEAD" } });
     }
 
-    const path = new URL(request.url).pathname;
     try {
       if (path === "/") return await servePublicFile(request, "/web/index.html", "text/html; charset=utf-8", 120);
       if (path === "/assets/garden-night.webp") return await servePublicFile(request, "/web/assets/garden-night.webp", "image/webp", 86400);
+      if (path === "/assets/game-tools.js") return await servePublicFile(request, "/web/assets/game-tools.js", "text/javascript; charset=utf-8", 300);
+      if (path === "/assets/game-visuals.css") return await servePublicFile(request, "/web/assets/game-visuals.css", "text/css; charset=utf-8", 300);
       if (path === "/catalog.json") return await serveCatalog(request);
       if (path === "/download" || path === "/app.json") return await serveUpdate(request, path);
       const game = gamePathPattern.exec(path);
-      if (game) return await servePublicFile(request, `/games/${game[1]}/index.html`, "text/html; charset=utf-8", 300);
+      if (game) return await serveGame(request, game[1]);
       const match = apkPathPattern.exec(path);
       if (match) return await serveApk(request, path, match[1]);
       return new Response("Not found.", { status: 404 });
