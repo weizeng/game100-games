@@ -31,6 +31,7 @@ import java.util.concurrent.TimeUnit
 object AppUpdater {
     // 多条线路同时请求，取版本号最大的（见 fetchInfo）
     private val APP_INFO_URLS = listOf(
+        "https://game100.dfdf.in/app.json",
         "https://raw.githubusercontent.com/weizeng/game100-games/main/app.json",
         "https://cdn.jsdelivr.net/gh/weizeng/game100-games@main/app.json",
         "https://fastly.jsdelivr.net/gh/weizeng/game100-games@main/app.json",
@@ -143,8 +144,8 @@ object AppUpdater {
                 val info = fetchInfo()
                 if (info != null) markChecked(activity)
                 withContext(Dispatchers.Main) { onResult(info) }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) { onError(e.message ?: "网络错误") }
+            } catch (_: Exception) {
+                withContext(Dispatchers.Main) { onError("暂时无法连接更新服务，请稍后重试") }
             }
         }
     }
@@ -179,10 +180,10 @@ object AppUpdater {
                 downloadApk(activity, info.apkUrl) { p ->
                     launch(Dispatchers.Main) { bar.progress = p }
                 }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 withContext(Dispatchers.Main) {
                     dialog.dismiss()
-                    showFailure(activity, info, "更新包下载失败：${e.message ?: "网络错误"}")
+                    showFailure(activity, info, "更新包下载失败，请稍后重试")
                 }
                 return@launch
             }
@@ -190,8 +191,8 @@ object AppUpdater {
                 dialog.dismiss()
                 try {
                     installApk(activity, apk)
-                } catch (e: Exception) {
-                    showFailure(activity, info, "无法打开安装程序：${e.message ?: e.javaClass.simpleName}")
+                } catch (_: Exception) {
+                    showFailure(activity, info, "无法打开安装程序")
                 }
             }
         }

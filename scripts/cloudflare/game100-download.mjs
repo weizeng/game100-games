@@ -6,14 +6,14 @@ const apkPathPattern = /^\/game100-direct-(\d+(?:\.\d+){1,3})\.apk$/;
 const rawSource = "https://raw.githubusercontent.com/weizeng/game100-games/main";
 const gamePathPattern = /^\/games\/([a-z0-9][a-z0-9-]{0,63})\/?$/;
 
-async function serveHtml(request, sourcePath, ttl) {
+async function servePublicFile(request, sourcePath, contentType, ttl) {
   const source = await fetch(rawSource + sourcePath, { method: request.method });
   if (source.status === 404) return new Response("Game not found.", { status: 404 });
   if (!source.ok) return unavailable();
 
   return new Response(source.body, {
     headers: {
-      "Content-Type": "text/html; charset=utf-8",
+      "Content-Type": contentType,
       "Cache-Control": `public, max-age=${ttl}`,
       "X-Content-Type-Options": "nosniff",
     },
@@ -104,11 +104,12 @@ export default {
 
     const path = new URL(request.url).pathname;
     try {
-      if (path === "/") return await serveHtml(request, "/web/index.html", 120);
+      if (path === "/") return await servePublicFile(request, "/web/index.html", "text/html; charset=utf-8", 120);
+      if (path === "/assets/garden-night.webp") return await servePublicFile(request, "/web/assets/garden-night.webp", "image/webp", 86400);
       if (path === "/catalog.json") return await serveCatalog(request);
       if (path === "/download" || path === "/app.json") return await serveUpdate(request, path);
       const game = gamePathPattern.exec(path);
-      if (game) return await serveHtml(request, `/games/${game[1]}/index.html`, 300);
+      if (game) return await servePublicFile(request, `/games/${game[1]}/index.html`, "text/html; charset=utf-8", 300);
       const match = apkPathPattern.exec(path);
       if (match) return await serveApk(request, path, match[1]);
       return new Response("Not found.", { status: 404 });

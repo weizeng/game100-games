@@ -2,6 +2,7 @@ package com.game100.center
 
 import android.annotation.SuppressLint
 import android.os.Bundle
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
@@ -30,8 +31,7 @@ class SettingsActivity : AppCompatActivity() {
         repo = GameRepository(this)
         findViewById<MaterialToolbar>(R.id.settings_toolbar).setNavigationOnClickListener { finish() }
 
-        val etUrl = findViewById<EditText>(R.id.et_url)
-        etUrl.setText(repo.getManifestUrl())
+        bindGameSource()
 
         val userData = UserData(this)
         val etNick = findViewById<EditText>(R.id.et_nickname)
@@ -52,10 +52,6 @@ class SettingsActivity : AppCompatActivity() {
         val btnCheck = findViewById<Button>(R.id.btn_check_update)
         // 应用商店渠道（play / cn）不自更新，按钮改为"去商店更新"
         if (!BuildConfig.SELF_UPDATE) btnCheck.text = "去商店更新"
-        // ONLINE_CATALOG=false 时隐藏"游戏内容来源"；cn 现已开启在线目录，与 play 一致可改 manifest URL
-        if (!BuildConfig.ONLINE_CATALOG) {
-            (etUrl.parent as? android.view.View)?.visibility = android.view.View.GONE
-        }
         btnCheck.setOnClickListener {
             btnCheck.isEnabled = false
             Toast.makeText(this, getString(R.string.checking_update), Toast.LENGTH_SHORT).show()
@@ -76,16 +72,6 @@ class SettingsActivity : AppCompatActivity() {
             )
         }
 
-        findViewById<Button>(R.id.btn_save).setOnClickListener {
-            repo.setManifestUrl(etUrl.text.toString())
-            Toast.makeText(this, getString(R.string.saved), Toast.LENGTH_SHORT).show()
-            finish()
-        }
-
-        findViewById<Button>(R.id.btn_default).setOnClickListener {
-            etUrl.setText(GameRepository.DEFAULT_MANIFEST_URL)
-        }
-
         findViewById<Button>(R.id.btn_clear).setOnClickListener {
             AlertDialog.Builder(this)
                 .setTitle(R.string.clear_cache)
@@ -104,5 +90,36 @@ class SettingsActivity : AppCompatActivity() {
         val content = findViewById<android.view.ViewGroup>(android.R.id.content)
         UiMotion.bindButtons(content)
         UiMotion.enterPage(content)
+    }
+
+    private fun bindGameSource() {
+        val section = findViewById<View>(R.id.section_game_source)
+        if (!BuildConfig.SELF_UPDATE || !BuildConfig.ONLINE_CATALOG) {
+            section.visibility = View.GONE
+            return
+        }
+
+        val customUrl = repo.getManifestUrl()
+            .takeUnless { it == GameRepository.DEFAULT_MANIFEST_URL }
+            .orEmpty()
+        findViewById<TextView>(R.id.tv_game_source).setText(
+            if (customUrl.isBlank()) R.string.game_source_official else R.string.game_source_custom_active
+        )
+
+        val editor = findViewById<View>(R.id.game_source_editor)
+        val etUrl = findViewById<EditText>(R.id.et_url)
+        etUrl.setText(customUrl)
+        val toggle = findViewById<Button>(R.id.btn_custom_source)
+        toggle.setOnClickListener {
+            val opening = editor.visibility != View.VISIBLE
+            editor.visibility = if (opening) View.VISIBLE else View.GONE
+            toggle.setText(if (opening) R.string.game_source_collapse else R.string.game_source_customize)
+        }
+        findViewById<Button>(R.id.btn_save).setOnClickListener {
+            repo.setManifestUrl(etUrl.text.toString().trim().ifBlank { GameRepository.DEFAULT_MANIFEST_URL })
+            Toast.makeText(this, R.string.saved, Toast.LENGTH_SHORT).show()
+            finish()
+        }
+        findViewById<Button>(R.id.btn_default).setOnClickListener { etUrl.text.clear() }
     }
 }
