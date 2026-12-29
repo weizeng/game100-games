@@ -2407,7 +2407,7 @@ const cv=$('cv'),ctx=cv.getContext('2d');if(FX)FX.hidpi(cv,ctx,W,H);else{cv.widt
 const KINDS=['acid','base','neutral'];
 const KCN={acid:'酸性',base:'碱性',neutral:'中性'};
 const REAG=[{id:'litmus',name:'石蕊',acid:'#e53935',base:'#1e88e5',neutral:'#8e24aa'},
- {id:'phen',name:'酚酞',acid:'#f5f5f5',base:'#e53935',neutral:'#f5f5f5'},
+ {id:'phen',name:'酚酞',acid:'#f5f5f5',base:'#f25b9a',neutral:'#f5f5f5'},
  {id:'ph',name:'pH纸',acid:'#ef5350',base:'#5e35b1',neutral:'#66bb6a'}];
 const LV=[
  {n:3,need:3,time:50},{n:3,need:3,time:48},{n:3,need:3,time:45},{n:4,need:4,time:55},
@@ -2420,15 +2420,15 @@ const LV=[
 let L,tubes,selR,done,need,lives,score,ended,raf=0,last=0,fast=1,timeLeft,sparks,boss,hintLeft;
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=(Math.random()*(i+1))|0;[a[i],a[j]]=[a[j],a[i]];}return a;}
 function start(i){L=LV[i];score=0;ended=false;done=0;lives=3+Kit.up('life');sparks=[];selR=0;hintLeft=Kit.up('hint');
-  const b=L.boss||L;need=b.need;timeLeft=(b.time||50)+Kit.up('time')*8;boss=L.boss?{name:L.boss.name,drift:L.boss.drift}:null;
-  const kinds=[];while(kinds.length<b.n)kinds.push(...KINDS);tubes=shuffle(kinds.slice(0,b.n)).map((k,i)=>({k,color:'#90caf9',tested:false,judged:false,ok:false,i}));
+  const b=L.boss||L;need=b.need;timeLeft=(b.time||50)+Kit.up('time')*8;boss=L.boss?{name:L.boss.name}:null;
+  const kinds=[];while(kinds.length<b.n)kinds.push(...KINDS);tubes=shuffle(kinds.slice(0,b.n)).map((k,i)=>({k,color:'#90caf9',tested:false,reagent:null,judged:false,ok:false,i}));
   renderUI();hud();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);}
 function renderUI(){
   const r=$('reags');r.innerHTML='';REAG.forEach((rg,i)=>{const b=document.createElement('button');b.className='btn ghost'+(selR===i?' on':'');b.textContent=rg.name;
     b.onclick=()=>{selR=i;Kit.sfx('tap');renderUI();};r.appendChild(b);});
   const j=$('judges');j.innerHTML='';
   if(hintLeft>0){const hb=document.createElement('button');hb.className='btn';hb.textContent='💡提示'+hintLeft;hb.style.gridColumn='1/-1';
-    hb.onclick=()=>{hintLeft--;Kit.toast('石蕊:酸红碱蓝；酚酞:仅碱红；pH纸:红酸绿中紫碱',2200);Kit.sfx('coin');renderUI();};j.appendChild(hb);}
+    hb.onclick=()=>{hintLeft--;Kit.toast('石蕊:酸红碱蓝；酚酞:明显碱性呈粉红；pH纸:红酸绿中紫碱',2200);Kit.sfx('coin');renderUI();};j.appendChild(hb);}
 }
 function colorOf(k,rid){const rg=REAG[rid];return rg[k];}
 cv.addEventListener('pointerdown',e=>{if(ended||Kit.state!=='play')return;e.preventDefault();
@@ -2436,21 +2436,33 @@ cv.addEventListener('pointerdown',e=>{if(ended||Kit.state!=='play')return;e.prev
   const n=tubes.length,tw=Math.min(56,W/n-8),gap=8,ox=(W-(n*tw+(n-1)*gap))/2;
   for(let i=0;i<n;i++){const tx=ox+i*(tw+gap);if(x>=tx&&x<=tx+tw&&y>=80&&y<=260){tapTube(i);return;}}
 });
-function tapTube(i){const t=tubes[i];if(t.judged)return;
-  if(!t.tested){t.tested=true;t.color=colorOf(t.k,selR);Kit.sfx('tap');if(FX)FX.burst(sparks,W/2,140,t.color,8);draw();return;}
-  // judge overlay via buttons
-  showJudge(i);}
+function tapTube(i){
+  const tube=tubes[i];
+  if(tube.judged)return;
+  // Changing indicator tests a fresh portion of the same sample.
+  if(!tube.tested||tube.reagent!==selR){
+    tube.tested=true;tube.reagent=selR;tube.color=colorOf(tube.k,selR);
+    renderUI();Kit.sfx('tap');
+    if(FX)FX.burst(sparks,W/2,140,tube.color,8);
+    draw();return;
+  }
+  if(tube.reagent===1&&tube.color===REAG[1].neutral){
+    Kit.toast('酚酞无色，换石蕊或 pH 试纸区分酸性与中性',2300);
+    return;
+  }
+  showJudge(i);
+}
 function showJudge(i){
   const j=$('judges');j.innerHTML='';
   KINDS.forEach(k=>{const b=document.createElement('button');b.className='btn ghost';b.textContent=KCN[k];
     b.onclick=()=>judge(i,k);j.appendChild(b);});}
-function judge(i,pick){const t=tubes[i];if(t.judged||ended)return;t.judged=true;
-  if(pick===t.k){t.ok=true;done++;score+=100;Kit.sfx('good');if(FX)FX.burst(sparks,W/2,150,'#66bb6a',12);}
-  else{(Kit.practice?lives:lives--);Kit.sfx('bad');if(lives<=0)return endLv(false,'判定错误过多');}
+function judge(i,pick){const t=tubes[i];if(t.judged||ended||Kit.state!=='play')return;
+  if(pick===t.k){t.judged=true;t.ok=true;done++;score+=100;Kit.sfx('good');if(FX)FX.burst(sparks,W/2,150,'#66bb6a',12);}
+  else{(Kit.practice?lives:lives--);Kit.sfx('bad');Kit.toast('判断有误，可重新取样再试');if(lives<=0)return endLv(false,'判定错误过多');}
   if(done>=need)return endLv(true);
   renderUI();hud();draw();}
 function upd(dt){if(ended)return;timeLeft-=(Kit.practice?0:dt);if(timeLeft<=0)return endLv(false,'时间到');
-  if(boss&&boss.drift&&Math.random()<dt*.15){const t=tubes.find(x=>x.tested&&!x.judged);if(t){t.color=colorOf(KINDS[(Math.random()*3)|0],selR);Kit.toast('溶液色漂移！');}}
+
   hud();}
 function hud(){$('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('okT').textContent=done+'/'+need;$('score').textContent=score;
   $('goalLbl').textContent=boss?'👑 '+boss.name:'判定 '+done+'/'+need;$('progI').style.width=(done/need*100)+'%';
@@ -2472,7 +2484,7 @@ function draw(){
     else if(t.tested)ctx.fillText('?',x+tw/2,y+20);
   });
   ctx.fillStyle='#ce93d8';ctx.font='12px sans-serif';ctx.textAlign='center';
-  ctx.fillText('试剂: '+REAG[selR].name+(tubes.some(t=>t.tested&&!t.judged)?' · 再点试管判定':''),W/2,H-14);
+  ctx.fillText('试剂: '+REAG[selR].name+(tubes.some(t=>t.tested&&!t.judged)?' · 可换试剂复测':''),W/2,H-14);
   if(FX)FX.drawBurst(ctx,sparks);
 }
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}
@@ -2481,8 +2493,8 @@ Kit.init({id:'indicator',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,st
   note:()=>'滴加指示剂观察变色，判定每支试管酸碱性',
   tut:[['试剂','点选石蕊/酚酞/pH纸。','🌈'],
        ['滴加','再点试管观察变色。','🧪'],
-       ['判定','变色后点试管，选择酸/碱/中性。','✅'],
-       ['Boss','幻影溶液会漂移颜色，升级提示/加时。','👑']],
+       ['判定','再点试管判定。酚酞无色时需换石蕊或 pH 试纸复测。','✅'],
+       ['Boss','挑战增加试管数量。答错可重试该样本，剩余次数有限。','👑']],
   ups:[{k:'hint',ic:'💡',name:'提示',desc:'查看规律表',max:2,cost:l=>26+l*28},
        {k:'time',ic:'⏱️',name:'加时',desc:'+8 秒',max:2,cost:l=>28+l*30},
        {k:'life',ic:'❤️',name:'额外命',desc:'+1 命',max:2,cost:l=>32+l*35,stars:5}]});

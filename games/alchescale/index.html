@@ -2224,9 +2224,9 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
     </span>
   </div>
   <div class="stagebox"><canvas id="cv"></canvas></div>
-  <p class="hint" id="hint">点左/右盘放置试剂平衡</p>
+  <p class="hint" id="hint">先选下方砝码，再点左盘或右盘</p>
 </div>
-<div class="overlay" id="startScr"><h1>⚗️ 炼金天平</h1><p>拖放试剂求力矩平衡。<br>达成目标力矩通关。<br>特别挑战：支点会缓慢漂移。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始实验</button><button class="btn ghost" id="browseBtn">选择实验</button></div>
+<div class="overlay" id="startScr"><h1>⚗️ 炼金天平</h1><p>选砝码放上左右盘，比较两侧力矩。<br>达成目标力矩通关。<br>特别挑战：支点会缓慢漂移。</p><p id="bestLine"></p><button class="btn" id="startBtn">开始实验</button><button class="btn ghost" id="browseBtn">选择实验</button></div>
 <div class="overlay hidden" id="lvlScr"><h2>选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><div class="rowbtns"><button class="btn ghost" id="shopBtn">成长商店</button><button class="btn ghost" id="backStart">返回</button></div></div>
 <div class="overlay hidden" id="shopScr"><h2>成长商店</h2><p id="coinLine"></p><div class="shop" id="shopList"></div><button class="btn" id="shopBack">返回选关</button></div>
 <div class="overlay hidden" id="tutScr"><h2 id="tutH"></h2><p id="tutP"></p><span id="tutStep"></span><div class="rowbtns"><button class="btn ghost" id="tutSkip">跳过</button><button class="btn" id="tutNext">下一步</button></div></div>
@@ -2258,28 +2258,50 @@ let best=+UI.storageGet(HK)||0;$('best').textContent=best;$('bestLine').textCont
 const TOTAL=15;
 let state='menu',lvl=1,score=0,sparks=[],last=performance.now(),boss=false;
 
-const TUT=[["力矩","力矩=质量×力臂。"],["放置","点左或右盘放试剂。"],["平衡","左右力矩接近即过关。"],["Boss","Boss关支点会漂移。"]];
+const TUT=[["力矩","力矩等于重力乘力臂。同一重力下，用相对量（质量×力臂）比较两侧。"],["放置","点选下方砝码，再放到左盘或右盘。支点向右移时，左边力臂变长、右边变短。"],["平衡","左右力矩接近即过关。"],["Boss","Boss关支点会漂移。"]];
 const SHOP=[{k:'tolLv',name:'容差放宽',max:3,cost(){return 40+(prog.tolLv|0)*30;},desc(){return '平衡容差+'}},{k:'massLv',name:'试剂种类',max:3,cost(){return 45+(prog.massLv|0)*30;},desc(){return '更多质量'}},{k:'undoLv',name:'撤回次数',max:3,cost(){return 50+(prog.undoLv|0)*35;},desc(){return '撤回+'}}];
 let left=[],right=[],fulcrum=0,target=0,undos=0,rng,timer=0,placed=0;
 const MASSES=[1,2,3,5];
-function torque(side){const arm=80+Math.abs(fulcrum);return side.reduce((s,m)=>s+m*(arm/40),0);}
-function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];rng=mulberry32(n*991+6);left=[];right=[];fulcrum=0;target=8+lvl*1.5+(boss?4:0);undos=1+(prog.undoLv|0);timer=0;placed=0;show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent='点左/右盘放置试剂平衡';}
+let selectedMass=0;
+function torque(side){
+  const arm=side===left ? 80+fulcrum : 80-fulcrum;
+  return side.reduce((sum,m)=>sum+m*arm/40,0);
+}
+function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];rng=mulberry32(n*991+6);left=[];right=[];selectedMass=0;fulcrum=0;target=8+lvl*1.5+(boss?4:0);undos=1+(prog.undoLv|0);timer=0;placed=0;show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent='先选下方砝码，再点左盘或右盘';}
 function check(){const L=torque(left),R=torque(right);const diff=Math.abs(L-R);const tol=1.2+(prog.tolLv|0)*0.5;const sum=L+R;if(sum>=target&&diff<=tol){score+=Math.round(50+sum*5);$('score').textContent=score;win();}}
 function win(){if(state!=='play')return;const stars=undos>=2?3:undos>=1?2:1;const gain=40+stars*15+(boss?50:0);finishWin(stars,gain,'炼金平衡！');}
 function lose(msg){if(state!=='play')return;finishLose(msg);}
 function update(dt){if(!boss)return;timer+=dt;if(timer>3){timer=0;fulcrum+=(rng()<0.5?-1:1)*4;fulcrum=Math.max(-40,Math.min(40,fulcrum));toast('支点漂移');beep(300,.08);}}
 cv.addEventListener('pointerdown',e=>{if(state!=='play')return;e.preventDefault();const p=posOf(e);
   if(p.y>H-56){if(undos>0&&(left.length||right.length)){undos--;if(right.length)right.pop();else left.pop();placed=Math.max(0,placed-1);beep(400,.06);toast('撤回');}return;}
-  const masses=MASSES.slice(0,2+(prog.massLv|0));const mi=((p.x/W)*masses.length)|0;const m=masses[Math.min(masses.length-1,mi)];
-  if(p.y>H*0.35&&p.y<H*0.55){if(p.x<W/2+fulcrum)left.push(m);else right.push(m);placed++;score+=m;$('score').textContent=score;beep(700,.05);if(FX)FX.burst(sparks,p.x,H*0.45,'#4fc3f7',6);check();if(placed>12)lose('试剂耗尽');}
+  const masses=MASSES.slice(0,2+(prog.massLv|0));
+  if(p.y>=H*.62&&p.y<=H*.62+44){
+    selectedMass=Math.min(masses.length-1,Math.max(0,Math.floor(p.x/W*masses.length)));
+    beep(490,.05);return;
+  }
+  const m=masses[selectedMass];
+  if(p.y>H*.31&&p.y<H*.55){
+    if(p.x<W/2)left.push(m);else right.push(m);placed++;score+=m;$('score').textContent=score;beep(700,.05);if(FX)FX.burst(sparks,p.x,H*0.45,'#4fc3f7',6);check();if(placed>12)lose('试剂耗尽');}
 });
 function draw(){if(FX)FX.stage(ctx,W,H,'#0f2742','#081220');else{ctx.fillStyle='#081220';ctx.fillRect(0,0,W,H);}if(state!=='play'&&state!=='pause')return;
   const L=torque(left),R=torque(right);ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.textAlign='left';ctx.fillText('L'+L.toFixed(1)+' R'+R.toFixed(1)+' 目标≥'+target.toFixed(0)+(boss?' 👑':''),10,22);
   const mid=W/2+fulcrum;ctx.strokeStyle='#4fc3f7';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(40,H*0.45);ctx.lineTo(W-40,H*0.45);ctx.stroke();
   ctx.fillStyle='#33e1a0';ctx.beginPath();ctx.moveTo(mid,H*0.45);ctx.lineTo(mid-12,H*0.45+28);ctx.lineTo(mid+12,H*0.45+28);ctx.fill();
-  left.forEach((m,i)=>{ctx.fillStyle='#72cbff';ctx.fillRect(mid-60-i*18,H*0.45-20-m*4,14,20+m*4);});
-  right.forEach((m,i)=>{ctx.fillStyle='#ff8ac6';ctx.fillRect(mid+40+i*18,H*0.45-20-m*4,14,20+m*4);});
-  const masses=MASSES.slice(0,2+(prog.massLv|0));masses.forEach((m,i)=>{const x=(i+0.5)*(W/masses.length);ctx.fillStyle='#4fc3f7';ctx.fillRect(x-20,H*0.62,40,36);ctx.fillStyle='#fff';ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.fillText(m+'g',x,H*0.62+24);});
+  for(const [items,x,color] of [[left,W/2-80,'#72cbff'],[right,W/2+80,'#ff8ac6']]){
+    ctx.fillStyle='#8fa5bd';ctx.fillRect(x-34,H*.45-6,68,6);
+    items.forEach((m,i)=>{
+      ctx.fillStyle=color;
+      ctx.fillRect(x-30+i%4*16,H*.45-22-Math.floor(i/4)*16,13,14);
+      ctx.fillStyle='#0a2033';ctx.font='bold 10px sans-serif';
+      ctx.textAlign='center';ctx.fillText(m,x-23+i%4*16,H*.45-11-Math.floor(i/4)*16);
+    });
+  }
+  const masses=MASSES.slice(0,2+(prog.massLv|0));
+  masses.forEach((m,i)=>{
+    const x=(i+.5)*W/masses.length;
+    ctx.fillStyle=i===selectedMass?'#93f6c5':'#4fc3f7';ctx.fillRect(x-24,H*.62,48,44);
+    ctx.fillStyle='#07182a';ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.fillText(m+' g',x,H*.62+27);
+  });
   ctx.fillStyle='rgba(79,195,247,.45)';ctx.fillRect(W*0.2,H-52,W*0.6,44);ctx.fillStyle='#fff';ctx.font='13px sans-serif';ctx.textAlign='center';ctx.fillText('撤回 ('+undos+')',W/2,H-24);
   if(FX&&FX.drawBurst)FX.drawBurst(ctx,sparks);}
 window.__T={go(n){prog.seenTut=1;saveProg(prog);startLevel(n|0||1);},win(){if(state!=='play')startLevel(lvl||1);win();},lose(){if(state!=='play')startLevel(lvl||1);lose('测试失败');},state(){return{state,lvl,score,boss,placed,target,fulcrum}}};

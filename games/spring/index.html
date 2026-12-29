@@ -2256,7 +2256,7 @@ body:not(.practice) #swapTask,.practice .stat span:has(:is(#timeT,#lifeT,#shotT,
     <div class="row"><span class="lab">k</span><button class="ghost" id="kM">−</button><input type="range" id="kR" min="5" max="80" step="1" value="20"><button class="ghost" id="kP">＋</button><span class="lab" id="kV">20</span></div>
     <div class="row"><span class="lab">m</span><button class="ghost" id="mM">−</button><input type="range" id="mR" min="1" max="20" step="0.5" value="4"><button class="ghost" id="mP">＋</button><span class="lab" id="mV">4.0</span></div>
     <div class="row"><span class="lab">A</span><button class="ghost" id="xM">−</button><input type="range" id="xR" min="10" max="100" step="2" value="40"><button class="ghost" id="xP">＋</button><span class="lab" id="xV">40</span></div>
-    <div class="row"><button class="btn" id="goBtn">释放振子</button></div>
+    <div class="row"><button class="btn ghost" id="observeBtn">观察振动</button><button class="btn" id="goBtn">提交读数</button></div>
   </div>
 </div>
 
@@ -2423,11 +2423,11 @@ const LV=[
  {r:6,ty:['T','x','F'],tol:.035,t:70},{r:7,ty:['T','F'],tol:.03,t:75},{r:7,ty:['x','T','F'],tol:.03,t:70},{r:7,ty:['T','F','x'],tol:.028,t:65},
  {boss:{hp:8,name:'弹簧魔王',t:80}}];
 let L,k=20,m=4,A=40,tasks,ti,task,lives,timeLeft,score,ended,raf=0,last=0,fast=1,osc,phase,sparks,boss,bossT,miss,meas;
-function sync(){$('kR').value=k;$('mR').value=m;$('xR').value=A;$('kV').textContent=k;$('mV').textContent=m.toFixed(1);$('xV').textContent=A;}
+function sync(){$('kR').value=k;$('mR').value=m;$('xR').value=A;$('kV').textContent=k+' N/m';$('mV').textContent=m.toFixed(1)+' kg';$('xV').textContent=A+' cm';}
 function period(){return 2*Math.PI*Math.sqrt(m/k);}
 function mkTask(ty){for(let g=0;g<60;g++){const kk=5+((Math.random()*75)|0),mm=1+Math.round(Math.random()*38)/2,aa=10+2*((Math.random()*45)|0);
-  if(ty==='x'){const F=kk*aa;return{ty,k:kk,target:aa,F,label:'伸长 x = F/k，已知 F='+F+'N，k 自选 → 目标 x='+aa+'px'};}
-  if(ty==='F'){const F=Math.round(kk*aa/5)*5;return{ty,k:kk,m:mm,A:aa,target:F,label:'弹力 F=kx，已知 k='+kk+'、x='+aa+' → 目标 F='+F+'N'};}
+  if(ty==='x'){const F=kk*aa/100;return{ty,k:kk,target:aa,F,label:'拉力 '+F.toFixed(2)+' N，调 k 使伸长达 '+aa+' cm'};}
+  if(ty==='F'){const F=kk*aa/100;return{ty,k:kk,m:mm,A:aa,target:F,label:'调 k 与位移，使弹力大小达 '+F.toFixed(2)+' N'};}
   if(ty==='T'){const T=2*Math.PI*Math.sqrt(mm/kk);return{ty,k:kk,m:mm,A:aa,target:T,label:'周期 T=2π√(m/k)，目标 T≈'+T.toFixed(2)+'s（调 k、m）'};}}
   return{ty:'T',k:20,m:4,A:40,target:period(),label:'调出目标周期'};}
 function start(i){L=LV[i];score=0;ended=false;ti=0;lives=3+Kit.up('life');miss=0;sparks=[];osc=false;phase=0;meas=0;k=20;m=4;A=40;
@@ -2439,10 +2439,15 @@ function newTask(){if(boss){task=mkTask(['x','T','F'][ti%3]);task.label='👑 '+
   $('taskT').textContent=task.label;osc=false;sync();}
 [['kM',()=>k=Math.max(5,k-1)],['kP',()=>k=Math.min(80,k+1)],['mM',()=>m=Math.max(1,m-.5)],['mP',()=>m=Math.min(20,m+.5)],['xM',()=>A=Math.max(10,A-2)],['xP',()=>A=Math.min(100,A+2)]].forEach(([id,fn])=>$(id).addEventListener('click',()=>{fn();sync();Kit.sfx('tap');}));
 $('kR').addEventListener('input',e=>{k=+e.target.value;sync();});$('mR').addEventListener('input',e=>{m=+e.target.value;sync();});$('xR').addEventListener('input',e=>{A=+e.target.value;sync();});
+$('observeBtn').addEventListener('click',()=>{
+  if(Kit.state!=='play'||ended)return;
+  osc=true;phase=0;
+  Kit.toast('理想弹簧振动，平衡位置为画布中线');
+});
 $('goBtn').addEventListener('click',go);
-function go(){if(Kit.state!=='play'||ended)return;const tol=L.tol*(1-Kit.up('prec')*.15);let ok=false,got=0;
-  if(task.ty==='x'){const x=task.F/k;got=x;ok=Math.abs(x-task.target)/task.target<=tol;}
-  else if(task.ty==='F'){got=k*A;ok=Math.abs(got-task.target)/task.target<=tol;}
+function go(){if(Kit.state!=='play'||ended)return;const tol=(L.tol??.065)*(1+Kit.up('prec')*.15);let ok=false,got=0;
+  if(task.ty==='x'){const x=task.F/k*100;got=x;ok=Math.abs(x-task.target)/task.target<=tol;}
+  else if(task.ty==='F'){got=k*A/100;ok=Math.abs(got-task.target)/task.target<=tol;}
   else{got=period();ok=Math.abs(got-task.target)/task.target<=tol;}
   osc=true;phase=0;Kit.tone(300+k*4,.2,'sine',.08);
   if(ok){score+=140+Math.round(timeLeft||bossT||0);Kit.sfx('good');if(FX)FX.burst(sparks,180,120,'#ce93d8',16);
@@ -2450,7 +2455,7 @@ function go(){if(Kit.state!=='play'||ended)return;const tol=L.tol*(1-Kit.up('pre
     else{ti++;if(ti>=tasks)return endLv(true);newTask();}}
   else{miss++;(Kit.practice?lives:lives--);Kit.sfx('bad');Kit.toast('测得 '+(task.ty==='T'?got.toFixed(2)+'s':got.toFixed(1))+'，目标 '+(task.ty==='T'?task.target.toFixed(2):task.target)+'（容差 '+(tol*100|0)+'%）',1800);if(lives<=0)endLv(false,'仪器烧坏了');}
   hud();}
-function upd(dt){if(osc)phase+=dt*Math.sqrt(k/m)*3;if(boss){bossT-=dt;if(boss.flash>0)boss.flash-=dt;if(bossT<=0)return endLv(false,'时间到');if(Math.random()<dt*.5){k=Math.max(5,Math.min(80,k+((Math.random()*10)|0)-5));sync();}}
+function upd(dt){if(osc)phase+=dt*Math.sqrt(k/m);if(boss){bossT-=dt;if(boss.flash>0)boss.flash-=dt;if(bossT<=0)return endLv(false,'时间到');if(Math.random()<dt*.5){k=Math.max(5,Math.min(80,k+((Math.random()*10)|0)-5));sync();}}
   if(!boss){timeLeft-=(Kit.practice?0:dt);if(timeLeft<=0)return endLv(false,'实验超时');}hud();}
 function hud(){$('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('timeT').textContent=Math.ceil(boss?bossT:timeLeft);$('score').textContent=score;
   $('goalT').textContent=boss?'👑 '+boss.hp+'/'+boss.max:'题 '+(ti+1)+'/'+tasks;$('progI').style.width=(boss?100-boss.hp/boss.max*100:ti/tasks*100)+'%';
@@ -2471,14 +2476,14 @@ function draw(){ctx.drawImage(ensureLabBg('#3a1a4a','#14081c'),0,0);
   ctx.strokeStyle='#ce93d8';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(W/2,top);const coils=12;for(let i=0;i<=coils;i++){const yy=top+(y-top)*i/coils;const xx=W/2+(i%2?18:-18)*(1-i/coils*.3);ctx.lineTo(xx,yy);}ctx.lineTo(W/2,y);ctx.stroke();
   if(FX)FX.orb(ctx,W/2,y|0,16+m*.6,'#ba68c8');else{ctx.fillStyle='#ba68c8';ctx.beginPath();ctx.arc(W/2,y,16+m*.6,0,7);ctx.fill();}
   ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.textAlign='center';ctx.fillText('m='+m,W/2,y+4);
-  ctx.fillStyle='rgba(255,255,255,.7)';ctx.textAlign='left';ctx.fillText('k='+k+'  A='+A+'  T='+period().toFixed(2)+'s',12,H-12);
+  ctx.fillStyle='rgba(255,255,255,.7)';ctx.textAlign='left';ctx.fillText('k='+k+' N/m · A='+A+' cm · T='+period().toFixed(2)+' s',12,H-12);
   if(FX)FX.drawBurst(ctx,sparks);}
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}
 addEventListener('resize',layout);layout();
 Kit.init({id:'spring',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,start:start,stop:()=>{ended=true;},pause:()=>{},label:i=>String(i+1),
   note:()=>'胡克定律 F=kx，简谐周期 T=2π√(m/k)',
-  tut:[['三种题','x 题：已知拉力算伸长；F 题：算弹力；T 题：调 k、m 命中周期。调好后点「释放振子」。','🌀'],
-       ['公式','伸长 x=F/k；弹力 F=kx；周期只与 m、k 有关，与振幅无关。','📐'],
+  tut:[['三种题','x 题：已知拉力算伸长；F 题：算弹力；T 题：调 k、m 命中周期。可先观察振动，再点「提交读数」。','🌀'],
+       ['公式','伸长 x=F/k，弹力大小 F=kx。计算时厘米换算为米。理想弹簧周期只由质量和劲度系数决定。','📐'],
        ['容差','越往后允许误差越小。升级「精密刻度」可放宽判定。','🎯'],
        ['弹簧怪','首领会偷改 k，要快速重测。可升级命数、精密和加时。','👾']],
   ups:[{k:'life',ic:'❤️',name:'备用命',desc:'每关 +1',max:2,cost:l=>30+l*35},{k:'prec',ic:'🔬',name:'精密刻度',desc:'容差放宽',max:2,cost:l=>40+l*45,stars:5},

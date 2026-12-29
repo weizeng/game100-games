@@ -2409,7 +2409,7 @@ const Kit=(function(){
 
 const W=360,H=320;
 const cv=$('cv'),ctx=cv.getContext('2d');if(FX)FX.hidpi(cv,ctx,W,H);else{cv.width=W;cv.height=H;}
-const WEIGHTS=[{n:'木箱',w:500,e:'📦'},{n:'摩托',w:2000,e:'🏍️'},{n:'轿车',w:8000,e:'🚗'},{n:'卡车',w:20000,e:'🚚'},{n:'巨石',w:50000,e:'🪨'}];
+const WEIGHTS=[{n:'木箱',w:500,e:'📦'},{n:'摩托',w:2000,e:'🏍️'},{n:'重木箱',w:4500,e:'📦'},{n:'小车',w:6800,e:'🚗'},{n:'巨石',w:8500,e:'🪨'}];
 const LV=[
  {need:2,wMax:1,tol:1.0},{need:2,wMax:1,tol:.9},{need:3,wMax:2,tol:.85},{need:3,wMax:2,tol:.8},
  {boss:{name:'超重潮',need:3,wMax:2,tol:.7,noise:1}},
@@ -2418,40 +2418,68 @@ const LV=[
  {need:4,wMax:4,tol:.55},{need:5,wMax:4,tol:.5},{need:5,wMax:4,tol:.45},{need:5,wMax:4,tol:.4},
  {boss:{name:'终末液压魔',need:5,wMax:4,tol:.35,noise:1,leak:1}}
 ];
-let L,lives,score,ended,raf=0,last=0,fast=1,boss,ok,need,cur,anim,sparks,ratio,f1,f2;
+let L,lives,score,ended,raf=0,last=0,fast=1,boss,ok,need,cur,anim,sparks,ratio,f1,f2,lifted,efficiency;
 function start(i){L=LV[i];score=0;ended=false;ok=0;sparks=[];lives=3+Kit.up('life');anim=0;
   const b=L.boss||L;need=b.need;boss=L.boss?{name:L.boss.name}:null;nextW();hud();
   last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);}
-function nextW(){const b=L.boss||L;cur=WEIGHTS[Math.random()*(b.wMax+1)|0];ratio=+$('ratio').value;f1=+$('f1').value;anim=0;Kit.sfx('tap');sync();}
-function sync(){ratio=+$('ratio').value;f1=+$('f1').value;let r=ratio,ff=f1;
-  if(L&&L.boss&&L.boss.leak)r*=0.92;if(L&&L.boss&&L.boss.noise&&!Kit.up('stable'))ff*=0.95+Math.random()*0.1;
-  f2=ff*r;$('ratioT').textContent=ratio;$('f1T').textContent=f1;hud();}
-$('ratio').oninput=sync;$('f1').oninput=sync;
-$('btnGo').onclick=()=>{if(Kit.state!=='play'||ended||anim)return;sync();anim=1;
-  const tol=(L.boss||L).tol*(1+Kit.up('prec')*.08);const lift=f2>=cur.w*tol;
-  if(lift){ok++;score+=30+Math.floor((f2-cur.w)/100);Kit.sfx('good');if(FX)FX.burst(sparks,W*0.7,120,'#ffd54f',10);}
-  else{(Kit.practice?lives:lives--);Kit.sfx('bad');if(lives<=0){anim=0;return endLv(false,'举不起重物');}}
-  setTimeout(()=>{anim=0;if(ended)return;if(ok>=need)endLv(true);else nextW();},700);hud();};
+function nextW(){
+  const b=L.boss||L;
+  cur=WEIGHTS[Math.random()*(b.wMax+1)|0];
+  efficiency=(b.leak ? .92 : 1)*(b.noise&&!Kit.up('stable') ? .95+Math.random()*.05 : 1);
+  anim=0;lifted=false;Kit.sfx('tap');sync();
+}
+function sync(){
+  ratio=+$('ratio').value;f1=+$('f1').value;
+  f2=f1*ratio*efficiency;
+  $('ratioT').textContent=ratio;$('f1T').textContent=f1;hud();
+}
+$('ratio').oninput=$('f1').oninput=()=>{
+  if(anim){$('ratio').value=ratio;$('f1').value=f1;return;}
+  sync();
+};
+$('btnGo').onclick=()=>{
+  if(Kit.state!=='play'||ended||anim)return;
+  sync();anim=.7;lifted=f2>=cur.w;
+  if(lifted){
+    ok++;score+=30;Kit.sfx('good');
+    if(FX)FX.burst(sparks,W*.7,120,'#ffd54f',10);
+    Kit.toast('输出力达到重物重量');
+  }else{
+    if(!Kit.practice)lives--;
+    Kit.sfx('bad');Kit.toast('输出力不足，重物没有升起');
+    if(lives<=0){anim=0;return endLv(false,'举不起重物');}
+  }
+  hud();
+};
+function update(dt){
+  if(anim<=0)return;
+  anim=Math.max(0,anim-dt);
+  if(anim>0)return;
+  if(ok>=need)endLv(true);
+  else if(lifted)nextW();
+}
 function hud(){$('iconT').innerHTML='⚙️<b id="lvT">'+(Kit.lv+1)+'</b>';$('lifeT').textContent=lives;$('hitT').textContent=ok+'/'+need;
-  $('hitLbl').innerHTML='举 <b id="hitT">'+ok+'/'+need+'</b>';$('score').textContent=score;
+  $('score').textContent=score;
   $('goalLbl').textContent=boss?'👑 '+boss.name:(cur?cur.n+' '+cur.w+'N':'液压');
-  $('progI').style.width=(ok/need*100)+'%';$('infoT').textContent='F2='+(f2|0)+'N';
-  $('hint').textContent='F2=F1×面积比 ≥ 重物重量（帕斯卡原理）'+(Kit.up('hint')&&cur?' · 建议比≥'+Math.ceil(cur.w/f1):'');}
+  $('progI').style.width=(ok/need*100)+'%';  $('infoT').textContent='F₂ '+(Kit.up('prec')?f2.toFixed(1):Math.floor(f2))+' N';
+  $('hint').textContent='理想液压：p=F₁/A₁，F₂=p×A₂'+(efficiency<1?' · 本轮有损耗':'')+(Kit.up('hint')&&cur?' · 建议面积比≥'+Math.ceil(cur.w/(f1*efficiency)):'');}
 function endLv(won,why){if(ended)return;ended=true;
   if(won){const st=lives>=3?3:lives>=2?2:1;Kit.afterRound(()=>Kit.win(st,score,boss?'击败 '+boss.name:'举起 '+ok),280);}
   else Kit.afterRound(()=>Kit.lose(why||'实验失败',score),250);}
-function frame(t){const dt=Math.min(.033,(t-last)/1000)*fast;last=t;draw();raf=requestAnimationFrame(frame);}
+function frame(t){const dt=Math.min(.033,(t-last)/1000)*fast;last=t;if(Kit.state==='play'&&!ended)update(dt);draw();raf=requestAnimationFrame(frame);}
 function draw(){
   if(FX)FX.stage(ctx,W,H,'#ffb74d','#e65100');else{ctx.fillStyle='#e65100';ctx.fillRect(0,0,W,H);}
   // hydraulic sketch
   ctx.fillStyle='#455a64';ctx.fillRect(40,200,40,80);ctx.fillRect(240,140,80,140);
   ctx.fillStyle='#29b6f6';ctx.fillRect(40,240,280,40);
-  const up=anim?30:0;
-  ctx.fillStyle='#90a4ae';ctx.fillRect(48,180-up,24,60);ctx.fillRect(250,100-up,60,80);
+  const up=lifted&&anim?Math.min(30,(.7-anim)*120):0;
+  ctx.fillStyle='#90a4ae';ctx.fillRect(48,180+up*.25,24,60);ctx.fillRect(250,100-up,60,80);
   if(cur){ctx.font='36px serif';ctx.textAlign='center';ctx.fillText(cur.e,280,95-up);
     ctx.font='12px sans-serif';ctx.fillStyle='#fff';ctx.fillText(cur.n+' '+cur.w+'N',280,70-up);}
+  ctx.fillStyle='#14243b';ctx.fillRect(18,20,W-36,44);
   ctx.fillStyle='#fff';ctx.font='13px sans-serif';ctx.fillText('小活塞',60,300);ctx.fillText('大活塞',280,300);
-  ctx.fillText('F2='+(f2|0)+'N',W/2,40);
+  ctx.fillText('输入压强 '+(f1/10).toFixed(1)+' kPa · 输出力 '+Math.floor(f2)+' N',W/2,40);
+  ctx.fillText('输入活塞面积 0.01 m²',W/2,59);
   if(FX)FX.drawBurst(ctx,sparks);
 }
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}
@@ -2461,18 +2489,18 @@ $('startH').textContent='⚙️ 压强实验';
 Kit.init({id:'pressurelab',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,start,stop:()=>{ended=true;},pause:()=>{},
   note:()=>'帕斯卡：F2=F1×(S2/S1)，大力举起重物',
   tut:[['调参','拖动面积比和输入力滑杆。','⚙️'],
-       ['计算','输出力 F2 = F1 × 面积比。','📐'],
+       ['计算','忽略损耗时，两侧压强变化相同。输出力 F₂ = F₁ × 面积比，有损耗时实际输出力更小。','📐'],
        ['启动','F2 够大才能举起重物。','📦'],
-       ['Boss','泄漏与噪声更刁，可升级精密。','👑']],
+       ['Boss','挑战会加入模拟的泄漏和输入损耗。根据屏幕上的实际输出力判断。','👑']],
   ups:[{k:'hint',ic:'💡',name:'提示',desc:'建议面积比',max:2,cost:l=>26+l*28},
-       {k:'prec',ic:'🎯',name:'精密',desc:'容差更宽',max:2,cost:l=>28+l*30},
+       {k:'prec',ic:'🎯',name:'精密表',desc:'输出力显示到小数位',max:1,cost:l=>28+l*30},
        {k:'stable',ic:'🛡️',name:'稳定',desc:'抗噪声',max:1,cost:l=>36,stars:5},
        {k:'life',ic:'❤️',name:'额外命',desc:'+1 命',max:2,cost:l=>32+l*34,stars:8}]});
 window.__T.state=()=>({ok,need,lives,ended,f2:f2|0,w:cur&&cur.w});
 window.__T.fast=k=>{fast=k;};
 window.__T.cheatWin=()=>{ok=need;endLv(true);};
 window.__T.solve=()=>{if(ended||Kit.state!=='play'||!cur)return;
-  const needR=Math.ceil(cur.w/f1)+1;$('ratio').value=Math.min(20,Math.max(2,needR));sync();$('btnGo').click();};
+  $('f1').value=500;const needR=Math.ceil(cur.w/(500*efficiency));$('ratio').value=Math.min(20,Math.max(2,needR));sync();$('btnGo').click();};
 
 </script>
 </body>

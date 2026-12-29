@@ -2230,6 +2230,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
 <body>
 <style>
 body:not(.practice) #swapTask,.practice .stat span:has(:is(#timeT,#lifeT,#shotT,#triesT,#lvT,#score)){display:none!important}
+  #dropBtn,#judgeBtn{min-height:44px;touch-action:none}
 </style>
 <div class="wrap">
   <div class="topbar">
@@ -2238,7 +2239,8 @@ body:not(.practice) #swapTask,.practice .stat span:has(:is(#timeT,#lifeT,#shotT,
   </div>
   <div class="subbar"><span id="goalLbl">滴定</span><div class="prog"><i id="progI"></i></div><span id="infoT"></span></div>
   <div class="stagebox" id="box"><canvas id="cv"></canvas></div>
-  <div class="hint">按住滴碱 · 在中和点附近松手</div>
+  <div class="rowbtns"><button class="btn" id="dropBtn">按住滴加</button><button class="btn ghost" id="judgeBtn">确认读数</button></div>
+  <div class="hint">可分次加液 · 到中和点附近再确认</div>
 </div>
 <div class="overlay" id="startScr"><h1>🧪 酸碱中和</h1><p id="startP">按住滴加，接近目标时改用短按，比较滴入体积和中和点。</p><p id="bestLine"></p><button class="btn" id="startBtn">自由练习</button><button class="btn ghost" id="tasksBtn">任务挑战</button></div>
 <div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
@@ -2408,21 +2410,43 @@ function start(i){L=LV[i];score=0;ended=false;holding=false;sparks=[];lives=3+Ki
   nextRound();hud();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);}
 function nextRound(){const b=L.boss||L;vol=0;target=b.target+(b.drift?(Math.random()-.5)*10:0);
   const prec=Kit.up('prec')*.8;tol=b.tol+prec;rate=b.rate*(1-Kit.up('slow')*.15);holding=false;}
-cv.addEventListener('pointerdown',e=>{e.preventDefault();if(Kit.state!=='play'||ended)return;holding=true;Kit.sfx('tap');});
-cv.addEventListener('pointerup',()=>{if(!holding||ended)return;holding=false;judge();});
-cv.addEventListener('pointercancel',()=>{holding=false;});
+const dropBtn=$('dropBtn');
+dropBtn.addEventListener('pointerdown',e=>{
+  if(Kit.state!=='play'||ended||e.button!==0||holding)return;
+  e.preventDefault();
+  try{dropBtn.setPointerCapture(e.pointerId);}catch{}
+  holding=true;
+  vol=Math.min(120,vol+.2);
+  Kit.sfx('tap');
+  hud();
+});
+for(const event of ['pointerup','pointercancel','lostpointercapture']){
+  dropBtn.addEventListener(event,()=>{holding=false;});
+}
+dropBtn.addEventListener('click',e=>{
+  if(e.detail===0&&Kit.state==='play'&&!ended){vol=Math.min(120,vol+.2);hud();}
+});
+$('judgeBtn').onclick=()=>{
+  if(Kit.state==='play'&&!ended&&!holding)judge();
+};
 function judge(){const diff=Math.abs(vol-target);
   if(diff<=tol){doneR++;score+=50+Math.max(0,(tol-diff)*10|0);Kit.sfx('good');if(FX)FX.burst(sparks,W/2,H/2,'#69f0ae',12);
-    if(doneR>=rounds)return endLv(true);Kit.toast('中和！下一份');nextRound();}
+    if(doneR>=rounds)return endLv(true);Kit.toast('已接近等量点，下一份');nextRound();}
   else{(Kit.practice?lives:lives--);Kit.sfx('bad');Kit.toast(vol<target?'还偏酸！':'过碱了！');
     if(lives<=0)return endLv(false,vol<target?'滴定不足':'滴定过量');nextRound();}
   hud();}
-function upd(dt){if(ended)return;if(holding){vol=Math.min(120,vol+rate*dt);if(vol>=120){holding=false;judge();}}hud();}
-function phColor(){// approx indicator
-  const pH=3+(vol/target)*8;if(pH<5)return'#f44336';if(pH<6.5)return'#ff9800';if(pH<7.5)return'#66bb6a';if(pH<9)return'#42a5f5';return'#5c6bc0';}
+function upd(dt){if(ended)return;if(holding){vol=Math.min(120,vol+rate*dt);if(vol>=120)holding=false;}hud();}
+function currentPH(){
+  // A 50 mL strong acid sample is titrated with 0.05 mol/L strong base at 25 °C.
+  const net=.05*(target-vol)/(50+vol);
+  const root=Math.hypot(net,2e-7);
+  return -Math.log10(net>=0?(net+root)/2:2e-14/(root-net));
+}
+function phColor(){
+  const pH=currentPH();if(pH<5)return'#f44336';if(pH<6.5)return'#ff9800';if(pH<7.5)return'#66bb6a';if(pH<9)return'#42a5f5';return'#5c6bc0';}
 function hud(){$('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('hitT').textContent=(vol|0)+' mL';$('score').textContent=score;
   $('goalLbl').textContent=boss?'👑 '+boss.name:'中和 '+(doneR)+'/'+rounds;$('progI').style.width=Math.min(100,doneR/rounds*100)+'%';
-  $('infoT').textContent='容差±'+tol.toFixed(1)+(holding?' · 滴加中':'');}
+  $('infoT').textContent='pH '+currentPH().toFixed(2)+(holding?' · 滴加中':'');}
 function endLv(won,why){if(ended)return;ended=true;holding=false;
   if(won){const st=lives>=3?3:lives>=2?2:1;Kit.afterRound(()=>Kit.win(st,score,boss?'击败 '+boss.name:'中和成功'),300);}
   else Kit.afterRound(()=>Kit.lose(why,score),250);}
@@ -2440,16 +2464,16 @@ function draw(){
   const tx=40+(target/120)*(W-80);ctx.fillStyle='rgba(255,213,79,.9)';ctx.fillRect(tx-2,H-40,4,16);
   ctx.fillStyle='rgba(255,255,255,.5)';ctx.fillRect(40,H-36,W-80,8);
   ctx.fillStyle='#4fc3f7';ctx.fillRect(40,H-36,Math.min(W-80,vol/120*(W-80)),8);
-  ctx.fillStyle='#fff';ctx.font='13px sans-serif';ctx.textAlign='center';ctx.fillText('目标区已标黄 · 按住滴加松手判定',W/2,24);
+  ctx.fillStyle='#fff';ctx.font='13px sans-serif';ctx.textAlign='center';ctx.fillText('模拟强酸与强碱滴定 · 黄线为等量点',W/2,24);
   if(FX)FX.drawBurst(ctx,sparks);
 }
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}
 addEventListener('resize',layout);layout();
 Kit.init({id:'acidbase',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,start:start,stop:()=>{ended=true;holding=false;},pause:()=>{holding=false;},
-  note:()=>'按住滴碱，在中和点附近松手判定',
+  note:()=>'分次滴加碱液，观察 pH 再确认',
   tut:[['滴加','按住滴定管滴入碱液。','🧪'],
        ['观察','看颜色与进度条接近目标。','🎨'],
-       ['判定','松手判定，落入容差即中和。','✅'],
+       ['判定','松手暂停滴加。接近中和点时点「确认读数」，判定允许少量体积误差。','✅'],
        ['Boss','多份样品容差更紧，可升级精密。','👑']],
   ups:[{k:'prec',ic:'🔬',name:'精密',desc:'容差更宽',max:2,cost:l=>28+l*30},
        {k:'slow',ic:'🐢',name:'慢滴',desc:'滴速更慢好控',max:2,cost:l=>26+l*28},

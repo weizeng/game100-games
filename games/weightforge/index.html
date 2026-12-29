@@ -2257,11 +2257,16 @@ if(!prog.seenTut)prog.seenTut=0;
 let best=+UI.storageGet(HK)||0;$('best').textContent=best;$('bestLine').textContent='选择实验 · 已完成 '+Object.values(prog.stars).filter(Boolean).length+' 项';
 const TOTAL=15;
 let state='menu',lvl=1,score=0,sparks=[],last=performance.now(),boss=false;
-const TUT=[["砝码","拖砝码到左右盘。"],["平衡","使两侧力矩相等。"],["提交","底栏提交判定。"],["Boss","Boss关支点会微移。"]];
+const TUT=[["砝码","拖砝码到左右盘。"],["平衡","同一重力下，用质量乘砝码到当前支点的距离来比较两侧力矩。"],["提交","底栏提交判定。"],["Boss","Boss关支点会微移。"]];
 const SHOP=[{k:'hintLv',name:'力矩提示',max:3,cost(){return 40+(prog.hintLv|0)*30;},desc(){return '显示差值提示'}},{k:'tolLv',name:'容差校准',max:3,cost(){return 45+(prog.tolLv|0)*30;},desc(){return '放宽平衡容差'}},{k:'undoLv',name:'撤回次数',max:3,cost(){return 50+(prog.undoLv|0)*35;},desc(){return '可撤回放置'}}];
 let weights=[],left=[],right=[],fulcrum=0,placed=0,rng,drag=-1,undos=0,tilt=0;
 function startLevel(n){lvl=n|0;boss=lvl%5===0;score=0;sparks=[];rng=mulberry32(n*3733+4);fulcrum=W/2;weights=[];left=[];right=[];const cnt=4+Math.min(4,(lvl/3)|0);for(let i=0;i<cnt;i++)weights.push({m:1+(rng()*5|0)+(boss&&i===0?3:0),x:40+i*48,y:H-90,homeX:40+i*48});placed=0;undos=prog.undoLv|0;tilt=0;show('lvlScr',false);show('shopScr',false);show('overScr',false);show('pauseOv',false);show('startScr',false);state='play';last=performance.now();beep(660,.1);$('score').textContent=0;$('hint').textContent='拖砝码上盘 · 平衡后提交';}
-function moment(){let L=0,R=0;for(const w of left)L+=w.m*Math.abs(w.slot);for(const w of right)R+=w.m*Math.abs(w.slot);return{L,R,diff:Math.abs(L-R)};}
+function moment(){
+  let L=0,R=0;
+  for(const w of left)L+=w.m*Math.abs(w.x-fulcrum);
+  for(const w of right)R+=w.m*Math.abs(w.x-fulcrum);
+  return {L,R,diff:Math.abs(L-R)};
+}
 function win(){if(state!=='play')return;const m=moment();const tol=2+(prog.tolLv|0);const stars=m.diff<=tol?3:m.diff<=tol+3?2:1;const gain=40+stars*15+(boss?50:0);finishWin(stars,gain,'天平平衡！');}
 function lose(msg){if(state!=='play')return;finishLose(msg);}
 function update(dt){if(boss){fulcrum=W/2+Math.sin(performance.now()/800)*8;}const m=moment();const want=m.R-m.L;tilt+=(want*0.02-tilt)*Math.min(1,dt*4);}
@@ -2275,12 +2280,13 @@ cv.addEventListener('pointerup',e=>{if(drag<0)return;const w=weights[drag];const
   if(Math.abs(p.y-beamY)<50){const side=p.x<fulcrum?'L':'R';const slot=Math.max(20,Math.min(140,Math.abs(p.x-fulcrum)));w.slot=slot;w.x=side==='L'?fulcrum-slot:fulcrum+slot;w.y=beamY-8;weights.splice(drag,1);(side==='L'?left:right).push(w);placed++;score+=5;$('score').textContent=score;beep(760,.05);}else{w.x=w.homeX;w.y=H-90;}drag=-1;});
 function draw(){if(FX)FX.stage(ctx,W,H,'#0f3256','#03101f');else{ctx.fillStyle='#03101f';ctx.fillRect(0,0,W,H);}if(state!=='play'&&state!=='pause')return;
   const m=moment();ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.textAlign='left';ctx.fillText('差'+m.diff.toFixed(0)+' 放'+placed+(boss?' 👑':''),10,22);
-  const by=220;ctx.save();ctx.translate(fulcrum,by+40);ctx.rotate(tilt*0.04);ctx.translate(-fulcrum,-(by+40));
-  ctx.strokeStyle='#8dded6';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(fulcrum-150,by);ctx.lineTo(fulcrum+150,by);ctx.stroke();
-  ctx.fillStyle='#4fc3f7';ctx.beginPath();ctx.moveTo(fulcrum,by+8);ctx.lineTo(fulcrum-12,by+40);ctx.lineTo(fulcrum+12,by+40);ctx.fill();
+  const by=220;ctx.save();ctx.translate(fulcrum,by);ctx.rotate(Math.max(-.22,Math.min(.22,tilt*.04)));ctx.translate(-fulcrum,-by);
+  ctx.strokeStyle='#8dded6';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(W/2-150,by);ctx.lineTo(W/2+150,by);ctx.stroke();
+
   for(const w of left){if(FX)FX.tile(ctx,w.x-14,w.y-14,28,28,'#33e1a0',6);else{ctx.fillStyle='#33e1a0';ctx.fillRect(w.x-14,w.y-14,28,28);}ctx.fillStyle='#03101f';ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.fillText(w.m,w.x,w.y+4);}
   for(const w of right){if(FX)FX.tile(ctx,w.x-14,w.y-14,28,28,'#ff9f2e',6);else{ctx.fillStyle='#ff9f2e';ctx.fillRect(w.x-14,w.y-14,28,28);}ctx.fillStyle='#03101f';ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.fillText(w.m,w.x,w.y+4);}
   ctx.restore();
+  ctx.fillStyle='#4fc3f7';ctx.beginPath();ctx.moveTo(fulcrum,by);ctx.lineTo(fulcrum-12,by+40);ctx.lineTo(fulcrum+12,by+40);ctx.fill();
   for(const w of weights){if(FX)FX.tile(ctx,w.x-14,w.y-14,28,28,'#7df9ff',6);else{ctx.fillStyle='#7df9ff';ctx.fillRect(w.x-14,w.y-14,28,28);}ctx.fillStyle='#03101f';ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.fillText(w.m,w.x,w.y+4);}
   ctx.fillStyle='rgba(255,255,255,.15)';ctx.fillRect(10,H-52,W/3-15,44);ctx.fillRect(W/3+5,H-52,W/3-10,44);ctx.fillRect(W*2/3+5,H-52,W/3-15,44);
   ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.fillText('撤回'+undos,W/6,H-24);ctx.fillText('提示',W/2,H-24);ctx.fillText('提交',W*5/6,H-24);

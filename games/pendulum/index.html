@@ -2253,7 +2253,7 @@ body:not(.practice) #swapTask,.practice .stat span:has(:is(#timeT,#lifeT,#shotT,
   <div class="stagebox" id="box"><canvas id="cv"></canvas></div>
   <div class="ctl">
     <div class="row"><span class="lab">L</span><button class="ghost" id="lM">−</button><input type="range" id="lR" min="40" max="220" step="2" value="120"><button class="ghost" id="lP">＋</button><span class="lab" id="lV">120</span></div>
-    <div class="row"><span class="lab">θ</span><button class="ghost" id="aM">−</button><input type="range" id="aR" min="5" max="40" step="1" value="15"><button class="ghost" id="aP">＋</button><span class="lab" id="aV">15°</span></div>
+    <div class="row"><span class="lab">θ</span><button class="ghost" id="aM">−</button><input type="range" id="aR" min="5" max="15" step="1" value="15"><button class="ghost" id="aP">＋</button><span class="lab" id="aV">15°</span></div>
     <div class="row"><button class="btn" id="goBtn">释放测量</button><button class="btn ghost" id="okBtn">提交答案</button></div>
   </div>
 </div>
@@ -2411,7 +2411,7 @@ const Kit=(function(){
 /* ===== 套件结束 ===== */
 
 
-const W=360,H=300,G0=980;
+const W=360,H=300,G0=981;
 const cv=$('cv'),ctx=cv.getContext('2d');if(FX)FX.hidpi(cv,ctx,W,H);else{cv.width=W;cv.height=H;}
 const LV=[
  {r:3,ty:['T'],tol:.06,t:80,g:1},{r:4,ty:['T','L'],tol:.055,t:80,g:1},{r:4,ty:['T','L'],tol:.05,t:75,g:1},{r:5,ty:['T','L','T'],tol:.045,t:75,g:.95},
@@ -2422,36 +2422,83 @@ const LV=[
  {boss:{hp:8,name:'时空摆王',t:80}}];
 let L,len=120,ang=15,gMul=1,tasks,ti,task,lives,timeLeft,score,ended,raf=0,last=0,fast=1,swing,phase,measT,cross,sparks,boss,bossT,miss,measured;
 function theoT(l){return 2*Math.PI*Math.sqrt(l/(G0*gMul));}
-function sync(){$('lR').value=len;$('aR').value=ang;$('lV').textContent=len;$('aV').textContent=ang+'°';}
+function sync(){$('lR').value=len;$('aR').value=ang;$('lV').textContent=len+' cm';$('aV').textContent=ang+'°';}
 function mkTask(ty){const l=40+2*((Math.random()*90)|0);const T=theoT(l);
-  if(ty==='T')return{ty,L:l,target:T,label:'摆长固定 L='+l+'，测周期并提交（目标 T≈'+T.toFixed(2)+'s）'};
+  if(ty==='T')return{ty,L:l,target:T,label:'摆长 L='+l+' cm，释放后实测周期并提交'};
   return{ty,target:l,T,label:'目标周期 T≈'+T.toFixed(2)+'s，调摆长 L 使理论周期吻合后提交'};}
 function start(i){L=LV[i];score=0;ended=false;ti=0;lives=3+Kit.up('life');miss=0;sparks=[];swing=false;phase=0;measured=0;gMul=L.g||1;len=120;ang=15;
   boss=L.boss?{hp:L.boss.hp,max:L.boss.hp,name:L.boss.name,flash:0}:null;bossT=boss?L.boss.t+Kit.up('time')*8:0;timeLeft=boss?0:L.t+Kit.up('time')*10;
   tasks=boss?99:L.r;newTask();sync();hud();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);
   if(i===0)setTimeout(()=>Kit.toast('T=2π√(L/g)，小角度更准'),200);}
 function newTask(){gMul=boss?(0.7+Math.random()*0.8):(L.g||1);if(boss)task=mkTask(Math.random()<.5?'T':'L');else task=mkTask(L.ty[ti%L.ty.length]);
-  if(task.ty==='T'){len=task.L;}measured=0;measT=0;cross=0;swing=false;$('taskT').textContent=(boss?'👑 ':'')+task.label+' · g×'+gMul.toFixed(2);sync();}
-[['lM',()=>len=Math.max(40,len-2)],['lP',()=>len=Math.min(220,len+2)],['aM',()=>ang=Math.max(5,ang-1)],['aP',()=>ang=Math.min(40,ang+1)]].forEach(([id,fn])=>$(id).addEventListener('click',()=>{fn();sync();Kit.sfx('tap');}));
-$('lR').addEventListener('input',e=>{len=+e.target.value;sync();});$('aR').addEventListener('input',e=>{ang=+e.target.value;sync();});
-$('goBtn').addEventListener('click',()=>{if(Kit.state!=='play'||ended)return;swing=true;phase=0;cross=0;measT=0;measured=0;Kit.sfx('tap');});
+  if(task.ty==='T'){len=task.L;}measured=0;measT=0;cross=0;swing=false;showTask();sync();}
+function showTask(){
+  $('taskT').textContent=(boss?'👑 ':'')+task.label+' · g×'+gMul.toFixed(2);
+  for(const id of ['lR','lM','lP'])$(id).disabled=!Kit.practice&&task.ty==='T';
+}
+function setLength(value){
+  if(!task||(!Kit.practice&&task.ty==='T'))return;
+  len=Math.max(40,Math.min(220,value));
+  if(Kit.practice&&task.ty==='T'){
+    task.L=len;
+    task.target=theoT(len);
+    task.label='摆长 L='+len+' cm，释放后实测周期并提交';
+  }
+  resetMeasure();
+  showTask();
+  sync();
+}
+function resetMeasure(){
+  swing=false; measured=0; phase=0; cross=0; measT=0;
+}
+function setAngle(value){
+  ang=Math.max(5,Math.min(15,value));
+  resetMeasure();sync();
+}
+[['lM',()=>setLength(len-2)],['lP',()=>setLength(len+2)],['aM',()=>setAngle(ang-1)],['aP',()=>setAngle(ang+1)]].forEach(([id,fn])=>$(id).addEventListener('click',()=>{fn();Kit.sfx('tap');}));
+$('lR').addEventListener('input',e=>setLength(+e.target.value));
+$('aR').addEventListener('input',e=>setAngle(+e.target.value));
+$('goBtn').addEventListener('click',()=>{
+  if(Kit.state!=='play'||ended)return;
+  resetMeasure();swing=true;Kit.sfx('tap');
+});
 $('okBtn').addEventListener('click',submit);
-function submit(){if(Kit.state!=='play'||ended)return;const tol=L.tol*(1-Kit.up('prec')*.15);let ok=false,got=0;
-  if(task.ty==='T'){got=measured||theoT(len);ok=Math.abs(got-task.target)/task.target<=tol;}
+function submit(){if(Kit.state!=='play'||ended)return;const tol=(L.tol??.06)*(1+Kit.up('prec')*.15);let ok=false,got=0;
+  if(task.ty==='T'){if(!measured){Kit.toast('请先释放并完成一整个周期的测量');return;}got=measured;ok=Math.abs(got-task.target)/task.target<=tol;}
   else{got=len;ok=Math.abs(theoT(len)-task.T)/task.T<=tol;}
   if(ok){score+=140+Math.round((boss?bossT:timeLeft));Kit.sfx('good');if(FX)FX.burst(sparks,W/2,120,'#4fc3f7',16);
     if(boss){boss.hp--;boss.flash=.4;if(boss.hp<=0){score+=Math.round(bossT)*12;return endLv(true);}ti++;newTask();}
     else{ti++;if(ti>=tasks)return endLv(true);newTask();}}
   else{miss++;(Kit.practice?lives:lives--);Kit.sfx('bad');Kit.toast('偏差偏大（容差 '+(tol*100|0)+'%）测得/设定='+(task.ty==='T'?got.toFixed(2):got),1600);if(lives<=0)endLv(false,'实验失败');}
   hud();}
-function upd(dt){if(swing){const w=Math.sqrt(G0*gMul/len);phase+=dt;const th=(ang*Math.PI/180)*Math.cos(w*phase);const sgn=th>=0?1:-1;
-    if(!upd._ps)upd._ps=sgn;if(sgn!==upd._ps){cross++;upd._ps=sgn;Kit.tone(600,.04,'square',.04);if(cross===1)measT=phase;if(cross===3){measured=phase-measT;swing=false;Kit.toast('测得 T='+measured.toFixed(2)+'s',1200);}}
-  }else upd._ps=0;
-  if(boss){bossT-=dt;if(boss.flash>0)boss.flash-=dt;if(bossT<=0)return endLv(false,'时空崩塌');if(Math.random()<dt*.4){gMul=0.7+Math.random()*0.8;$('taskT').textContent='👑 g 变了！×'+gMul.toFixed(2)+' · '+task.label;}}
-  else{timeLeft-=(Kit.practice?0:dt);if(timeLeft<=0)return endLv(false,'超时');}hud();}
-function hud(){$('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('timeT').textContent=Math.ceil(boss?bossT:timeLeft);$('score').textContent=score;
-  $('goalT').textContent=boss?'👑 '+boss.hp+'/'+boss.max:'题 '+(ti+1)+'/'+tasks;$('progI').style.width=(boss?100-boss.hp/boss.max*100:ti/tasks*100)+'%';
-  $('infoT').textContent='理论T '+theoT(len).toFixed(2)+'s';}
+function upd(dt){
+  if(swing){
+    const w=Math.sqrt(G0*gMul/len);
+    phase+=dt;
+    // Time between the first and third crossings gives one full period.
+    while(cross<3){
+      const crossing=(cross+.5)*Math.PI/w;
+      if(phase<crossing)break;
+      cross++;Kit.tone(600,.04,'square',.04);
+      if(cross===1)measT=crossing;
+      if(cross===3){
+        measured=crossing-measT;
+        swing=false;
+        Kit.toast('实测 T='+measured.toFixed(2)+' s',1200);
+      }
+    }
+  }
+  if(boss){bossT-=dt;if(boss.flash>0)boss.flash-=dt;if(bossT<=0)return endLv(false,'时间到');}
+  else{timeLeft-=(Kit.practice?0:dt);if(timeLeft<=0)return endLv(false,'超时');}
+  hud();
+}
+function hud(){
+  $('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;
+  $('timeT').textContent=Math.ceil(boss?bossT:timeLeft);$('score').textContent=score;
+  $('goalT').textContent=boss?'👑 '+boss.hp+'/'+boss.max:'题 '+(ti+1)+'/'+tasks;
+  $('progI').style.width=(boss?100-boss.hp/boss.max*100:ti/tasks*100)+'%';
+  $('infoT').textContent=measured?'实测 '+measured.toFixed(2)+' s':swing?'正在测量':'理论 '+theoT(len).toFixed(2)+' s';
+}
 function endLv(won,why){if(ended)return;ended=true;if(won){const st=miss===0?3:miss<=2?2:1;Kit.afterRound(()=>Kit.win(st,score,boss?'稳住 '+boss.name+'！':'完成测量，失误 '+miss),400);}else Kit.afterRound(()=>Kit.lose(why,score),350);}
 function frame(t){const dt=Math.min(.033,(t-last)/1000);last=t;if(Kit.state==='play'&&!ended)for(let k=0;k<fast;k++){if(!ended)upd(dt);}draw();raf=requestAnimationFrame(frame);}
 
@@ -2473,10 +2520,10 @@ function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.wi
 addEventListener('resize',layout);layout();
 Kit.init({id:'pendulum',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,start:start,stop:()=>{ended=true;swing=false;},pause:()=>{},label:i=>String(i+1),
   note:()=>'单摆周期 T=2π√(L/g)，与质量、振幅（小角度）无关',
-  tut:[['测周期','调好 L、θ 后点「释放测量」，摆过两个半周期会自动测出 T，再点「提交答案」。','⏳'],
+  tut:[['测周期','调好 L、θ 后点「释放测量」，从第一次过中线开始，到同方向再次过中线时记录一整个周期，再点「提交答案」。','⏳'],
        ['反推 L','有的题给目标 T，你要调摆长使理论周期吻合。','📐'],
-       ['小角度','θ 太大周期公式会有误差，尽量 ≤15°。','📏'],
-       ['时空摆怪','首领会改变重力倍数，快测快交。可升级精密与加时。','🌀']],
+       ['小角度','本实验把起摆角限制在 5°–15°，采用小角度近似。摆长以厘米显示，代入公式时换算为米。','📏'],
+       ['时空摆怪','首领每题使用不同重力倍数，测量过程中保持固定。可升级精密与加时。','🌀']],
   ups:[{k:'life',ic:'❤️',name:'备用命',desc:'+1',max:2,cost:l=>30+l*35},{k:'prec',ic:'🔬',name:'精密',desc:'容差放宽',max:2,cost:l=>40+l*45,stars:5},
        {k:'time',ic:'⏱',name:'加时',desc:'+10/8 秒',max:2,cost:l=>30+l*35}]});
 window.__T.state=()=>({len,ang,ti,tasks,lives,ended,boss:boss&&{hp:boss.hp},task:task&&{ty:task.ty,target:task.target,T:task.T,L:task.L},theo:theoT(len),measured,gMul});

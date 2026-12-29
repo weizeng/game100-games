@@ -2422,11 +2422,11 @@ const REACTIONS={
  'agno3+nacl':{phen:'白色沉淀',ppt:'#f5f5f5',eq:'AgNO₃+NaCl→AgCl↓+NaNO₃'},
  'bacl2+na2so4':{phen:'白色沉淀',ppt:'#eeeeee',eq:'BaCl₂+Na₂SO₄→BaSO₄↓+2NaCl'},
  'cuso4+naoh':{phen:'蓝色沉淀',ppt:'#1e88e5',eq:'CuSO₄+2NaOH→Cu(OH)₂↓+Na₂SO₄'},
- 'caco3+hcl':{phen:'产生气体',ppt:'#fff',eq:'CaCO₃+2HCl→CaCl₂+H₂O+CO₂↑',bubbles:1},
- 'fecl3+kscn':{phen:'血红色',ppt:'#c62828',eq:'FeCl₃+3KSCN→Fe(SCN)₃+3KCl'},
+ 'caco3+hcl':{phen:'产生气体',ppt:null,eq:'CaCO₃+2HCl→CaCl₂+H₂O+CO₂↑',bubbles:1},
+ 'fecl3+kscn':{phen:'血红色',solution:'#d53c5b',eq:'Fe³⁺ + SCN⁻ ⇌ [FeSCN]²⁺（红色配合物）'},
  'cuso4+nacl':{phen:'无明显现象',ppt:null,eq:'无明显反应'},
- 'agno3+naoh':{phen:'褐色沉淀',ppt:'#6d4c41',eq:'AgNO₃+NaOH→AgOH↓'},
- 'hcl+naoh':{phen:'无明显现象',ppt:null,eq:'中和反应无明显外观'}
+ 'agno3+naoh':{phen:'褐色沉淀',ppt:'#6d4c41',eq:'2AgNO₃ + 2NaOH → Ag₂O↓ + 2NaNO₃ + H₂O'},
+ 'hcl+naoh':{phen:'无明显现象',ppt:null,eq:'HCl + NaOH → NaCl + H₂O'}
 };
 const CHOICES=['白色沉淀','蓝色沉淀','产生气体','血红色','褐色沉淀','无明显现象'];
 const LV=[
@@ -2437,30 +2437,99 @@ const LV=[
  {pool:8,rounds:5,time:46,noise:3},{pool:8,rounds:5,time:44,noise:3},{pool:9,rounds:6,time:42,noise:4},{pool:9,rounds:6,time:40,noise:4},
  {boss:{name:'终末反应魔',pool:10,rounds:6,time:36,noise:4,mask:1}}
 ];
-let L,lives,score,ended,raf=0,last=0,fast=1,boss,timeLeft,sparks,sel,round,need,pair,phen,showEq,phase,mixT;
+let L,lives,score,ended,raf=0,last=0,fast=1,boss,timeLeft,sparks,sel,round,need,pair,phen,showEq,phase,mixT,available,reaction;
 function key(a,b){return [a,b].sort().join('+');}
 function start(i){L=LV[i];score=0;ended=false;lives=3+Kit.up('life');sparks=[];round=0;sel=[];phase='pick';mixT=0;showEq='';
   const b=L.boss||L;boss=L.boss?{name:L.boss.name}:null;need=b.rounds;timeLeft=b.time+Kit.up('time')*8;
   nextRound();hud();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);Kit.sfx('tap');}
-function nextRound(){const b=L.boss||L;const keys=Object.keys(REACTIONS).sort(()=>Math.random()-.5);
-  const pick=keys[round%keys.length];const [a,bb]=pick.split('+');pair=[a,bb];phen=REACTIONS[pick].phen;showEq='';sel=[];phase='pick';mixT=0;render();}
-function render(){const b=L.boss||L;const pool=REAGENTS.slice(0,b.pool);const el=$('reags');el.innerHTML='';
-  pool.forEach(r=>{const btn=document.createElement('button');btn.textContent=r.name;if(sel.includes(r.id))btn.classList.add('on');
-    btn.onclick=()=>{if(phase!=='pick'||ended)return;if(sel.includes(r.id))sel=sel.filter(x=>x!==r.id);else if(sel.length<2)sel.push(r.id);Kit.sfx('tap');render();};el.appendChild(btn);});
-  const ch=$('choices');ch.innerHTML='';const opts=[...CHOICES].sort(()=>Math.random()-.5).slice(0,4);
-  if(!opts.includes(phen))opts[0]=phen;opts.sort(()=>Math.random()-.5);
-  opts.forEach(o=>{const btn=document.createElement('button');btn.textContent=o;btn.onclick=()=>answer(o);ch.appendChild(btn);});
-  ch.style.display=phase==='ask'?'grid':'none';}
-function answer(o){if(phase!=='ask'||ended)return;if(o===phen){score+=30;round++;Kit.sfx('good');Kit.toast('正确！');
-  if(FX)FX.burst(sparks,W/2,H/2,'#66bb6a',12);if(round>=need){score+=40+Math.floor(timeLeft);return endLv(true);}nextRound();}
-  else{(Kit.practice?lives:lives--);Kit.sfx('bad');Kit.toast('不对，是「'+phen+'」');if(lives<=0)return endLv(false,'判断错误');phase='pick';sel=[];render();}hud();}
-$('btnMix').onclick=()=>{if(Kit.state!=='play'||ended||phase!=='pick')return;if(sel.length<2){Kit.toast('请选两种试剂');return;}
-  const k=key(sel[0],sel[1]);const rx=REACTIONS[k];phase='mix';mixT=0;showEq=rx?rx.eq:'无明显反应';
-  if(!rx){phen='无明显现象';}else phen=rx.phen;Kit.sfx('hit');setTimeout(()=>{phase='ask';render();hud();},700);};
-$('btnHint').onclick=()=>{if(ended)return;const tip=Kit.up('hint')?('现象：'+phen):('观察沉淀/气体/颜色');Kit.toast(tip);Kit.sfx('coin');};
-function upd(dt){if(ended)return;timeLeft-=(Kit.practice?0:dt);if(timeLeft<=0){timeLeft=0;return endLv(false,'时间到');}if(phase==='mix')mixT+=dt;hud();}
+function shuffle(items){
+  const list=[...items];
+  for(let i=list.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1));
+    [list[i],list[j]]=[list[j],list[i]];
+  }
+  return list;
+}
+function nextRound(){
+  const b=L.boss||L;
+  pair=shuffle(Object.keys(REACTIONS))[0].split('+');
+  const required=REAGENTS.filter(r=>pair.includes(r.id));
+  const other=shuffle(REAGENTS.filter(r=>!pair.includes(r.id))).slice(0,b.pool-2);
+  available=shuffle([...required,...other]);
+  reaction=null;phen='';showEq='';sel=[];phase='pick';mixT=0;
+  render();
+}
+function render(){
+  const el=$('reags');el.innerHTML='';
+  available.forEach(r=>{
+    const btn=document.createElement('button');
+    btn.textContent=r.name;btn.classList.toggle('on',sel.includes(r.id));
+    btn.setAttribute('aria-pressed',String(sel.includes(r.id)));btn.disabled=phase!=='pick';
+    btn.onclick=()=>{
+      if(Kit.state!=='play'||phase!=='pick'||ended)return;
+      if(sel.includes(r.id))sel=sel.filter(x=>x!==r.id);
+      else if(sel.length<2)sel.push(r.id);
+      Kit.sfx('tap');render();
+    };
+    el.appendChild(btn);
+  });
+  const ch=$('choices');ch.innerHTML='';
+  ch.style.display=['ask','review'].includes(phase)?'grid':'none';
+  if(phase==='review'){
+    const next=document.createElement('button');
+    next.textContent=round>=need?'完成实验':'下一组试剂';
+    next.style.gridColumn='1/-1';
+    next.onclick=()=>{
+      if(Kit.state!=='play'||ended||phase!=='review')return;
+      if(round>=need){score+=40+Math.floor(timeLeft);endLv(true);}else nextRound();
+    };
+    ch.appendChild(next);
+  }else if(phase==='ask'){
+    const options=shuffle([phen,...shuffle(CHOICES.filter(o=>o!==phen)).slice(0,3)]);
+    options.forEach(o=>{
+      const btn=document.createElement('button');btn.textContent=o;
+      btn.onclick=()=>answer(o);ch.appendChild(btn);
+    });
+  }
+}
+function answer(o){
+  if(Kit.state!=='play'||phase!=='ask'||ended)return;
+  if(o===phen){
+    score+=30;round++;Kit.sfx('good');Kit.toast(phen);
+    showEq=reaction.eq;phase='review';
+    if(FX)FX.burst(sparks,W/2,H/2,'#66bb6a',12);
+    render();
+  }else{
+    if(!Kit.practice)lives--;
+    Kit.sfx('bad');Kit.toast('再观察杯中的颜色、沉淀或气泡');
+    if(lives<=0)return endLv(false,'判断错误');
+  }
+  hud();
+}
+$('btnMix').onclick=()=>{
+  if(Kit.state!=='play'||ended||phase!=='pick')return;
+  if(sel.length<2){Kit.toast('请选两种试剂');return;}
+  if(key(...sel)!==key(...pair)){Kit.toast('请选本轮标出的两种试剂');return;}
+  reaction=REACTIONS[key(...sel)];
+  phase='mix';mixT=0;phen=reaction.phen;Kit.sfx('hit');render();
+};
+$('btnHint').onclick=()=>{
+  if(ended)return;
+  Kit.toast(Kit.up('hint')&&reaction?'现象：'+reaction.phen:'对照杯底沉淀、气泡和颜色变化');
+  Kit.sfx('coin');
+};
+function upd(dt){
+  if(ended)return;
+  if(!Kit.practice&&phase!=='review')timeLeft-=dt;
+  if(timeLeft<=0){timeLeft=0;return endLv(false,'时间到');}
+  if(phase==='mix'){
+    mixT+=dt;
+    if(mixT>=.7){phase='ask';render();}
+  }
+  hud();
+}
 function hud(){$('iconT').innerHTML='⚗️<b id="lvT">'+(Kit.lv+1)+'</b>';$('lifeT').textContent=lives;$('hitT').textContent=round+'/'+need;
-  $('hitLbl').innerHTML='轮 <b id="hitT">'+round+'/'+need+'</b>';$('score').textContent=score;
+  $('score').textContent=score;
   $('goalLbl').textContent=boss?'👑 '+boss.name:'判断反应现象';$('progI').style.width=(round/need*100)+'%';
   $('infoT').textContent=(Kit.practice?'自由练习':'⏱'+Math.ceil(timeLeft));$('hint').textContent='选两种试剂混合，再选择观察到的现象';}
 function endLv(won,why){if(ended)return;ended=true;
@@ -2469,16 +2538,42 @@ function endLv(won,why){if(ended)return;ended=true;
 function frame(t){const dt=Math.min(.033,(t-last)/1000)*fast;last=t;if(Kit.state==='play'&&!ended)upd(dt);draw();raf=requestAnimationFrame(frame);}
 function draw(){
   if(FX)FX.stage(ctx,W,H,'#ff8a65','#bf360c');else{ctx.fillStyle='#bf360c';ctx.fillRect(0,0,W,H);}
-  // beakers
-  const rx=REACTIONS[pair?key(pair[0],pair[1]):'']||{ppt:null,bubbles:0};
-  ctx.fillStyle='#ffffff33';ctx.fillRect(40,40,120,140);ctx.fillRect(200,40,120,140);
-  if(phase!=='pick'&&rx.ppt){ctx.fillStyle=rx.ppt;ctx.globalAlpha=.85;ctx.fillRect(60,120,200,50);ctx.globalAlpha=1;}
-  if(rx.bubbles&&phase!=='pick'){for(let i=0;i<8;i++){ctx.beginPath();ctx.arc(100+i*20,100-mixT*30+(i%3)*10,4,0,7);ctx.fillStyle='#fff8';ctx.fill();}}
-  ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.textAlign='center';
-  const mask=L&&L.boss&&L.boss.mask&&!Kit.up('hint')&&phase==='ask';
-  ctx.fillText(mask?'方程式：隐藏':(showEq||'选择试剂后点混合'),W/2,30);
-  if(sel[0]){const a=REAGENTS.find(r=>r.id===sel[0]);ctx.fillText(a?a.name:'',100,200);}
-  if(sel[1]){const a=REAGENTS.find(r=>r.id===sel[1]);ctx.fillText(a?a.name:'',260,200);}
+  const rx=reaction||{};
+  ctx.fillStyle='#381b1a';ctx.fillRect(12,10,W-24,36);
+  ctx.fillStyle='#fff8f0';ctx.font='13px sans-serif';ctx.textAlign='center';
+  const names=(pair||[]).map(id=>REAGENTS.find(r=>r.id===id).name);
+  ctx.fillText(showEq||(phase==='ask'?'观察杯里的变化，再选实验现象':'本轮试剂：'+names.join(' 与 ')),W/2,33,W-36);
+
+  // Label the two input samples and display the result in a separate beaker.
+  for(let i=0;i<2;i++){
+    const x=i===0?28:268,y=75,w=64;
+    const reagent=REAGENTS.find(r=>r.id===sel[i]);
+    ctx.strokeStyle='#fff4da';ctx.lineWidth=2;
+    ctx.strokeRect(x,y,w,70);
+    if(reagent){ctx.fillStyle=reagent.color;ctx.fillRect(x+3,y+26,w-6,41);}
+    ctx.fillStyle='#fff8f0';ctx.font='13px sans-serif';
+    ctx.fillText(reagent?reagent.name:'待选',x+w/2,164);
+  }
+  const x=118,y=64,w=124,h=116;
+  ctx.fillStyle='rgba(255,255,255,.09)';ctx.fillRect(x,y,w,h);
+  ctx.strokeStyle='#fff4da';ctx.lineWidth=2;ctx.strokeRect(x,y,w,h);
+  if(reaction){
+    ctx.fillStyle=rx.solution||'#e5f0fa75';ctx.fillRect(x+3,y+54,w-6,h-57);
+    if(rx.ppt){
+      ctx.fillStyle=rx.ppt;
+      ctx.beginPath();ctx.moveTo(x+3,y+h-4);ctx.lineTo(x+3,y+h-12);
+      ctx.quadraticCurveTo(x+w*.45,y+h-28,x+w-3,y+h-14);
+      ctx.lineTo(x+w-3,y+h-4);ctx.closePath();ctx.fill();
+    }
+    if(rx.bubbles){
+      ctx.strokeStyle='#fff5e9';ctx.lineWidth=1.8;
+      for(let i=0;i<9;i++){
+        const by=y+h-12-(i*17+mixT*50)%60;
+        ctx.beginPath();ctx.arc(x+13+i*12,by,2+i%3,0,Math.PI*2);ctx.stroke();
+      }
+    }
+  }
+  ctx.fillStyle='#fff8f0';ctx.fillText('混合杯',W/2,200);
   if(FX)FX.drawBurst(ctx,sparks);
 }
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}
@@ -2490,14 +2585,14 @@ Kit.init({id:'chemreact',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,st
   tut:[['选剂','点选两种试剂。','🧪'],
        ['混合','点混合观察现象。','⚗️'],
        ['判断','选择正确的实验现象。','✅'],
-       ['Boss','试剂更多、方程式可能隐藏。','👑']],
+       ['Boss','试剂种类变多，作答后可核对反应式。','👑']],
   ups:[{k:'hint',ic:'💡',name:'提示',desc:'显示现象提示',max:2,cost:l=>26+l*28},
        {k:'time',ic:'⏱',name:'加时',desc:'+8 秒',max:2,cost:l=>28+l*30},
        {k:'life',ic:'❤️',name:'额外命',desc:'+1 命',max:2,cost:l=>32+l*34,stars:5}]});
 window.__T.state=()=>({round,need,lives,ended,timeLeft:timeLeft|0,phase});
 window.__T.fast=k=>{fast=k;};
 window.__T.cheatWin=()=>{round=need;endLv(true);};
-window.__T.solve=()=>{if(ended||Kit.state!=='play')return;if(phase==='pick'){sel=pair.slice();$('btnMix').onclick();setTimeout(()=>answer(phen),800);}else if(phase==='ask')answer(phen);};
+window.__T.solve=()=>{if(ended||Kit.state!=='play')return;if(phase==='pick'){sel=pair.slice();$('btnMix').onclick();upd(.7);}if(phase==='ask')answer(phen);if(phase==='review')$('choices').firstElementChild.click();};
 
 </script>
 </body>

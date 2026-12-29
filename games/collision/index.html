@@ -2243,8 +2243,8 @@ body:not(.practice) #swapTask,.practice .stat span:has(:is(#timeT,#lifeT,#shotT,
   <div class="stagebox" id="box"><canvas id="cv"></canvas></div>
   <div class="sliders">
 <label>质量比 m1:m2 <b id="mrT">1:1</b></label><input type="range" id="mr" min="1" max="5" value="1" step="1">
-<label>预测 v1' <b id="p1T">2</b></label><input type="range" id="p1" min="-6" max="8" value="2" step="0.5">
-<label>预测 v2' <b id="p2T">2</b></label><input type="range" id="p2" min="-6" max="8" value="2" step="0.5">
+<label>预测 v1' <b id="p1T">2</b></label><input type="range" id="p1" min="-10" max="12" value="2" step="0.1">
+<label>预测 v2' <b id="p2T">2</b></label><input type="range" id="p2" min="-10" max="12" value="2" step="0.1">
 </div>
 <div class="row2"><button class="btn" id="btnPred">提交预测</button><button class="btn ghost" id="btnRun">播放碰撞</button><button class="btn ghost" id="btnHint">提示</button></div>
   <div class="aids" id="aids"></div>
@@ -2421,27 +2421,27 @@ function elastic(m1,m2,u1,u2,e){
 }
 function start(i){L=LV[i];score=0;ended=false;lives=3+Kit.up('life');sparks=[];phase='pred';animT=0;ok=0;okNeed=2+(i>8?1:0);
   const b=L.boss||L;boss=L.boss?{name:L.boss.name}:null;v1=b.v1;v2=b.v2;e=b.e;
-  m1=1;m2=1+$('mr').value|0; if(Kit.up('prec'))m2=1+(i%3); 
+  m1=1;m2=+$('mr').value;
   timeLeft=b.time+Kit.up('time')*8;[tv1,tv2]=elastic(m1,m2,v1,v2,e);
   p1=+$('p1').value;p2=+$('p2').value;syncLabels();hud();
   last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);Kit.sfx('tap');}
 function syncLabels(){$('mrT').textContent=m1+':'+m2;$('p1T').textContent=p1;$('p2T').textContent=p2;}
-$('mr').oninput=()=>{if(phase!=='pred'||ended)return;m2=1+(+$('mr').value|0);[tv1,tv2]=elastic(m1,m2,v1,v2,e);syncLabels();hud();};
+$('mr').oninput=()=>{if(phase!=='pred'||ended)return;m2=+$('mr').value;[tv1,tv2]=elastic(m1,m2,v1,v2,e);syncLabels();hud();};
 $('p1').oninput=()=>{p1=+$('p1').value;syncLabels();};$('p2').oninput=()=>{p2=+$('p2').value;syncLabels();};
 $('btnPred').onclick=()=>{if(Kit.state!=='play'||ended||phase!=='pred')return;p1=+$('p1').value;p2=+$('p2').value;
   const tol=(L.boss||L).tol*(1-Kit.up('prec')*0.1);const err=Math.hypot(p1-tv1,p2-tv2);
   if(err<=tol){score+=35;ok++;Kit.sfx('good');Kit.toast('预测合格 误差'+err.toFixed(2));phase='run';if(ok>=okNeed){/* wait run */} }
   else{(Kit.practice?lives:lives--);Kit.sfx('bad');Kit.toast('偏差 '+err.toFixed(2)+'（容差±'+tol.toFixed(2)+'）');if(lives<=0)return endLv(false,'预测失败');}
   hud();};
-$('btnRun').onclick=()=>{if(Kit.state!=='play'||ended)return;if(phase==='pred'){Kit.toast('先提交预测');return;}phase='anim';animT=0;Kit.sfx('hit');};
-$('btnHint').onclick=()=>{if(Kit.state!=='play'||ended)return;const tip=Kit.up('hint')?('真值约 '+tv1.toFixed(1)+','+tv2.toFixed(1)):('动量守恒 m1v1+m2v2');Kit.toast(tip);Kit.sfx('coin');};
+$('btnRun').onclick=()=>{if(Kit.state!=='play'||ended)return;if(phase==='pred'){Kit.toast('先提交预测');return;}if(phase!=='run')return;phase='anim';animT=0;Kit.sfx('hit');};
+$('btnHint').onclick=()=>{if(Kit.state!=='play'||ended)return;const tip=Kit.up('hint')?('真值约 '+tv1.toFixed(1)+','+tv2.toFixed(1)):('总动量守恒，碰后相对速度 = e × 碰前相对速度（方向反转）');Kit.toast(tip);Kit.sfx('coin');};
 function upd(dt){if(ended)return;timeLeft-=(Kit.practice?0:dt);if(timeLeft<=0){timeLeft=0;return endLv(false,'时间到');}
-  if(phase==='anim'){animT+=dt;if(animT>1.2){if(ok>=okNeed)return endLv(true);phase='pred';animT=0;
+  if(phase==='anim'){animT+=dt;if(animT>2.6){if(ok>=okNeed)return endLv(true);phase='pred';animT=0;
     // next trial slight change
     v1+=(Math.random()-.5);v2+=(Math.random()-.5);[tv1,tv2]=elastic(m1,m2,v1,v2,e);Kit.toast('再预测一轮 '+ok+'/'+okNeed);}
   }hud();}
 function hud(){$('iconT').innerHTML='💥<b id="lvT">'+(Kit.lv+1)+'</b>';$('lifeT').textContent=lives;$('hitT').textContent=ok+'/'+okNeed;
-  $('hitLbl').innerHTML='验 <b id="hitT">'+ok+'/'+okNeed+'</b>';$('score').textContent=score;
+  $('score').textContent=score;
   $('goalLbl').textContent=boss?'👑 '+boss.name:'预测碰后速度';$('progI').style.width=(ok/okNeed*100)+'%';
   $('infoT').textContent=(Kit.practice?'自由练习':'⏱'+Math.ceil(timeLeft))+' e='+e;$('hint').textContent='一维碰撞：调质量比并预测碰后速度';}
 function endLv(won,why){if(ended)return;ended=true;
@@ -2451,14 +2451,22 @@ function frame(t){const dt=Math.min(.033,(t-last)/1000)*fast;last=t;if(Kit.state
 function draw(){
   if(FX)FX.stage(ctx,W,H,'#ef5350','#b71c1c');else{ctx.fillStyle='#b71c1c';ctx.fillRect(0,0,W,H);}
   const y=H*0.55;ctx.strokeStyle='#fff8';ctx.beginPath();ctx.moveTo(20,y+30);ctx.lineTo(W-20,y+30);ctx.stroke();
-  let x1=80,x2=260;if(phase==='anim'){const t=Math.min(1,animT/0.6);if(t<1){x1=80+v1*18*t;x2=260+v2*18*t;}else{const u=Math.min(1,(animT-0.6)/0.6);x1=80+v1*18+tv1*18*u;x2=260+v2*18+tv2*18*u;}}
   const r1=18+m1*4,r2=18+m2*4;
+  const impactX1=W/2-r1,impactX2=W/2+r2;
+  const scale=75/Math.max(1,Math.abs(v1),Math.abs(v2),Math.abs(tv1),Math.abs(tv2));
+  const approach=.64, after=.8;
+  const elapsed=phase==='anim'?animT:0;
+  const before=Math.min(0,elapsed-approach);
+  const later=Math.max(0,Math.min(after,elapsed-approach));
+  const x1=impactX1+(before*v1+later*tv1)*scale;
+  const x2=impactX2+(before*v2+later*tv2)*scale;
+  const collided=elapsed>=approach;
   if(FX){FX.orb(ctx,x1,y,r1,'#ffcc80','#ef6c00');FX.orb(ctx,x2,y,r2,'#80cbc4','#00695c');}
   else{ctx.fillStyle='#ff9800';ctx.beginPath();ctx.arc(x1,y,r1,0,7);ctx.fill();ctx.fillStyle='#009688';ctx.beginPath();ctx.arc(x2,y,r2,0,7);ctx.fill();}
   ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.textAlign='center';
-  ctx.fillText('m1 v='+v1.toFixed(1),x1,y-r1-8);ctx.fillText('m2 v='+v2.toFixed(1),x2,y-r2-8);
-  const mask=L.boss&&L.boss.mask&&!Kit.up('hint');
-  ctx.fillText(mask?'真值：隐藏':('真值 v1\'='+tv1.toFixed(2)+' v2\'='+tv2.toFixed(2)),W/2,36);
+  ctx.fillText('球 1 '+(collided?tv1:v1).toFixed(2)+' m/s',x1,y-r1-8);ctx.fillText('球 2 '+(collided?tv2:v2).toFixed(2)+' m/s',x2,y-r2-23);
+  const beforeP=m1*v1+m2*v2, afterP=m1*tv1+m2*tv2;
+  ctx.fillText(collided?'总动量 '+beforeP.toFixed(2)+' → '+afterP.toFixed(2)+' kg·m/s':'向右为正 · 恢复系数 e='+e,W/2,36);
   if(FX)FX.drawBurst(ctx,sparks);
 }
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}
