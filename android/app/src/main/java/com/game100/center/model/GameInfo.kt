@@ -62,7 +62,8 @@ data class GameItem(
     val series: String = remote?.series.orEmpty()
 ) {
     val installed: Boolean get() = installedVersion > 0
-    val hasUpdate: Boolean get() = installed && remote != null && remote.version > installedVersion
+    val hasUpdate: Boolean get() =
+        installed && remote != null && remote.version > installedVersion && remote.url.isNotBlank()
     val canDownload: Boolean get() = !installed && remote != null && remote.url.isNotBlank()
     val displayVersion: Int get() = remote?.version ?: installedVersion
 }

@@ -1352,7 +1352,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun onGameAction(item: GameItem) {
         when {
-            item.canDownload -> downloadGame(item, launchDirect = true)
+            item.hasUpdate || item.canDownload -> downloadGame(item, launchDirect = true)
             item.installed -> playGameDirect(item.id)
             else -> toast(item.desc.ifBlank { getString(R.string.not_installed) })
         }

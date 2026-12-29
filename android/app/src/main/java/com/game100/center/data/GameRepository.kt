@@ -7,6 +7,7 @@ import com.game100.center.model.GameItem
 import com.game100.center.model.InstalledGame
 import com.game100.center.model.RemoteGame
 import com.game100.center.net.ManifestFetcher
+import com.game100.center.net.Mirrors
 import com.game100.center.util.ZipUtils
 import org.json.JSONObject
 import java.io.File
@@ -14,7 +15,12 @@ import java.io.File
 class GameRepository(private val context: Context) {
 
     companion object {
-        const val DEFAULT_MANIFEST_URL = "https://raw.githubusercontent.com/weizeng/game100-games/main/manifest.json"
+        const val DEFAULT_MANIFEST_URL = "https://game100.dfdf.in/manifest.json"
+        private val legacyOfficialSources = setOf(
+            "https://raw.githubusercontent.com/weizeng/game100-games/main/manifest.json"
+        ) + Mirrors.JSDELIVR_HOSTS.map {
+            "https://$it/gh/weizeng/game100-games@main/manifest.json"
+        }
         private const val PREFS = "game100"
         private const val KEY_URL = "manifest_url"
         private const val KEY_SEEN = "seen_games"
@@ -27,8 +33,12 @@ class GameRepository(private val context: Context) {
     val gamesDir: File get() = File(context.filesDir, "games")
     val downloadDir: File get() = File(context.filesDir, "downloads")
 
-    fun getManifestUrl(): String =
-        prefs.getString(KEY_URL, DEFAULT_MANIFEST_URL) ?: DEFAULT_MANIFEST_URL
+    fun getManifestUrl(): String {
+        val savedUrl = prefs.getString(KEY_URL, null)?.trim().orEmpty()
+        // Migrate old official settings while preserving user-configured mirrors.
+        val source = savedUrl.substringBefore('#').substringBefore('?')
+        return if (source.isBlank() || source in legacyOfficialSources) DEFAULT_MANIFEST_URL else savedUrl
+    }
 
     fun setManifestUrl(url: String) {
         prefs.edit().putString(KEY_URL, url.trim()).apply()

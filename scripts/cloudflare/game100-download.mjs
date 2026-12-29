@@ -4,6 +4,7 @@ const releaseSource = "https://github.com/weizeng/game100-games/releases/downloa
 const apkPathPattern = /^\/game100-direct-(\d+(?:\.\d+){1,3})\.apk$/;
 
 const rawSource = "https://raw.githubusercontent.com/weizeng/game100-games/main";
+const gamePackPathPattern = /^\/game-packs\/([a-z0-9][a-z0-9_-]{0,63})\.zip$/;
 const gamePathPattern = /^\/games\/([a-z0-9][a-z0-9-]{0,63})\/?$/;
 
 async function servePublicFile(request, sourcePath, contentType, ttl) {
@@ -134,6 +135,45 @@ async function serveCatalog(request) {
   );
 }
 
+async function serveGameManifest(request) {
+  const source = await fetch(rawSource + "/manifest.json", { cache: "no-cache" });
+  if (!source.ok) return unavailable();
+
+  const catalog = await source.json();
+  if (!Array.isArray(catalog.games) || catalog.games.length === 0) return unavailable();
+
+  const games = catalog.games.map((game) => {
+    const path = `/game-packs/${game.id}.zip`;
+    if (!gamePackPathPattern.test(path) ||
+        !Number.isSafeInteger(game.version) || game.version < 1) {
+      throw new Error("Invalid game manifest entry");
+    }
+    return { ...game, url: `${publicOrigin}${path}?v=${game.version}` };
+  });
+  return new Response(
+    request.method === "HEAD" ? null : JSON.stringify({ ...catalog, games }),
+    {
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-cache",
+        "X-Content-Type-Options": "nosniff",
+      },
+    },
+  );
+}
+
+async function serveGamePack(request, id, version) {
+  if (version !== null && !/^[1-9]\d{0,15}$/.test(version)) {
+    return new Response("Invalid game version.", { status: 400 });
+  }
+  const upstream = `${rawSource}/${id}.zip${version ? `?v=${version}` : ""}`;
+  return serveArchive(request, upstream, `${id}.zip`, {
+    contentType: "application/zip",
+    cacheControl: "no-cache",
+    notFound: "Game not found.",
+  });
+}
+
 function unavailable() {
   return new Response("Game100 download is temporarily unavailable.", {
     status: 502,
@@ -167,18 +207,26 @@ async function serveUpdate(request, path) {
   );
 }
 
-async function serveApk(request, path, version) {
+function serveApk(request, path, version) {
+  return serveArchive(request, `${releaseSource}/v${version}${path}`, path.slice(1), {
+    contentType: "application/vnd.android.package-archive",
+    cacheControl: "public, max-age=3600",
+    notFound: "Release not found.",
+  });
+}
+
+async function serveArchive(request, upstream, filename, { contentType, cacheControl, notFound }) {
   const requestHeaders = new Headers();
   for (const header of ["Range", "If-Range"]) {
     const value = request.headers.get(header);
     if (value) requestHeaders.set(header, value);
   }
-  const source = await fetch(`${releaseSource}/v${version}${path}`, {
+  const source = await fetch(upstream, {
     method: request.method,
     headers: requestHeaders,
     redirect: "follow",
   });
-  if (source.status === 404) return new Response("Release not found.", { status: 404 });
+  if (source.status === 404) return new Response(notFound, { status: 404 });
   if (source.status === 416) {
     const contentRange = source.headers.get("Content-Range");
     return new Response(null, { status: 416, headers: contentRange ? { "Content-Range": contentRange } : {} });
@@ -186,9 +234,9 @@ async function serveApk(request, path, version) {
   if (!source.ok) return unavailable();
 
   const headers = new Headers({
-    "Content-Type": "application/vnd.android.package-archive",
-    "Content-Disposition": `attachment; filename="${path.slice(1)}"`,
-    "Cache-Control": "public, max-age=3600",
+    "Content-Type": contentType,
+    "Content-Disposition": `attachment; filename="${filename}"`,
+    "Cache-Control": cacheControl,
   });
   for (const header of ["Accept-Ranges", "Content-Range", "Content-Length", "ETag", "Last-Modified"]) {
     const value = source.headers.get(header);
@@ -199,7 +247,8 @@ async function serveApk(request, path, version) {
 
 export default {
   async fetch(request) {
-    const path = new URL(request.url).pathname;
+    const url = new URL(request.url);
+    const path = url.pathname;
     if (path === "/api/feedback" && request.method === "POST") {
       try { return await submitFeedback(request); } catch { return feedbackResponse(502); }
     }
@@ -214,6 +263,9 @@ export default {
       if (path === "/assets/game-tools.js") return await servePublicFile(request, "/web/assets/game-tools.js", "text/javascript; charset=utf-8", 300);
       if (path === "/assets/game-visuals.css") return await servePublicFile(request, "/web/assets/game-visuals.css", "text/css; charset=utf-8", 300);
       if (path === "/catalog.json") return await serveCatalog(request);
+      if (path === "/manifest.json") return await serveGameManifest(request);
+      const pack = gamePackPathPattern.exec(path);
+      if (pack) return await serveGamePack(request, pack[1], url.searchParams.get("v"));
       if (path === "/download" || path === "/app.json") return await serveUpdate(request, path);
       const game = gamePathPattern.exec(path);
       if (game) return await serveGame(request, game[1]);
