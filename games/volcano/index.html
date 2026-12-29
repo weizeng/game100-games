@@ -2401,37 +2401,164 @@ const LV=[
 ];
 const LAYERS=[['#bf360c','#3e2723'],['#880e4f','#2a061b'],['#4a148c','#1a0026']];
 let L,pl,plats,cam,height,need,lives,score,ended,raf=0,last=0,fast=1,lavaY,sparks,waves,pops,boss,inv,rocks;
+function makeVolcanoPlatform(x,y,w,mov){return{x:Math.max(10,Math.min(W-10-w,x)),y,w,mov,base:x};}
+let volTier=0,volPointerLast=-1000;
+function addVolcanoTier(){
+ const b=L.boss||L,prev=plats[plats.length-1];
+ volTier++;
+ const w=Math.max(60,(b.pw||60)+12);
+ const y=(prev?prev.y:H-50)-70-Math.random()*(volTier<14?0:20);
+ // Both directions offer a reachable platform on every tier.
+ for(const side of [-1,1]){
+   const cx=W/2+side*(64+Math.random()*48);
+   const speed=(Math.random()<.5?-1:1)*(6+Math.random()*12);
+   plats.push(makeVolcanoPlatform(cx-w/2,y,w,speed));
+ }
+ // Narrow rows are grouped by tier; generation below tracks the highest tier.
+}
 function start(i){L=LV[i];score=0;ended=false;sparks=[];waves=[];pops=[];rocks=[];cam=0;height=0;inv=0;lives=3+Kit.up('life');
-  const b=L.boss||L;need=b.need;boss=L.boss?{name:L.boss.name,rock:L.boss.rock}:null;
-  pl={x:W/2,y:H-80,vx:0,vy:0,w:24,h:28,on:true};
-  lavaY=H+40;plats=[{x:W/2-40,y:H-50,w:80,mov:0}];
-  for(let k=1;k<14;k++)plats.push({x:30+Math.random()*(W-30-(b.pw||60)),y:H-50-k*70,w:b.pw||60,mov:(Math.random()-.5)*40});
-  hud();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);}
-cv.addEventListener('pointerdown',e=>{e.preventDefault();if(Kit.state!=='play'||ended||!pl.on)return;
-  const r=cv.getBoundingClientRect();const x=(e.clientX-r.left)*W/r.width;
-  pl.vy=-(520+Kit.up('jump')*40);pl.vx=(x<W/2?-1:1)*(160+Math.abs(x-W/2)*.3);pl.on=false;Kit.sfx('tap');});
+ const b=L.boss||L;need=b.need;boss=L.boss?{name:L.boss.name,rock:L.boss.rock}:null;
+ pl={x:W/2,y:H-50-14,vx:0,vy:0,w:24,h:28,on:true,support:null,flight:null};
+ lavaY=H+40;plats=[{x:W/2-48,y:H-50,w:96,mov:0,base:W/2-48}];volTier=0;
+ for(let k=1;k<14;k++)addVolcanoTier();
+ pl.support=plats[0];volKeys.clear();volBuffer=null;
+ hud();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);}
+const volKeys=new Set();let volBuffer=null;
+function chooseVolcanoTarget(dir){
+ if(!pl)return null;
+ const feet=pl.y+pl.h/2+cam;
+ let rows=plats.filter(p=>feet-p.y>24);
+ if(!rows.length)return null;
+ rows.sort((a,b)=>b.y-a.y);
+ const top=rows[0].y;
+ const row=rows.filter(p=>Math.abs(p.y-top)<1);
+ const directed=row.filter(p=>dir<0?p.x+p.w/2<pl.x-4:p.x+p.w/2>pl.x+4);
+ // If the player is already on the chosen side, cross toward the other platform.
+ // Both sides remain selectable: left chooses the left platform, right the right.
+ const side=row.slice().sort((a,b)=>dir<0?a.x-b.x:b.x-a.x);
+ return side[0]||directed[0]||null;
+}
+function volcanoJump(dir){
+ if(Kit.state!=='play'||ended||!pl)return;
+ if(!pl.on){volBuffer={dir,t:.14};return;}
+ const target=chooseVolcanoTarget(dir);
+ const feet=pl.y+pl.h/2+cam;
+ const G=1150;
+ const extra=Kit.up('jump')*5;
+ let dest=target?target.y:feet-70;
+ const rise=feet-dest+26+extra;
+ // Extra upgrade height must preserve landing on the selected next tier.
+ const up=Math.sqrt(2*G*rise),tUp=up/G,tDown=Math.sqrt(2*G*(26+extra))/G;
+ pl.flight={fromX:pl.x,fromY:feet,target,t:0,T:tUp+tDown,up,G,destX:Math.max(12,Math.min(W-12,pl.x+dir*90))};
+ pl.vy=-up;pl.on=false;pl.support=null;pl.dir=dir;volBuffer=null;volKeys.add(dir);
+ Kit.sfx('tap');
+}
+function landVolcano(p){
+ pl.support=p;pl.x=Math.max(p.x+8,Math.min(p.x+p.w-8,pl.x));
+ pl.y=p.y-cam-pl.h/2;pl.vx=0;pl.vy=0;pl.on=true;pl.flight=null;
+ waves.push({x:pl.x,y:p.y-cam,r:8,c:'#ffd54f',a:.85});
+ if(FX)FX.burst(sparks,pl.x,p.y-cam,'#ffd54f',4);
+}
+cv.style.touchAction='none';
+let volActive=null;
+cv.addEventListener('pointerdown',e=>{
+ e.preventDefault();if(Kit.state!=='play'||ended)return;
+ if(e.isPrimary===false||(e.pointerType==='mouse'&&e.button!==0))return;
+ volActive=e.pointerId;
+ const r=cv.getBoundingClientRect();const x=(e.clientX-r.left)*W/r.width;
+ try{cv.setPointerCapture(e.pointerId);}catch(_){}
+ volcanoJump(x<W/2?-1:1);
+});
+function volRelease(e){if(e&&e.pointerId!==undefined&&volActive!==null&&e.pointerId!==volActive)return;
+ volActive=null;volKeys.clear();if(pl&&pl.on)pl.vx=0;
+}
+window.addEventListener('pointerup',volRelease);
+window.addEventListener('pointercancel',volRelease);
+cv.addEventListener('lostpointercapture',volRelease);
+function clearVolcanoInput(){volActive=null;volKeys.clear();volBuffer=null;if(pl&&pl.on)pl.vx=0;}
+window.addEventListener('blur',clearVolcanoInput);
+window.addEventListener('keydown',e=>{
+ if(Kit.state!=='play'||ended)return;
+ if(['ArrowLeft','ArrowRight','KeyA','KeyD'].includes(e.code)){
+ e.preventDefault();if(!e.repeat)volcanoJump(e.code==='ArrowLeft'||e.code==='KeyA'?-1:1);}
+});
+window.addEventListener('keyup',e=>{if(['ArrowLeft','ArrowRight','KeyA','KeyD'].includes(e.code)){volKeys.clear();if(pl&&pl.on)pl.vx=0;}});
 function hit(){if(inv>0)return;if(Kit.up('shield')>0&&Math.random()<.4){inv=1;waves.push({x:pl.x,y:pl.y,r:10,c:'#4fc3f7',a:1});pops.push({x:pl.x,y:pl.y-18,t:'🛡️ 挡伤',c:'#4fc3f7',a:1});Kit.toast('护盾！');Kit.sfx('hit');return;}
-  lives--;inv=1.2;Kit.sfx('bad');pl.vy=-300;if(lives<=0)endLv(false,'掉进熔岩');}
+ lives--;inv=1.2;Kit.sfx('bad');
+ if(lives<=0){endLv(false,'掉进熔岩');return;}
+ // A lava rescue returns the player to a safe platform; rock hits only interrupt momentum.
+ if(pl.y+pl.h/2>(upd.lavaW??H+20)-cam-2){
+   const lava=upd.lavaW??H+20;
+   const safe=plats.filter(p=>p.y<lava-35).sort((a,b)=>b.y-a.y);
+   const chosen=safe.find(p=>p.y-cam>80)||safe[0];
+   if(chosen){pl.x=chosen.x+chosen.w/2;landVolcano(chosen);return;}
+ }
+ if(pl.on&&pl.support){pl.vx=0;pl.vy=0;}
+}
 function upd(dt){if(ended)return;const b=L.boss||L;
-  pl.vy+=900*dt;pl.x+=pl.vx*dt;pl.y+=pl.vy*dt;pl.vx*=0.995;
-  if(pl.x<12)pl.x=12;if(pl.x>W-12)pl.x=W-12;
-  for(const p of plats){p.x+=p.mov*dt;if(p.x<10||p.x+p.w>W-10)p.mov*=-1;
-    if(pl.vy>0&&pl.y+pl.h/2>p.y-cam&&pl.y+pl.h/2<p.y-cam+12&&pl.x>p.x&&pl.x<p.x+p.w){if(!pl.on){waves.push({x:pl.x,y:p.y-cam,r:8,c:'#ffd54f',a:.85});if(FX)FX.burst(sparks,pl.x,p.y-cam,'#ffd54f',4);}pl.y=p.y-cam-pl.h/2;pl.vy=0;pl.on=true;}}
-  // generate plats above
-  while(plats[plats.length-1].y-cam>-100){const last=plats[plats.length-1];plats.push({x:20+Math.random()*(W-20-(b.pw||60)),y:last.y-70-Math.random()*20,w:b.pw||60,mov:(Math.random()-.5)*50});}
-  plats=plats.filter(p=>p.y-cam<H+80);
-  if(pl.y<H*.4){const d=H*.4-pl.y;cam-=d;pl.y+=d;height+=d;score=height|0;}
-  upd.lavaW=Math.min((upd.lavaW??H+20)-b.lava*dt*.35,cam+H+50);
-  const ls=upd.lavaW-cam;
-  if(pl.y+pl.h/2>ls)hit();
-  if(boss&&boss.rock&&Math.random()<dt*.7)rocks.push({x:Math.random()*W,y:cam-20,vy:120+Math.random()*80,r:10});
-  for(const r of rocks){r.y+=r.vy*dt;if(Math.hypot(r.x-pl.x,r.y-cam-pl.y)<r.r+14){r.y=9999;hit();}}
-  rocks=rocks.filter(r=>r.y-cam<H+40);
-  if(inv>0)inv-=dt;
-  waves=waves.filter(w=>{w.r+=dt*90;w.a-=dt*2.4;return w.a>0;});
-  pops=pops.filter(p=>{p.y-=dt*28;p.a-=dt*1.5;return p.a>0;});
-  if(!Kit.classic&&height>=need)return endLv(true);
-  lavaY=ls;hud();}
+ for(const p of plats){
+   const old=p.x;p.x+=p.mov*dt;
+   const range=22;
+   if(p.base!==undefined){
+     if(p.x>p.base+range){p.x=p.base+range;p.mov=-Math.abs(p.mov);}
+     if(p.x<p.base-range){p.x=p.base-range;p.mov=Math.abs(p.mov);}
+   }
+   if(p.x<10){p.x=10;p.mov=Math.abs(p.mov);}
+   if(p.x+p.w>W-10){p.x=W-10-p.w;p.mov=-Math.abs(p.mov);}
+   if(pl.on&&pl.support===p)pl.x+=p.x-old;
+ }
+ if(volBuffer){volBuffer.t-=dt;}
+ if(pl.on){
+   if(pl.support&&plats.includes(pl.support)){
+     // Strong ground friction stops the player immediately after landing.
+     pl.vx=0;pl.vy=0;pl.y=pl.support.y-cam-pl.h/2;
+   }else{pl.on=false;pl.support=null;pl.vx=0;}
+ }else if(pl.flight){
+   const f=pl.flight;f.t=Math.min(f.T,f.t+dt);
+   const u=f.t/f.T,k=u*u*(3-2*u);
+   const destX=f.target?f.target.x+f.target.w/2:f.destX;
+   const oldX=pl.x;
+   pl.x=f.fromX+(destX-f.fromX)*k;
+   const worldY=f.fromY-f.up*f.t+.5*f.G*f.t*f.t;
+   pl.y=worldY-cam-pl.h/2;
+   pl.vx=dt?(pl.x-oldX)/dt:0;pl.vy=-f.up+f.G*f.t;
+   if(f.t>=f.T){
+     if(f.target&&plats.includes(f.target)){pl.x=destX;landVolcano(f.target);}
+     else{pl.flight=null;pl.on=false;}
+   }
+ }else{
+   const prev=pl.y+pl.h/2+cam;
+   pl.vy+=1150*dt;
+   if(volKeys.size===0){
+     const dec=900*dt;
+     pl.vx=Math.abs(pl.vx)<=dec?0:pl.vx-Math.sign(pl.vx)*dec;
+   }
+   pl.x+=pl.vx*dt;pl.y+=pl.vy*dt;
+   const now=pl.y+pl.h/2+cam;
+   if(pl.vy>=0){
+     const hitP=plats.filter(p=>prev<=p.y+.5&&now>=p.y&&pl.x>=p.x-4&&pl.x<=p.x+p.w+4).sort((a,b)=>a.y-b.y)[0];
+     if(hitP)landVolcano(hitP);
+   }
+ }
+ if(volBuffer){
+   if(volBuffer.t>0&&pl.on){const d=volBuffer.dir;volBuffer=null;volcanoJump(d);}
+   else if(volBuffer&&volBuffer.t<=0)volBuffer=null;
+ }
+ pl.x=Math.max(12,Math.min(W-12,pl.x));
+ while(plats.length&&plats[plats.length-1].y-cam>-100)addVolcanoTier();
+ plats=plats.filter(p=>p.y-cam<H+80||p===pl.support);
+ if(pl.y<H*.4){const d=H*.4-pl.y;cam-=d;pl.y+=d;height+=d;score=height|0;}
+ upd.lavaW=Math.min((upd.lavaW??H+20)-b.lava*dt*.35,cam+H+50);
+ const ls=upd.lavaW-cam;
+ if(pl.y+pl.h/2>ls)hit();
+ if(boss&&boss.rock&&Math.random()<dt*.7)rocks.push({x:Math.random()*W,y:cam-20,vy:120+Math.random()*80,r:10});
+ for(const r of rocks){r.y+=r.vy*dt;if(Math.hypot(r.x-pl.x,r.y-cam-pl.y)<r.r+14){r.y=9999;hit();}}
+ rocks=rocks.filter(r=>r.y-cam<H+40);
+ if(inv>0)inv-=dt;
+ waves=waves.filter(w=>{w.r+=dt*90;w.a-=dt*2.4;return w.a>0;});
+ pops=pops.filter(p=>{p.y-=dt*28;p.a-=dt*1.5;return p.a>0;});
+ if(!Kit.classic&&height>=need)return endLv(true);
+ lavaY=ls;hud();}
 function hud(){
   if(Kit.classic){
     drawStats();$('lvT').textContent='∞';
@@ -2455,7 +2582,9 @@ function draw(){
   ctx.drawImage(ensureVoBg(),0,0);
   for(const p of plats){const y=p.y-cam;if(y<-20||y>H)continue;
     if(FX)FX.tile(ctx,p.x,y,p.w,12,'#ff8a65',4);else{ctx.fillStyle='#ff8a65';ctx.fillRect(p.x,y,p.w,12);}}
-  // lava
+  // Highlight the platforms available for the next left or right jump.
+ if(pl&&pl.on&&!ended){for(const dir of [-1,1]){const p=chooseVolcanoTarget(dir);if(p){ctx.save();ctx.strokeStyle=dir<0?'#5ef2e0':'#ffe66d';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(p.x,p.y-cam-2);ctx.lineTo(p.x+p.w,p.y-cam-2);ctx.stroke();ctx.fillStyle=ctx.strokeStyle;ctx.font='bold 11px sans-serif';ctx.textAlign='center';ctx.fillText(dir<0?'◀ 左':'右 ▶',p.x+p.w/2,p.y-cam-8);ctx.restore();}}}
+ // lava
   const lg=ctx.createLinearGradient(0,lavaY,0,H);lg.addColorStop(0,'#ff6d00');lg.addColorStop(1,'#b71c1c');
   ctx.fillStyle=lg;ctx.fillRect(0,Math.max(0,lavaY),W,H);
   for(const r of rocks){if(FX)UI.sprites.boulder(ctx,r.x,r.y-cam,r.r);else{ctx.fillStyle='#5d4037';ctx.beginPath();ctx.arc(r.x,r.y-cam,r.r,0,7);ctx.fill();}}
@@ -2468,7 +2597,7 @@ function draw(){
 }
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}
 addEventListener('resize',layout);layout();
-Kit.init({id:'volcano',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,start:i=>{upd._rise=0;upd.lavaW=null;start(i);},stop:()=>{ended=true;},pause:()=>{},
+Kit.init({id:'volcano',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,start:i=>{upd._rise=0;upd.lavaW=null;start(i);},stop:()=>{ended=true;},pause:()=>clearVolcanoInput(),
   note:()=>'左右点跳登上平台，逃离上涨熔岩',
   tut:[['起跳','点左半屏向左跳，右半屏向右跳。','🌋'],
        ['平台','落到橙色跳台上可再跳。','🟧'],
@@ -2478,6 +2607,7 @@ Kit.init({id:'volcano',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,star
        {k:'shield',ic:'🛡️',name:'护盾',desc:'概率免伤',max:2,cost:l=>30+l*32},
        {k:'life',ic:'❤️',name:'额外命',desc:'+1 命',max:2,cost:l=>34+l*36,stars:5}]});
 window.__T.state=()=>({height,need,lives,ended,lavaY});
+window.__T.debug=()=>({pl:pl&&{x:pl.x,y:pl.y,vx:pl.vx,vy:pl.vy,on:pl.on,support:!!pl.support,sx:pl.support?pl.support.x:null,sw:pl.support?pl.support.w:null,sy:pl.support?pl.support.y:null},cam,plats:plats&&plats.map(p=>({x:p.x,y:p.y,w:p.w}))});
 $('spdBtn').onclick=()=>{fast=fast===1?2:1;$('spdBtn').textContent=fast+'×';};
 window.__T.fast=k=>{fast=k;};
 window.__T.cheatWin=()=>{height=need;endLv(true);};
