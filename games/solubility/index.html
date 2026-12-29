@@ -2238,8 +2238,8 @@ body:not(.practice) #swapTask,.practice .stat span:has(:is(#timeT,#lifeT,#shotT,
   <div class="subbar"><span id="goalLbl">目标</span><div class="prog"><i id="progI"></i></div><span id="infoT"></span></div>
   <div class="stagebox" id="box"><canvas id="cv"></canvas></div>
   <div class="labctl">
-    <button class="btn ghost" id="btnCool" type="button">❄️-10°</button>
-    <button class="btn ghost" id="btnHeat" type="button">🔥+10°</button>
+    <button class="btn ghost" id="btnCool" type="button">❄️−1℃</button>
+    <button class="btn ghost" id="btnHeat" type="button">🔥＋1℃</button>
     <button class="btn ghost" id="btnSub" type="button">🥄-15g</button>
     <button class="btn ghost" id="btnAdd" type="button">➕+15g</button>
     <button class="btn" id="btnLock" type="button">✅锁定</button>
@@ -2396,97 +2396,68 @@ const W=360,H=400;
 const cv=$('cv'),ctx=cv.getContext('2d');
 if(FX)FX.hidpi(cv,ctx,W,H);else{cv.width=W;cv.height=H;}
 
-// 三种典型溶质溶解度曲线（纵轴 0..220g / 100g水，横轴 10..90℃）
+// 10–90°C 典型溶解度近似值，单位 g / 100 g 水。曲线在表列温度间线性插值。
+// 氢氧化钙参考 IUPAC 溶解度数据系列 52 与 PubChem，教学显示精确到 0.01 g。
 const SOLUTES={
-  KNO3:{
-    name:'硝酸钾 KNO₃',short:'KNO₃',color:'#ffd54f',ion:'#ffe082',
-    desc:'陡升型（降温结晶）',
-    S:t=>Math.round(14+1.35*t+0.013*t*t) // 20℃->46g, 50℃->114g, 70℃->172g
-  },
-  NaCl:{
-    name:'氯化钠 NaCl',short:'NaCl',color:'#4fc3f7',ion:'#b3e5fc',
-    desc:'平缓型（蒸发结晶）',
-    S:t=>Math.round(35+0.05*t) // 20℃->36g, 60℃->38g, 80℃->39g
-  },
-  CaOH2:{
-    name:'熟石灰/硫酸铈',short:'Ca(OH)₂*',color:'#ff8a65',ion:'#ffccbc',
-    desc:'逆溶解型（升温析出）',
-    S:t=>Math.round(168-1.45*t) // 20℃->139g, 50℃->96g, 80℃->52g
-  }
+  KNO3:{name:'硝酸钾 KNO₃',color:'#ffd54f',ion:'#ffe082',
+    values:[20.9,31.6,45.8,63.9,85.5,110,138,169,202]},
+  NaCl:{name:'氯化钠 NaCl',color:'#4fc3f7',ion:'#b3e5fc',
+    values:[35.8,35.9,36.1,36.4,36.7,37.0,37.5,38.0,38.5]},
+  CaOH2:{name:'氢氧化钙 Ca(OH)₂',color:'#ffab91',ion:'#ffccbc',
+    values:[.174,.160,.147,.134,.123,.112,.104,.095,.089]}
 };
-
-// 15 关实验任务设计（每关含 1~3 个实验订单：指定溶质、目标温度 t、目标加料质量 m、任务说明）
+function precision(sol){return sol==='CaOH2'?100:1;}
+function massRound(m,sol){const scale=precision(sol);return Math.round(m*scale)/scale;}
+function solubility(sol,t){
+  const values=SOLUTES[sol].values,k=Math.max(0,Math.min(8,(t-10)/10)),i=Math.min(7,Math.floor(k));
+  return values[i]+(values[i+1]-values[i])*(k-i);
+}
+function capacity(sol,t){return massRound(solubility(sol,t),sol);}
+function order(sol,t,tag,m=capacity(sol,t),kind='saturated'){return {sol,t,m,kind,tag};}
+function crystal(sol,t,m,tag){return order(sol,t,tag,m,'solid');}
+function dissolved(sol,t,m,tag){return order(sol,t,tag,m,'dissolved');}
 const LV=[
-  {time:50,orders:[{sol:'KNO3',t:40,m:89,tag:'配制 40℃ KNO₃ 恰饱和溶液'}]},
-  {time:50,orders:[{sol:'NaCl',t:60,m:38,tag:'配制 60℃ NaCl 恰饱和溶液'}]},
-  {time:52,orders:[
-    {sol:'KNO3',t:60,m:142,tag:'升温至 60℃ 溶解全部 142g KNO₃'},
-    {sol:'KNO3',t:20,m:142,tag:'降温至 20℃ 结晶析出 ≥95g KNO₃'}
-  ]},
-  {time:54,orders:[
-    {sol:'CaOH2',t:20,m:139,tag:'低温 20℃ 溶解 139g 逆溶解溶质'},
-    {sol:'CaOH2',t:70,m:139,tag:'升温至 70℃ 促使其析出 ≥70g 晶体'}
-  ]},
-  {boss:{name:'结晶狂潮',time:60,drift:5.5,orders:[
-    {sol:'KNO3',t:70,m:172,tag:'高温配制 70℃ KNO₃ 饱和液'},
-    {sol:'KNO3',t:20,m:172,tag:'急冷至 20℃ 析出 126g KNO₃ 晶体'},
-    {sol:'NaCl',t:50,m:38,tag:'恒温 50℃ 精准配制 NaCl 饱和液'}
-  ]}},
-  {time:54,orders:[
-    {sol:'KNO3',t:30,m:66,tag:'配制 30℃ KNO₃ 恰饱和溶液'},
-    {sol:'CaOH2',t:30,m:125,tag:'找准 30℃ 两条曲线交点附近状态'}
-  ]},
-  {time:54,orders:[
-    {sol:'NaCl',t:20,m:80,tag:'20℃ 加入 80g NaCl 观察未溶沉淀'},
-    {sol:'KNO3',t:50,m:80,tag:'50℃ 下 80g KNO₃ 完全溶解不饱和'}
-  ]},
-  {time:56,orders:[
-    {sol:'CaOH2',t:40,m:110,tag:'配制 40℃ 逆溶解恰饱和溶液'},
-    {sol:'CaOH2',t:80,m:110,tag:'升温至 80℃ 触发热结晶析出'}
-  ]},
-  {time:60,orders:[
-    {sol:'KNO3',t:80,m:205,tag:'80℃ 高浓 KNO₃ 恰饱和溶液'},
-    {sol:'KNO3',t:30,m:205,tag:'降温至 30℃ 提纯析出 139g 晶体'},
-    {sol:'NaCl',t:30,m:37,tag:'30℃ 母液保留可溶 NaCl'}
-  ]},
-  {boss:{name:'混盐提纯王',time:65,drift:7.0,orders:[
-    {sol:'KNO3',t:75,m:188,tag:'75℃ 高温全溶粗盐样品'},
-    {sol:'KNO3',t:15,m:188,tag:'15℃ 冰浴重结晶析出高纯 KNO₃'},
-    {sol:'CaOH2',t:65,m:74,tag:'65℃ 逆溶解饱和点精准锁定'}
-  ]}},
-  {time:58,orders:[
-    {sol:'KNO3',t:45,m:101,tag:'45℃ KNO₃ 恰饱和点'},
-    {sol:'CaOH2',t:45,m:103,tag:'45℃ 双曲交汇等溶解度点！'},
-    {sol:'NaCl',t:45,m:37,tag:'45℃ NaCl 饱和基准点'}
-  ]},
-  {time:58,orders:[
-    {sol:'KNO3',t:65,m:157,tag:'65℃ 饱和 KNO₃ 溶液'},
-    {sol:'KNO3',t:25,m:157,tag:'降温至 25℃ 结晶析出 101g'},
-    {sol:'CaOH2',t:25,m:132,tag:'25℃ 低温饱和逆溶解液'}
-  ]},
-  {time:60,orders:[
-    {sol:'NaCl',t:80,m:90,tag:'80℃ 过量 NaCl 析出 51g 晶体'},
-    {sol:'KNO3',t:55,m:128,tag:'55℃ KNO₃ 恰饱和点'},
-    {sol:'CaOH2',t:75,m:140,tag:'75℃ 升温结晶析出 81g'}
-  ]},
-  {time:60,orders:[
-    {sol:'KNO3',t:70,m:195,tag:'70℃ 过饱和析出 23g KNO₃'},
-    {sol:'KNO3',t:80,m:195,tag:'升温至 80℃ 使晶体恰好全溶'},
-    {sol:'KNO3',t:20,m:195,tag:'骤冷至 20℃ 收获 149g 结晶'}
-  ]},
-  {boss:{name:'炼金饱和兽',time:68,drift:8.5,orders:[
-    {sol:'KNO3',t:80,m:205,tag:'阶段一：80℃ 极限饱和 KNO₃'},
-    {sol:'CaOH2',t:45,m:103,tag:'阶段二：45℃ 黄金交点精准配制'},
-    {sol:'KNO3',t:15,m:205,tag:'阶段三：15℃ 终极冰晶大析出！'}
-  ]}}
+ {time:50,orders:[order('KNO3',40,'配制 40℃ 硝酸钾饱和液')]},
+ {time:50,orders:[order('NaCl',60,'配制 60℃ 氯化钠饱和液')]},
+ {time:52,orders:[order('KNO3',60,'升温配制硝酸钾饱和液'),crystal('KNO3',20,110,'保持加料量，降温析晶')]},
+ {time:54,orders:[order('CaOH2',20,'配制 20℃ 氢氧化钙饱和液'),crystal('CaOH2',70,.16,'保持加料量，升温析晶')]},
+ {boss:{name:'结晶狂潮',time:60,drift:1.6,orders:[
+   order('KNO3',70,'高温配制硝酸钾饱和液'),crystal('KNO3',20,138,'冷却硝酸钾溶液观察结晶'),
+   order('NaCl',50,'恒温配制氯化钠饱和液')]}},
+ {time:54,orders:[order('KNO3',30,'配制 30℃ 硝酸钾饱和液'),order('CaOH2',30,'比较同温下的两种溶解度')]},
+ {time:54,orders:[crystal('NaCl',20,80,'超量加入氯化钠，观察固体'),dissolved('KNO3',50,70,'验证硝酸钾全部溶解')]},
+ {time:56,orders:[order('CaOH2',40,'配制 40℃ 氢氧化钙饱和液'),crystal('CaOH2',80,.13,'保留加料量，升温析出固体')]},
+ {time:60,orders:[
+   order('KNO3',80,'配制高温硝酸钾饱和液'),crystal('KNO3',30,169,'降温析出硝酸钾晶体'),
+   order('NaCl',30,'对照同温度的氯化钠饱和液')]},
+ {boss:{name:'冷却结晶',time:65,drift:1.8,orders:[
+   dissolved('KNO3',75,150,'升温至硝酸钾完全溶解'),crystal('KNO3',15,150,'同样的加料量在低温析晶'),
+   order('CaOH2',65,'观察氢氧化钙的饱和点')]}},
+ {time:58,orders:[order('KNO3',45,'45℃ 硝酸钾饱和点'),order('CaOH2',45,'45℃ 氢氧化钙饱和点'),order('NaCl',45,'45℃ 氯化钠饱和点')]},
+ {time:58,orders:[
+   order('KNO3',65,'配制高温硝酸钾饱和液'),crystal('KNO3',25,124,'保持加料量，观察降温析晶'),
+   order('CaOH2',25,'配制低温氢氧化钙饱和液')]},
+ {time:60,orders:[
+   crystal('NaCl',80,90,'加料超过氯化钠溶解上限'),order('KNO3',55,'找到硝酸钾饱和点'),
+   crystal('CaOH2',75,.15,'观察高温氢氧化钙固体')]},
+ {time:60,orders:[
+   crystal('KNO3',70,160,'观察未溶的硝酸钾'),dissolved('KNO3',80,160,'保留加料量，升温使固体全溶'),
+   crystal('KNO3',20,160,'再次降温，观察大量晶体')]},
+ {boss:{name:'炼金饱和兽',time:68,drift:2,orders:[
+   order('KNO3',80,'配制高温硝酸钾饱和液'),order('CaOH2',45,'比较氢氧化钙的饱和点'),
+   crystal('KNO3',15,169,'模拟同质量硝酸钾低温析晶')]}}
 ];
-
-// 图表坐标系范围 (x: 42..342 => T: 10..90℃; y: 24..186 => m: 220..0g)
 const GX=44,GY=24,GW=298,GH=160;
+function maxMass(){return curOrd?.sol==='CaOH2'?.25:220;}
 function tToX(t){return GX+(t-10)/80*GW;}
-function mToY(m){return GY+GH-(m/220)*GH;}
+function mToY(m){return GY+GH-m/maxMass()*GH;}
 function xToT(x){return Math.max(10,Math.min(90,Math.round(10+(x-GX)/GW*80)));}
-function yToM(y){return Math.max(10,Math.min(215,Math.round((GY+GH-y)/GH*220)));}
+function yToM(y){return massRound(Math.max(0,Math.min(maxMass(),(GY+GH-y)/GH*maxMass())),curOrd.sol);}
+function massText(m){return m.toFixed(curOrd.sol==='CaOH2'?2:0)+' g';}
+function sample(){
+  const t=Math.round(curT),m=massRound(curM,curOrd.sol),sat=capacity(curOrd.sol,t);
+  return {t,m,sat,solid:massRound(Math.max(0,m-sat),curOrd.sol),dissolved:Math.min(m,sat)};
+}
 
 let L,boss,lives,score,ended,raf=0,last=0,fast=1,timeLeft;
 let ordIdx,needOrd,curOrd,curT,curM,sparks=[],ions=[],dragging=false,tAnim=0;
@@ -2509,29 +2480,33 @@ function start(i){
 
 function loadOrder(idx){
   const cfg=L.boss||L;
+  const previous=idx>0?cfg.orders[idx-1]:null;
   ordIdx=idx;
   curOrd=cfg.orders[idx];
-  // 初始位置与目标拉开一定距离，让玩家动手调节
-  curT=curOrd.t>50?25:70;
-  curM=curOrd.m>110?50:150;
+  if(previous?.sol!==curOrd.sol){
+    curT=curOrd.t>50?25:70;
+    curM=massRound(maxMass()*.25,curOrd.sol);
+  }
+  const change=massText(1/precision(curOrd.sol));
+  $('btnSub').textContent='−'+change;$('btnAdd').textContent='＋'+change;
   if(idx>0){
     Kit.sfx('good');
-    Kit.toast('🧪 下一项实验：'+curOrd.tag,1300);
+    Kit.toast('下一项实验 '+curOrd.tag,1300);
   }
 }
-
-function tolT(){return 6+Kit.up('hint')*3;}
-function tolM(){return 12+Kit.up('hint')*6;}
-
+function tolT(){return 2+Kit.up('hint');}
+function tolM(){return curOrd.sol==='CaOH2'?.01:2+Kit.up('hint');}
 function isReady(){
   if(!curOrd)return false;
-  return Math.abs(curT-curOrd.t)<=tolT()&&Math.abs(curM-curOrd.m)<=tolM();
+  const {t,m,sat}=sample();
+  if(Math.abs(t-curOrd.t)>tolT())return false;
+  if(curOrd.kind==='saturated')return m===sat;
+  if(Math.abs(m-curOrd.m)>tolM()+1e-9)return false;
+  return curOrd.kind==='solid'?m>sat:m<sat;
 }
-
 function lockOrder(){
   if(Kit.state!=='play'||ended||!curOrd)return;
   if(isReady()){
-    curT=curOrd.t;curM=curOrd.m;
     score+=35;
     if(FX){
       FX.burst(sparks,tToX(curT),mToY(curM),'#33e1a0',16);
@@ -2549,7 +2524,7 @@ function lockOrder(){
     Kit.sfx('bad');
     Kit.vibrate(45);
     if(FX)FX.burst(sparks,tToX(curT),mToY(curM),'#ff5252',10);
-    Kit.toast('⚠️ 未进绿色靶心（目标 '+curOrd.t+'℃ / '+curOrd.m+'g）！-1❤️',1200);
+    Kit.toast('未达订单温度或溶解状态',1200);
     if(lives<=0)return endLv(false,'实验配制失误过多');
     hud();
   }
@@ -2560,14 +2535,14 @@ function useHint(){
   curT=curOrd.t;
   curM=curOrd.m;
   Kit.sfx('coin');
-  Kit.toast('💡 已自动调平至目标点，点击「✅锁定」或直接过检！',1100);
-  lockOrder();
+  Kit.toast('已将样本调至参考设置，确认读数后再提交',1100);
+  hud();
 }
 
-$('btnCool').addEventListener('click',()=>{if(Kit.state!=='play'||ended)return;curT=Math.max(10,curT-10);Kit.sfx('tap');hud();});
-$('btnHeat').addEventListener('click',()=>{if(Kit.state!=='play'||ended)return;curT=Math.min(90,curT+10);Kit.sfx('tap');hud();});
-$('btnSub').addEventListener('click',()=>{if(Kit.state!=='play'||ended)return;curM=Math.max(10,curM-15);Kit.sfx('tap');hud();});
-$('btnAdd').addEventListener('click',()=>{if(Kit.state!=='play'||ended)return;curM=Math.min(215,curM+15);Kit.sfx('tap');hud();});
+$('btnCool').addEventListener('click',()=>{if(Kit.state!=='play'||ended)return;curT=Math.max(10,Math.round(curT)-1);Kit.sfx('tap');hud();});
+$('btnHeat').addEventListener('click',()=>{if(Kit.state!=='play'||ended)return;curT=Math.min(90,Math.round(curT)+1);Kit.sfx('tap');hud();});
+$('btnSub').addEventListener('click',()=>{if(Kit.state!=='play'||ended)return;curM=massRound(Math.max(0,curM-1/precision(curOrd.sol)),curOrd.sol);Kit.sfx('tap');hud();});
+$('btnAdd').addEventListener('click',()=>{if(Kit.state!=='play'||ended)return;curM=massRound(Math.min(maxMass(),curM+1/precision(curOrd.sol)),curOrd.sol);Kit.sfx('tap');hud();});
 $('btnLock').addEventListener('click',lockOrder);
 $('btnHint').addEventListener('click',useHint);
 
@@ -2588,12 +2563,6 @@ cv.addEventListener('pointerdown',e=>{
     dragging=true;
     curT=xToT(p.x);
     curM=yToM(p.y);
-    Kit.sfx('tap');
-    hud();
-  }else if(p.x<170){
-    // 点击烧杯左半降温、右半升温，上半加溶质、下半减溶质
-    if(p.y<295)curM=Math.min(215,curM+12);
-    else curT=p.x<88?Math.max(10,curT-8):Math.min(90,curT+8);
     Kit.sfx('tap');
     hud();
   }
@@ -2639,7 +2608,7 @@ function hud(){
   $('progI').style.width=Math.min(100,ordIdx/Math.max(1,needOrd)*100)+'%';
   $('infoT').textContent=(Kit.practice?'自由练习':'⏱'+Math.ceil(timeLeft))+'s';
   if(curOrd){
-    $('hint').textContent=isReady()?'✅ 已进入靶心范围！快点「✅锁定」完成配制':'🎯 任务：'+curOrd.tag+'（目标 '+curOrd.t+'℃, '+curOrd.m+'g）';
+    $('hint').textContent=isReady()?'可提交 · 样本符合订单':'目标 '+curOrd.t+'℃ · '+curOrd.tag;
   }
 }
 
@@ -2677,14 +2646,16 @@ function drawGraph(){
     ctx.fillText(t+'℃',x,GY+GH+11);
   }
   ctx.textAlign='right';
-  for(let m=0;m<=200;m+=50){
+  for(let i=0;i<=5;i++){
+    const m=i*maxMass()/5;
     const y=mToY(m);
     ctx.beginPath();ctx.moveTo(GX,y);ctx.lineTo(GX+GW,y);ctx.stroke();
-    ctx.fillText(m+'g',GX-4,y+3);
+    ctx.fillText(curOrd.sol==='CaOH2'?m.toFixed(2):m,GX-4,y+3);
   }
 
   // 绘制三条溶解度曲线（当前溶质高亮，其余两条半透明对照）
   for(const k of Object.keys(SOLUTES)){
+    if((k==='CaOH2')!==(curOrd.sol==='CaOH2'))continue;
     const s=SOLUTES[k];
     const active=curOrd&&curOrd.sol===k;
     ctx.save();
@@ -2694,7 +2665,7 @@ function drawGraph(){
     if(!active)ctx.setLineDash([4,4]);
     ctx.beginPath();
     for(let t=10;t<=90;t+=2){
-      const x=tToX(t),y=mToY(s.S(t));
+      const x=tToX(t),y=mToY(solubility(k,t));
       if(t===10)ctx.moveTo(x,y);else ctx.lineTo(x,y);
     }
     ctx.stroke();
@@ -2705,7 +2676,7 @@ function drawGraph(){
 
   // 目标靶心区域
   const tx=tToX(curOrd.t),ty=mToY(curOrd.m);
-  const rx=(tolT()/80)*GW,ry=(tolM()/220)*GH;
+  const rx=(tolT()/80)*GW,ry=Math.max(4,(tolM()/maxMass())*GH);
   const ready=isReady();
   ctx.save();
   ctx.fillStyle=ready?'rgba(51,225,160,0.28)':'rgba(255,213,79,0.18)';
@@ -2741,16 +2712,13 @@ function drawGraph(){
   ctx.fillStyle=sol.color;
   ctx.font='bold 11px sans-serif';
   ctx.textAlign='left';
-  ctx.fillText('📈 '+sol.name+' · '+sol.desc,GX+4,GY-6);
+  ctx.fillText(sol.name+' · g / 100 g 水',GX+4,GY-6);
 }
 
 function drawBeakerAndOrder(){
   if(!curOrd)return;
   const sol=SOLUTES[curOrd.sol];
-  const T=Math.round(curT),M=Math.round(curM);
-  const sat=sol.S(T);
-  const diss=Math.min(M,sat);
-  const cry=Math.max(0,M-sat);
+  const {t:T,m:M,sat,dissolved:diss,solid:cry}=sample();
 
   // 左侧烧杯实验台卡片
   if(FX)FX.tile(ctx,10,206,154,184,'#102840',14);
@@ -2765,7 +2733,7 @@ function drawBeakerAndOrder(){
   ctx.fillRect(bx+3,by+24,bw-6,bh-26);
 
   // 游离溶解离子
-  const ionCnt=Math.min(18,Math.max(3,Math.round(diss/12)));
+  const ionCnt=Math.min(18,Math.ceil(15*diss/maxMass()));
   for(let i=0;i<ionCnt;i++){
     const io=ions[i];
     const ix=bx+8+io.rx*(bw-16);
@@ -2776,7 +2744,7 @@ function drawBeakerAndOrder(){
 
   // 底部未溶析出晶体堆
   if(cry>0){
-    const cCount=Math.min(28,Math.ceil(cry/4));
+    const cCount=Math.min(28,Math.ceil(35*cry/maxMass()));
     ctx.fillStyle=sol.color;
     for(let i=0;i<cCount;i++){
       const row=Math.floor(i/9);
@@ -2803,7 +2771,7 @@ function drawBeakerAndOrder(){
   ctx.fillText('🧪 100g水 · '+T+'℃',bx+bw/2,224);
   ctx.font='11px sans-serif';
   ctx.fillStyle=cry>0?'#ffd54f':'#a6c7cf';
-  ctx.fillText(cry>0?'析出晶体: '+cry+'g':'全部溶解 (无晶体)',bx+bw/2,380);
+  ctx.fillText(cry>0?'固体 '+massText(cry):M===sat?'恰好饱和 · 无固体':'未饱和 · 无固体',bx+bw/2,380);
 
   // 右侧实验订单面板
   if(FX)FX.tile(ctx,172,206,178,184,'#102840',14);
@@ -2824,18 +2792,18 @@ function drawBeakerAndOrder(){
   ctx.fillStyle='#9fd0f0';
   ctx.font='11px sans-serif';
   ctx.fillText('🎯 目标温度: '+curOrd.t+'℃  (当前 '+T+'℃)',182,284);
-  ctx.fillText('🎯 目标溶质: '+curOrd.m+'g  (当前 '+M+'g)',182,302);
-  ctx.fillText('📊 当前溶解度 S('+T+'℃) = '+sat+'g',182,320);
-  ctx.fillText('💧 已溶 '+diss+'g / 析出 '+cry+'g',182,336);
+  ctx.fillText('加料 '+massText(M)+' / 参考 '+massText(curOrd.m),182,302);
+  ctx.fillText(T+'℃ 溶解上限 '+massText(sat),182,320);
+  ctx.fillText('已溶 '+massText(diss)+' · 固体 '+massText(cry),182,336);
 
   // 状态指示牌
   const ready=isReady();
   if(FX)FX.tile(ctx,182,346,158,34,ready?'#00c853':'#1c3b57',10);
   else{ctx.fillStyle=ready?'#00c853':'#1c3b57';ctx.fillRect(182,346,158,34);}
-  ctx.fillStyle='#ffffff';
+  ctx.fillStyle=ready?'#062717':'#fff';
   ctx.font='bold 12px sans-serif';
   ctx.textAlign='center';
-  ctx.fillText(ready?'✅ 达标！点击锁定提交':'⏳ 拖动曲线圆点进靶心',261,367);
+  ctx.fillText(ready?'样本达标 · 提交读数':'调整温度和加料质量',261,367);
 }
 
 function draw(){
@@ -2869,9 +2837,9 @@ Kit.init({
   pause:()=>{},
   note:()=>'在溶解度曲线上拖动圆点（或用按钮）调至目标温度与克数并锁定',
   tut:[
-    ['溶解度曲线','曲线表示不同温度下 100g 水最多能溶解的克数。在曲线上方的点会析出未溶晶体！','📈'],
+    ['溶解度曲线','曲线表示不同温度下 100g 水最多能溶解的克数。曲线上是饱和状态，曲线上方代表有固体未溶或已析出。氢氧化钙使用单独放大的纵轴。','📈'],
     ['三种溶质','KNO₃ 随升温陡增（适合降温结晶），NaCl 平缓，熟石灰随升温反而降低！','🧪'],
-    ['调节与锁定','直接拖动曲线图上的圆点（或点下方温度/克数按钮）进入绿色靶心，点「✅锁定」完成订单。','🎯'],
+    ['调节与锁定','直接拖动曲线图上的圆点（或点下方温度/克数按钮）调整后检查烧杯读数。饱和任务的加料量要等于当前温度下的溶解上限，再点锁定。','🎯'],
     ['首领温漂','第 5/10/15 关存在环境温度漂移，升级恒温水浴与精密量筒助你稳稳拿下三星！','👑']
   ],
   ups:[
@@ -2881,7 +2849,7 @@ Kit.init({
   ]
 });
 
-window.__T.state=()=>({ordIdx,needOrd,curT:Math.round(curT),curM:Math.round(curM),ready:isReady(),lives,ended,timeLeft:timeLeft|0});
+window.__T.state=()=>({ordIdx,needOrd,curT:Math.round(curT),curM,ready:isReady(),lives,ended,timeLeft:timeLeft|0});
 window.__T.fast=k=>{fast=k;};
 window.__T.cheatWin=()=>{ordIdx=needOrd;endLv(true);};
 window.__T.solve=()=>{

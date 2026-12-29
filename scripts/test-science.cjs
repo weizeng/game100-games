@@ -7,6 +7,230 @@ const { chromium } = require("playwright");
 const { enterGame } = require("./browser-game-flow.cjs");
 
 const cases = {
+  cellstruct: () => {
+    for(let i=0;i<LV.length;i++){
+      __T.kit.go(i);
+      const seen=new Set(orgs.map(o=>o.id));
+      if(seen.size!==orgs.length||(!boss&&orgs.filter(o=>!o.decoy).length!==L.n))return "关卡 "+(i+1)+" 细胞器不全";
+      const total=boss?boss.hp:L.n;
+      for(let step=0;step<total;step++){
+        const oldRandom=Math.random;
+        Math.random=()=>0;
+        try{upd(.033);}finally{Math.random=oldRandom;}
+        if(!target||target.eaten||target.decoy||target.done||!orgs.includes(target))return "询问了不可点选的目标";
+        const wanted=target;
+        __T.tapOrg(wanted.id);
+        const solution=[...document.querySelectorAll("#quiz button")].find(button=>button.textContent===wanted.fn);
+        if(!solution)return "没有正确答案";
+        solution.click();
+      }
+      if(!ended)return "关卡 "+(i+1)+" 无法完成";
+    }
+  },
+  photosynthesis: () => {
+    const originalRandom=Math.random;
+    try{
+      for(const [i,rule] of LV.entries()){
+        for(let lock=0;lock<Math.max(1,rule.lock||0);lock++){
+          let random=[(lock+.001)/Math.max(1,rule.lock||0),0];
+          Math.random=()=>random.shift()??.999;
+          __T.kit.go(i);
+          for(const [id,value] of [["lightR",100],["co2R",100],["tempR",25],["h2oR",100]]){
+            const input=$(id);
+            if(input.disabled)continue;
+            input.value=value;input.dispatchEvent(new Event("input"));
+          }
+          for(let step=0;step<600&&!ended;step++){
+            upd(.033);
+            if(!ended&&+$("goalT").textContent.match(/速率 (\d+)/)[1]!==rate())return "画面与实际速率不一致";
+          }
+          if(!ended||score===0||(boss&&boss.hp>0))return "最低锁定值无法完成第 "+(i+1)+" 关";
+        }
+      }
+    }finally{Math.random=originalRandom;}
+  },
+  fruitbattery: () => {
+    for(const [i,entry] of LV.entries()){
+      __T.kit.go(i);
+      const max=(entry.boss||entry).maxN;
+      let viable=false;
+      for(let a=0;a<FRUITS.length;a++)for(let b=0;b<ELECS.length;b++)for(let c=1;c<=max;c++){
+        fruit=a;elec=b;n=c;calc();
+        if(canPower())viable=true;
+      }
+      if(!viable)return "无升级时第 "+(i+1)+" 关无解";
+      $("fruitRow").firstElementChild.click();$("elecRow").firstElementChild.click();
+      for(let j=1;j<max;j++)$("addBtn").click();
+      $("lightBtn").click();
+      if(!ended)return "最佳电池组合无法通过第 "+(i+1)+" 关";
+    }
+  },
+  bridgeload: () => {
+    for(let level=1;level<=TOTAL;level++){
+      __T.go(level);
+      let playable=false;
+      for(let mask=0;mask<(1<<slots.length)&&!playable;mask++){
+        piers=slots.filter((_,i)=>mask&(1<<i));
+        if(piers.length>avail)continue;
+        for(const material of MEMB){
+          if(!memOk(material))continue;
+          mem=material.id;
+          if(okF()){playable=true;break;}
+        }
+      }
+      if(!playable)return "无升级时第 "+level+" 关没有合规方案";
+      runConvoy();
+      for(let i=0;i<120&&state==="play";i++)update(.04);
+      if(state!=="over"||!prog.stars[level])return "合规构件没有通过第 "+level+" 关";
+    }
+  },
+  wavelab: () => {
+    const input=$("freq");
+    const fq=+input.step;
+    const choices=Array.from({length:1+Math.round((+input.max-input.min)/fq)},(_,i)=>+input.min+i*fq);
+    for(const [i,entry] of LV.entries()){
+      const config=entry.boss||entry;
+      for(const nominal of config.targets){
+        for(let tick=config.drift?-60:0;tick<=(config.drift?60:0);tick++){
+          const goal=nominal+tick/100;
+          if(!choices.some(f=>Math.abs(V/f-goal)<=config.tol))return "第 "+(i+1)+" 关有滑块不可达题";
+        }
+      }
+    }
+    __T.kit.go(3);ok=1;nextT();
+    input.value=(V/target).toFixed(2);$("btnFire").click();
+    if(ok!==2)return "第 4 关的 16 cm 目标仍不可提交";
+    const record=frequency=>{
+      input.value=frequency;sync();t=0;mode="trans";
+      const points=[],line=ctx.lineTo;
+      ctx.lineTo=function(x,y){points.push([x,y]);return line.call(this,x,y);};
+      try{draw();}finally{ctx.lineTo=line;}
+      return JSON.stringify(points);
+    };
+    if(record(1)===record(4))return "频率变化时横波空间形状没变";
+  },
+  friction: () => {
+    for(let i=0;i<LV.length;i++){
+      __T.kit.go(i);
+      const distances=MATS.map(surface=>{mat=surface;recalc();return motion.distance;});
+      if(distances.some((d,j)=>j>0&&d>=distances[j-1]))return "材料越粗糙却没有缩短滑行距离";
+    }
+    __T.kit.go(0);mat=MATS[0];recalc();
+    const expected=v0*v0/(2*G*mat.mu)*100;
+    $("pred").value=Math.round(expected);$("btnPred").click();$("btnRun").click();
+    for(let i=0;i<600&&running;i++)upd(.01);
+    if(lastDist===null||Math.abs(lastDist-expected)>.01)return "动画终点和判定距离不相同";
+  },
+  solubility: () => {
+    if(Math.abs(solubility("CaOH2",20)-.16)>1e-9||Math.abs(solubility("KNO3",20)-31.6)>.01)return "溶解度参照值错误";
+    __T.kit.go(1);curT=60;curM=26;
+    if(isReady())return "把未饱和氯化钠样本判为饱和";
+    for(let i=0;i<LV.length;i++){
+      __T.kit.go(i);
+      for(const entry of (L.boss||L).orders){
+        curT=entry.t;curM=entry.m;
+        if(!isReady())return "第 "+(i+1)+" 关订单无法满足";
+        lockOrder();
+      }
+      if(!ended)return "订单未结算";
+    }
+  },
+  metalreact: () => {
+    __T.kit.go(14);
+    for(const id of ["Cu","Ag"]){
+      sel=tubes.findIndex(t=>t.m.s===id);const tube=tubes[sel];
+      dropMetal();
+      if(tube.bub||!tube.reacted)return id+" 在稀盐酸中仍模拟放氢";
+    }
+    upd(.033);
+    if(bubbles.length)return "铜银反应生成了气泡";
+  },
+  digestion: () => {
+    __T.kit.go(13);
+    if(FOOD_PATH.map(i=>ST[i].n).join("→")!=="口腔→食道→胃→小肠→大肠→肛门")return "支线器官仍在食物路径";
+    for(let i=0;i<need&&!ended;i++){
+      const station=ST[order[cur]];
+      [...$("quiz").querySelectorAll("button")].find(b=>b.textContent===station.o[station.a]).click();
+    }
+    if(!ended)return "完整消化器官题组未结算";
+  },
+  mitosis: () => {
+    const segments=[],move=ctx.moveTo,line=ctx.lineTo;
+    ctx.moveTo=function(x,y){if(ctx.getLineDash().length)segments.push([x,y]);return move.call(this,x,y);};
+    ctx.lineTo=function(x,y){if(ctx.getLineDash().length)segments.push([x,y]);return line.call(this,x,y);};
+    try{drawPhase(1,180,150);}finally{ctx.moveTo=move;ctx.lineTo=line;}
+    if(segments.length!==2||segments[0][0]!==segments[1][0]||segments[0][1]===segments[1][1])return "中期赤道板方向错误";
+  },
+  ecobottle: () => {
+    __T.kit.go(0);plant=5;fish=1;snail=1;
+    const available=o2;$("bLamp").click();upd(.55);
+    if(oxygenFlux(1).production!==0||o2>=available)return "黑暗中植物仍在产氧";
+    $("bLamp").click();const dark=o2;upd(.55);
+    if(o2<=dark)return "亮灯后未显示正向产氧";
+  },
+  saltpan: () => {
+    area=300;day=1;Wt=100;S=30;C=0;wx[0]={t:25,w:4,r:0};applyMorning();
+    if(Wt!==0||S!==0||C!==30)return "蒸干后盐没有全部结晶";
+    Wt=25;settleSalt();
+    if(C+S!==30||S!==9)return "兑水后盐量不守恒或溶解上限错误";
+  },
+  crystal: () => {
+    if(!SYSTEMS.octa.formula.includes("12H₂O")||!SYSTEMS.mono.formula.includes("5H₂O")||LV.some(level=>level.name.includes("蓝铜矿")))return "仍有晶体化学式或矿物名称错误";
+    __T.kit.go(11);hud();
+    if(!$("hint").textContent.includes("类比"))return "金刚石玩法没有标注为类比";
+  },
+  electrolysis: () => {
+    __T.kit.go(10);
+    if(LV.flatMap(level=>(level.boss||level).orders).some(entry=>/g ?盐/.test(entry.tag)))return "订单仍把硫酸钠简称为盐";
+    if(!$("hint").textContent.includes("Na₂SO₄"))return "读数面板缺少电解质名称";
+  },
+  seriesparallel: () => {
+    __T.kit.go(2);bulbs.forEach((b,i)=>b.br=sol[i]);
+    $("chkBtn").click();check();
+    if(ri!==1||!$("chkBtn").disabled)return "同一配线可以反复计数";
+    update(.71);
+    if(settling>0||$("chkBtn").disabled)return "下一题生成后没有恢复按钮";
+  },
+  pulley: () => {
+    __T.kit.go(0);
+    setN(4);holding=true;upd(.5);holding=false;setN(1);
+    if(Math.abs(remainingRope()-(needH-lifted))>.001||Math.abs(pulled+remainingRope()-2.45)>.001)return "换挡后剩余绳长错误";
+  },
+  microscopelab: () => {
+    __T.kit.go(0);
+    const specimen=cells.find(c=>!c.target);
+    ox=specimen.x;oy=specimen.y;
+    const rect=cv.getBoundingClientRect(),capture=cv.setPointerCapture;
+    cv.setPointerCapture=()=>{};
+    const dispatch=(type,x,y)=>cv.dispatchEvent(new PointerEvent(type,{pointerId:21,pointerType:"touch",clientX:rect.left+x*rect.width/W,clientY:rect.top+y*rect.height/H}));
+    const before=lives;
+    let badDrag;
+    try{
+      dispatch("pointerdown",W/2,H/2);
+      dispatch("pointermove",W/2+32,H/2);
+      dispatch("pointerup",W/2+32,H/2);
+      badDrag=lives!==before||found!==0||ox===specimen.x;
+      ox=specimen.x+(W/2-3)/zoom;oy=specimen.y+(H/2-3)/zoom;
+      dispatch("pointerdown",3,3);dispatch("pointerup",3,3);
+    }finally{cv.setPointerCapture=capture;}
+    if(badDrag||lives!==before||found!==0)return "拖动或点圆形视野外的样本会判成答题";
+    const currentZoom=zoom,oldFocus=focus;$("focusBtn").click();
+    if(zoom!==currentZoom||focus===oldFocus)return "调焦仍和放大倍率绑定";
+  },
+  punnett: () => {
+    const [dominant,recessive]=phenotypeRatio(cross("AA","AA"),"a");
+    if(dominant!==0||recessive!==4||cross("Aa","Aa").join(",")!=="AA,Aa,Aa,aa")return "孟德尔棋盘基因型或替换显性规则错误";
+    __T.kit.go(4);
+    if(!q.dominant||q.dominant!==q.dominant.toLowerCase()||!q.opts.includes(q.correct))return "Boss 没按题目的显性规则生成答案";
+  },
+  heartpump: () => {
+    __T.kit.go(0);
+    const firstPositions=new Set();
+    for(let i=0;i<40;i++){showChoices();firstPositions.add(choices.indexOf(PATH[cur]));}
+    if(firstPositions.size<2||$("goalLbl").textContent===PATH[0].n)return "普通关仍把答案固定在首位或提示栏";
+    for(let i=0;i<need;i++)pick(PATH[i]);
+    if(!ended||need>=PATH.length)return "第一关没有作为局部血流路径结算";
+  },
   phtest: () => {
     if (typeof mixEqualVolumes !== "function") return "混合样本没有浓度计算";
     const x = mixEqualVolumes(2,4);

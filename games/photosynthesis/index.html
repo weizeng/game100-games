@@ -2420,21 +2420,43 @@ const LV=[
  {need:78,t:32,lock:2,drift:.35},{need:80,t:30,lock:3,drift:.4},{need:82,t:28,lock:3,drift:.4},{need:85,t:28,lock:3,drift:.45},
  {boss:{hp:8,name:'日食乌云王',t:75,need:55}}];
 let L,light=50,co2=50,temp=25,h2o=50,o2,need,lives,timeLeft,score,ended,raf=0,last=0,fast=1,sparks,boss,bossT,miss,locked,hold,bubbles;
-function rate(){const lightF=light/100,co2F=co2/100,h2oF=h2o/100;let tempF=1;if(temp<5||temp>45)tempF=0;else if(temp<15)tempF=(temp-5)/10;else if(temp>35)tempF=(45-temp)/10;else tempF=1;
-  const lim=Math.min(lightF,co2F,h2oF)*tempF;return Math.round(lim*100);}
+function factors(){
+  const tempF=Math.max(0,Math.min(1,(temp-5)/10,(45-temp)/10));
+  return [
+    {name:'光照',value:light*(1-(boss?.cover||0))},
+    {name:'CO₂',value:co2},
+    {name:'水分',value:h2o},
+    {name:'温度',value:tempF*100}
+  ];
+}
+function limitingFactor(){return factors().reduce((min,f)=>f.value<min.value?f:min);}
+function rate(){return Math.round(limitingFactor().value);}
 function sync(){$('lightR').value=light;$('co2R').value=co2;$('tempR').value=temp;$('h2oR').value=h2o;$('lightV').textContent=light;$('co2V').textContent=co2;$('tempV').textContent=temp+'℃';$('h2oV').textContent=h2o;
   [['lightR','light'],['co2R','co2'],['tempR','temp'],['h2oR','h2o']].forEach(([id,k])=>{$(id).disabled=locked===k;});}
 function start(i){L=LV[i];score=0;ended=false;lives=3+Kit.up('life');miss=0;sparks=[];o2=0;bubbles=[];hold=0;light=50;co2=50;temp=25;h2o=50;
-  boss=L.boss?{hp:L.boss.hp,max:L.boss.hp,name:L.boss.name,flash:0,cover:0}:null;bossT=boss?L.boss.t+Kit.up('time')*8:0;timeLeft=boss?0:L.t+Kit.up('time')*8;
-  need=boss?L.boss.need:L.need;locked=null;const locks=['light','co2','temp','h2o'];if(L.lock){locked=locks[(Math.random()*Math.min(L.lock,4))|0];
-    if(locked==='light')light=20+((Math.random()*50)|0);if(locked==='co2')co2=20+((Math.random()*50)|0);if(locked==='temp')temp=10+((Math.random()*30)|0);if(locked==='h2o')h2o=20+((Math.random()*50)|0);}
+  boss=L.boss?{hp:L.boss.hp,max:L.boss.hp,name:L.boss.name,flash:0,cover:.23,elapsed:0}:null;bossT=boss?L.boss.t+Kit.up('time')*8:0;timeLeft=boss?0:L.t+Kit.up('time')*8;
+  need=boss?L.boss.need:L.need;locked=null;
+  const locks=['light','co2','temp','h2o'];
+  if(L.lock){
+    locked=locks[Math.floor(Math.random()*L.lock)];
+    const min=need+2,max=Math.min(100,need+12);
+    const lockedLevel=min+Math.floor(Math.random()*(max-min+1));
+    if(locked==='light')light=lockedLevel;
+    if(locked==='co2')co2=lockedLevel;
+    if(locked==='temp')temp=18+Math.floor(Math.random()*15);
+    if(locked==='h2o')h2o=lockedLevel;
+  }
   $('taskT').textContent=(boss?'👑 冲破乌云：':'订单：')+'产氧速率 ≥ '+need+(locked?' · 🔒'+({light:'光照',co2:'CO₂',temp:'温度',h2o:'水分'}[locked])+'已锁定':'');
   sync();hud();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);if(i===0)setTimeout(()=>Kit.toast('速率由最短板决定'),200);}
 ['lightR','co2R','tempR','h2oR'].forEach(id=>{$(id).addEventListener('input',e=>{const v=+e.target.value;if(id==='lightR'&&locked!=='light')light=v;if(id==='co2R'&&locked!=='co2')co2=v;if(id==='tempR'&&locked!=='temp')temp=v;if(id==='h2oR'&&locked!=='h2o')h2o=v;sync();Kit.tone(400+v*3,.03,'sine',.03);});});
-function upd(dt){let r=rate();if(boss){boss.cover=0.3+0.5*(0.5+0.5*Math.sin(performance.now()/700));r=Math.round(r*(1-boss.cover*0.7));bossT-=dt;if(boss.flash>0)boss.flash-=dt;if(bossT<=0)return endLv(false,'植物黄了');}
+function upd(dt){
+  if(boss){boss.elapsed+=dt;boss.cover=.23+.1*Math.sin(boss.elapsed/1.15);bossT-=dt;if(boss.flash>0)boss.flash-=dt;if(bossT<=0)return endLv(false,'植物黄了');}
   if(L.drift&&Math.random()<L.drift*dt*2){const k=['light','co2','h2o'][(Math.random()*3)|0];if(k!==locked){if(k==='light')light=Math.max(0,Math.min(100,light+((Math.random()*20)|0)-10));
     if(k==='co2')co2=Math.max(0,Math.min(100,co2+((Math.random()*20)|0)-10));if(k==='h2o')h2o=Math.max(0,Math.min(100,h2o+((Math.random()*20)|0)-10));sync();}}
-  if(r>=need){hold+=dt;o2+=r*dt*.5;if(Math.random()<r*dt*.05)bubbles.push({x:80+Math.random()*200,y:180,v:30+Math.random()*40,a:1});
+  const r=rate();
+  o2+=r*dt*.5;
+  if(Math.random()<r*dt*.05)bubbles.push({x:80+Math.random()*200,y:180,v:30+Math.random()*40,a:1});
+  if(r>=need){hold+=dt;
     if(hold>1.2){score+=need*2+Math.round(boss?bossT:timeLeft);Kit.sfx('good');if(FX)FX.burst(sparks,W/2,140,'#8bc34a',18);
       if(boss){boss.hp--;boss.flash=.4;hold=0;need=L.boss.need+boss.max-boss.hp;$('taskT').textContent='👑 下一波 ≥ '+need;if(boss.hp<=0){score+=Math.round(bossT)*12;return endLv(true);}}
       else return endLv(true);}}
@@ -2444,11 +2466,10 @@ function upd(dt){let r=rate();if(boss){boss.cover=0.3+0.5*(0.5+0.5*Math.sin(perf
   hud();}
 function hud(){$('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('o2T').textContent=Math.round(o2);$('score').textContent=score;
   const r=rate();$('goalT').textContent='速率 '+r+' / '+need;$('progI').style.width=Math.min(100,r/need*100)+'%';
-  const lim=['光照','CO₂','水分','温度'][[light,co2,h2o,temp<15||temp>35?0:100].indexOf(Math.min(light,co2,h2o,temp<15||temp>35?0:100))];
-  $('infoT').textContent=(boss?'☁'+Math.round((boss.cover||0)*100)+'% ':'')+'限制:'+(hold>0?'✅':'最短板')+(boss?' ⏱'+Math.ceil(bossT):' ⏱'+Math.ceil(timeLeft));}
+  $('infoT').textContent=(boss?'☁'+Math.round(boss.cover*100)+'% ':'')+'限制 '+limitingFactor().name+(hold>0?' ✓':'')+(boss?' ⏱'+Math.ceil(bossT):' ⏱'+Math.ceil(timeLeft));}
 function endLv(won,why){if(ended)return;ended=true;if(won){const st=miss===0?3:miss<=1?2:1;Kit.afterRound(()=>Kit.win(st,score,boss?'驱散 '+boss.name+'！':'产氧达标，O₂≈'+Math.round(o2)),400);}else Kit.afterRound(()=>Kit.lose(why,score),350);}
 function frame(t){const dt=Math.min(.033,(t-last)/1000);last=t;if(Kit.state==='play'&&!ended)for(let k=0;k<fast;k++){if(!ended)upd(dt);}draw();raf=requestAnimationFrame(frame);}
-function draw(){/* ART DOM-1 */const day=light/100;FX?FX.stage(ctx,W,H,`rgb(${20+day*60},${40+day*80},${20+day*40})`,'#0a1808'):(ctx.fillStyle='#102010',ctx.fillRect(0,0,W,H));
+function draw(){/* ART DOM-1 */const day=factors()[0].value/100;FX?FX.stage(ctx,W,H,`rgb(${20+day*60},${40+day*80},${20+day*40})`,'#0a1808'):(ctx.fillStyle='#102010',ctx.fillRect(0,0,W,H));
   // sun
   ctx.globalAlpha=.3+day*.7;if(FX)FX.orb(ctx,300,50,20+day*15,'#ffd54f');else{ctx.fillStyle='#ffd54f';ctx.beginPath();ctx.arc(300,50,20+day*15,0,7);ctx.fill();}ctx.globalAlpha=1;
   if(boss){ctx.fillStyle=`rgba(40,40,60,${boss.cover||.4})`;ctx.beginPath();ctx.ellipse(W/2,40,140,30,0,0,7);ctx.fill();ctx.font='28px sans-serif';ctx.textAlign='center';ctx.fillText('☁️',W/2,45);}
@@ -2458,14 +2479,14 @@ function draw(){/* ART DOM-1 */const day=light/100;FX?FX.stage(ctx,W,H,`rgb(${20
   for(const b of bubbles){ctx.globalAlpha=b.a;ctx.fillStyle='#81d4fa';ctx.beginPath();ctx.arc(b.x,b.y,4,0,7);ctx.fill();ctx.globalAlpha=1;}
   // meters
   const r=rate();ctx.fillStyle='#fff';ctx.font='13px sans-serif';ctx.textAlign='center';ctx.fillText('产氧速率 '+r+(hold>0?' ✅ 保持中 '+hold.toFixed(1)+'s':''),W/2,24);
-  if(temp>40){ctx.fillStyle='#ef5350';ctx.fillText('⚠ 酶即将失活！',W/2,H-12);}
+  if(temp>40){ctx.fillStyle='#ef5350';ctx.fillText('⚠ 高温抑制产氧',W/2,H-12);}
   if(FX)FX.drawBurst(ctx,sparks);}
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}
 addEventListener('resize',layout);layout();
 Kit.init({id:'photosynthesis',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,start:start,stop:()=>{ended=true;},pause:()=>{},label:i=>String(i+1),
-  note:()=>'速率由光照/CO₂/水分/温度中的最短板决定',
-  tut:[['限制因素','四个滑条里最低的那个决定产氧速率。把短板补齐，速率≥订单并保持约 1 秒即过关。','☀️'],
-       ['温度','最佳约 15–35℃，太高酶失活速率归零。','🌡️'],
+  note:()=>'本实验的相对产氧速率由限制因素决定',
+  tut:[['限制因素','光照、二氧化碳、水分和温度都会限制产氧。把最限制产氧的条件调好，速率达标并保持约 1 秒。','☀️'],
+       ['温度','这株模拟植物在 15–35℃ 的温度影响最小。真实植物的适温随物种和环境变化。','🌡️'],
        ['锁定','有的关会锁死一个条件，只能调其它三个。','🔒'],
        ['乌云怪','首领遮挡光照，要在阴影下仍把速率拉上去连续冲破。','☁️']],
   ups:[{k:'life',ic:'❤️',name:'备用命',desc:'+1',max:2,cost:l=>30+l*35},{k:'time',ic:'⏱',name:'加时',desc:'+8 秒',max:2,cost:l=>30+l*35,stars:5}]});

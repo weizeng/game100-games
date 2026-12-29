@@ -2415,7 +2415,9 @@ const ORG=[
  {id:'cw',n:'细胞壁',ic:'🟤',fn:'支持保护细胞',plant:1,animal:0},
  {id:'mem',n:'细胞膜',ic:'🟡',fn:'控制物质进出',plant:1,animal:1},
  {id:'rib',n:'核糖体',ic:'⚪',fn:'合成蛋白质',plant:1,animal:1},
- {id:'gol',n:'高尔基体',ic:'🩷',fn:'加工运输蛋白质',plant:1,animal:1}];
+ {id:'gol',n:'高尔基体',ic:'🩷',fn:'加工运输蛋白质',plant:1,animal:1},
+ {id:'er',n:'内质网',ic:'〰️',fn:'参与合成、加工与运输蛋白质和脂质',plant:1,animal:1},
+ {id:'lys',n:'溶酶体',ic:'🟧',fn:'分解并回收细胞内的废物',plant:0,animal:1}];
 const LV=[
  {n:3,plant:1,decoy:0,t:70},{n:4,plant:1,decoy:1,t:70},{n:4,plant:0,decoy:1,t:65},{n:5,plant:1,decoy:2,t:65},
  {boss:{hp:5,name:'病毒核',t:60}},
@@ -2424,37 +2426,55 @@ const LV=[
  {n:6,plant:1,decoy:3,t:50},{n:7,plant:0,decoy:3,t:55},{n:7,plant:1,decoy:4,t:50},{n:8,plant:1,decoy:4,t:48},
  {boss:{hp:8,name:'超级病毒核',t:75}}];
 let L,orgs,ti,target,lives,timeLeft,score,ended,raf=0,last=0,fast=1,mode,picked,sparks,boss,bossT,miss,pulse;
-function place(list){const cx=W/2,cy=H/2;return list.map((o,i)=>{const a=-Math.PI/2+i*(Math.PI*2/list.length)+Math.random()*.2;const rad=60+Math.random()*50;return{...o,x:cx+Math.cos(a)*rad,y:cy+Math.sin(a)*rad*.85,r:22,flash:0,eaten:0};});}
+function shuffle(list){
+  const result=list.slice();
+  for(let i=result.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1));
+    [result[i],result[j]]=[result[j],result[i]];
+  }
+  return result;
+}
+function place(list){const cx=W/2,cy=H/2;return list.map((o,i)=>{const a=-Math.PI/2+i*(Math.PI*2/list.length)+Math.random()*.2;const rad=98+Math.random()*9;return{...o,x:cx+Math.cos(a)*rad,y:cy+Math.sin(a)*rad*.85,r:22,flash:0,eaten:0};});}
 function start(i){L=LV[i];score=0;ended=false;ti=0;lives=3+Kit.up('life');miss=0;sparks=[];mode='find';picked=null;pulse=0;
-  boss=L.boss?{hp:L.boss.hp,max:L.boss.hp,name:L.boss.name,x:W/2,y:H/2,r:30,ph:0,flash:0}:null;bossT=boss?L.boss.t+Kit.up('time')*8:0;timeLeft=boss?0:L.t+Kit.up('time')*10;
-  const pool=ORG.filter(o=>L.plant?o.plant:o.animal);const need=boss?4:L.n;const chosen=[];
-  while(chosen.length<need){const o=pool[(Math.random()*pool.length)|0];if(!chosen.find(c=>c.id===o.id))chosen.push(o);}
-  let decoys=[];if(!boss){const rest=ORG.filter(o=>!chosen.find(c=>c.id===o.id)&&(L.plant?o.plant:o.animal));decoys=rest.sort(()=>Math.random()-.5).slice(0,L.decoy||0);}
+  target=null;boss=L.boss?{hp:L.boss.hp,max:L.boss.hp,name:L.boss.name,x:W/2,y:H/2,r:30,ph:0,flash:0}:null;bossT=boss?L.boss.t+Kit.up('time')*8:0;timeLeft=boss?0:L.t+Kit.up('time')*10;
+  const pool=shuffle(ORG.filter(o=>L.plant?o.plant:o.animal));
+  const need=Math.min(boss?4:L.n,pool.length);
+  const chosen=pool.slice(0,need);
+  const decoys=pool.slice(need,need+(L.decoy||0)).map(o=>({...o,decoy:true}));
   orgs=place(chosen.concat(decoys));nextTarget();hud();$('quiz').innerHTML='';last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);
   if(i===0)setTimeout(()=>Kit.toast('点出任务要求的细胞器'),200);}
-function nextTarget(){const alive=orgs.filter(o=>!o.eaten&&!o.done);if(!alive.length&&!boss)return;target=boss?ORG[(Math.random()*ORG.length)|0]:alive[(Math.random()*alive.length)|0];
-  // for normal, target must be one of the required not-done ones from original chosen
-  if(!boss){const pend=orgs.filter(o=>!o.done&&!o.decoy);if(pend.length)target=pend[(Math.random()*pend.length)|0];}
-  mode='find';picked=null;$('taskT').textContent=(boss?'👑 病毒要吞噬：':'找出：')+target.ic+' '+target.n;$('quiz').innerHTML='';}
-function showQuiz(){mode='quiz';const opts=[target.fn];while(opts.length<4){const f=ORG[(Math.random()*ORG.length)|0].fn;if(!opts.includes(f))opts.push(f);}
-  opts.sort(()=>Math.random()-.5);const q=$('quiz');q.innerHTML='';opts.forEach(f=>{const b=document.createElement('button');b.className='ghost';b.textContent=f;b.addEventListener('click',()=>answer(f));q.appendChild(b);});
-  $('taskT').textContent=target.ic+' '+target.n+' 的功能是？';}
+function nextTarget(){
+  const alive=orgs.filter(o=>!o.eaten&&!o.done&&!o.decoy);
+  const alternatives=alive.filter(o=>o!==target);
+  target=(shuffle(alternatives.length?alternatives:alive))[0];
+  if(!target)return;
+  mode='find';picked=null;$('taskT').textContent=(boss?'👑 病毒要吞噬：':'找出：')+target.n;$('quiz').innerHTML='';}
+function showQuiz(){
+  mode='quiz';
+  const alternatives=shuffle(ORG.filter(o=>o.id!==target.id)).slice(0,3);
+  const opts=shuffle([target.fn,...alternatives.map(o=>o.fn)]);const q=$('quiz');q.innerHTML='';opts.forEach(f=>{const b=document.createElement('button');b.className='ghost';b.textContent=f;b.addEventListener('click',()=>answer(f));q.appendChild(b);});
+  $('taskT').textContent=target.n+' 的功能是？';}
 function answer(f){if(mode!=='quiz'||ended)return;if(f===target.fn){score+=120+Math.round((boss?bossT:timeLeft));Kit.sfx('good');if(FX)FX.burst(sparks,picked?picked.x:W/2,picked?picked.y:H/2,'#7e57c2',14);
     if(boss){boss.hp--;boss.flash=.4;Kit.sfx('hit');if(boss.hp<=0){score+=Math.round(bossT)*12;return endLv(true);}ti++;nextTarget();}
-    else{if(picked)picked.done=1;ti++;const left=orgs.filter(o=>!o.done&&ORG.find(x=>x.id===o.id&&(L.plant?x.plant:x.animal)));
-      // count required: those that were in initial need set - simplify: ti>=L.n
-      if(ti>=L.n)return endLv(true);nextTarget();}}
+    else{
+      picked.done=1;ti++;
+      if(!orgs.some(o=>!o.done&&!o.decoy))return endLv(true);
+      nextTarget();
+    }}
   else{miss++;(Kit.practice?lives:lives--);Kit.sfx('bad');Kit.toast('不对，再想想',1000);if(lives<=0)endLv(false,'观察失败');}
   hud();}
 cv.addEventListener('pointerdown',e=>{e.preventDefault();if(Kit.state!=='play'||ended||mode!=='find')return;const r=cv.getBoundingClientRect();const x=(e.clientX-r.left)*W/r.width,y=(e.clientY-r.top)*H/r.height;
-  let hit=null;for(const o of orgs){if(!o.eaten&&Math.hypot(o.x-x,o.y-y)<o.r+8)hit=o;}
-  if(boss&&Math.hypot(boss.x-x,boss.y-y)<boss.r+10){Kit.toast('先点被点名的细胞器！');return;}
+  let hit=null,nearest=30;
+  for(const o of orgs){
+    const d=Math.hypot(o.x-x,o.y-y);
+    if(!o.eaten&&!o.done&&d<nearest){hit=o;nearest=d;}
+  }
   if(!hit){Kit.sfx('tap');return;}
-  if(hit.id===target.id||hit.n===target.n){picked=hit;hit.flash=.4;Kit.sfx('tap');showQuiz();}
+  if(hit===target){picked=hit;hit.flash=.4;Kit.sfx('tap');showQuiz();}
   else{miss++;(Kit.practice?lives:lives--);Kit.sfx('bad');Kit.toast('那是 '+hit.n,1000);if(lives<=0)endLv(false,'找错太多');hud();}});
 function upd(dt){pulse+=dt;for(const o of orgs){if(o.flash>0)o.flash-=dt;}
   if(boss){boss.ph+=dt;boss.x=W/2+Math.sin(boss.ph)*40;boss.y=H/2+Math.cos(boss.ph*.8)*30;if(boss.flash>0)boss.flash-=dt;bossT-=dt;
-    if(Math.random()<dt*.35){const alive=orgs.filter(o=>!o.eaten&&!o.done);if(alive.length){const v=alive[(Math.random()*alive.length)|0];v.eaten=1;Kit.toast('病毒吞噬了 '+v.n+'！',900);Kit.sfx('bad');}}
+    if(Math.random()<dt*.35){const alive=orgs.filter(o=>!o.eaten&&!o.done);if(alive.length>2){const v=shuffle(alive.filter(o=>o!==target))[0];v.eaten=1;Kit.toast('病毒吞噬了 '+v.n+'！',900);Kit.sfx('bad');}}
     if(bossT<=0)return endLv(false,'病毒扩散了');}
   else{timeLeft-=(Kit.practice?0:dt);if(timeLeft<=0)return endLv(false,'观察时间到');}hud();}
 function hud(){$('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('timeT').textContent=Math.ceil(boss?bossT:timeLeft);$('score').textContent=score;
@@ -2474,12 +2494,57 @@ function draw(){ctx.drawImage(ensureLabBg('#2a1850','#100828'),0,0);
   ctx.fillStyle=L&&!L.plant?'rgba(255,180,200,.15)':'rgba(120,220,160,.15)';ctx.beginPath();ctx.ellipse(W/2,H/2,150,120,0,0,7);ctx.fill();
   if(L&&L.plant){ctx.strokeStyle='#8d6e63';ctx.lineWidth=6;ctx.stroke();}
   ctx.strokeStyle='#ffd54f';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(W/2,H/2,140,110,0,0,7);ctx.stroke();
-  for(const o of orgs){if(o.eaten)continue;const glow=o.flash>0||(target&&o.id===target.id&&mode==='find'&&Math.sin(pulse*6)>0);
-    if(FX){if(glow)FX.glow(ctx,'#fff',12);FX.orb(ctx,o.x|0,o.y|0,o.r,o.done?'#66bb6a':'#7e57c2');if(glow)FX.noGlow(ctx);}
-    else{ctx.fillStyle=o.done?'#66bb6a':'#7e57c2';ctx.beginPath();ctx.arc(o.x,o.y,o.r,0,7);ctx.fill();}
-    ctx.font='18px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(o.ic,o.x,o.y);}
+  for(const o of orgs)if(!o.eaten)drawOrganelle(o);
   if(boss){const c=boss.flash>0?'#fff':'#ef5350';if(FX){FX.glow(ctx,c,18);FX.orb(ctx,boss.x|0,boss.y|0,boss.r,c);FX.noGlow(ctx);}ctx.font='26px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('🦠',boss.x,boss.y);}
   if(FX)FX.drawBurst(ctx,sparks);}
+function drawOrganelle(o){
+  ctx.save();ctx.translate(o.x,o.y);ctx.lineJoin='round';ctx.lineCap='round';
+  if(o.flash>0||(o===target&&mode==='find'&&Math.sin(pulse*6)>0)){
+    ctx.strokeStyle='#ffe0a3';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,-3,23,0,7);ctx.stroke();
+  }
+  ctx.translate(0,-5);
+  const colors={nuc:'#a78bfa',mit:'#fb923c',chl:'#86efac',vac:'#7dd3fc',cw:'#e4b88e',mem:'#fde68a',
+    rib:'#e2e8f0',gol:'#f9a8d4',er:'#67e8f9',lys:'#fb7185'};
+  const color=colors[o.id];ctx.fillStyle=color;ctx.strokeStyle=color;ctx.lineWidth=2.5;
+  if(o.id==='cw'){
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)ctx.fillRect(i*10-4+(j%2)*2,j*7-2,8,5);
+  }else if(o.id==='mem'){
+    for(const y of [-5,5]){
+      ctx.beginPath();ctx.moveTo(-16,y);ctx.bezierCurveTo(-6,y-5,6,y+5,16,y);ctx.stroke();
+      for(const x of [-13,-6,2,9,15]){ctx.beginPath();ctx.arc(x,y,2.3,0,7);ctx.fill();}
+    }
+  }else if(o.id==='gol'||o.id==='er'){
+    for(let i=-2;i<=2;i++){
+      ctx.beginPath();ctx.moveTo(-15+Math.abs(i),i*4-2);
+      ctx.bezierCurveTo(-5,i*4+6,4,i*4-7,15-Math.abs(i),i*4+1);ctx.stroke();
+    }
+    if(o.id==='er')for(const [x,y] of [[-13,-12],[-2,-10],[7,5],[13,9]]){ctx.beginPath();ctx.arc(x,y,1.7,0,7);ctx.fill();}
+  }else if(o.id==='rib'){
+    for(const [x,y,r] of [[-7,-5,6],[6,-2,7],[-4,6,5],[8,7,3]]){ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();}
+  }else{
+    const oval=o.id==='mit'||o.id==='chl';
+    ctx.beginPath();ctx.ellipse(0,0,oval?17:13,oval?9:12,oval?-.32:0,0,7);ctx.fill();
+    ctx.strokeStyle='#2d2345';ctx.fillStyle='#2d2345';ctx.lineWidth=1.8;
+    if(o.id==='mit'){
+      ctx.beginPath();ctx.moveTo(-12,3);ctx.bezierCurveTo(-9,-9,-3,8,0,-2);
+      ctx.bezierCurveTo(3,-9,7,3,12,-3);ctx.stroke();
+    }else if(o.id==='chl'){
+      for(const x of [-8,0,8])for(const y of [-3,1])ctx.fillRect(x-2,y,5,1.4);
+    }else if(o.id==='nuc'){
+      ctx.beginPath();ctx.ellipse(0,0,9,8,0,0,7);ctx.stroke();
+      ctx.beginPath();ctx.arc(3,-1,3.5,0,7);ctx.fill();
+    }else if(o.id==='vac'){
+      ctx.strokeStyle='#164c73';ctx.beginPath();ctx.ellipse(0,0,9,7,0,0,7);ctx.stroke();
+    }else{
+      for(const [x,y] of [[-4,-3],[4,-1],[0,4]]){ctx.beginPath();ctx.arc(x,y,2,0,7);ctx.fill();}
+    }
+  }
+  ctx.font='bold 11px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  const width=ctx.measureText(o.n).width+10;
+  ctx.fillStyle=o.done?'#125144':'#211733';ctx.fillRect(-width/2,14,width,16);
+  ctx.fillStyle='#fff';ctx.fillText(o.n,0,22);
+  ctx.restore();
+}
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}
 addEventListener('resize',layout);layout();
 Kit.init({id:'cellstruct',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,start:start,stop:()=>{ended=true;},pause:()=>{},label:i=>String(i+1),

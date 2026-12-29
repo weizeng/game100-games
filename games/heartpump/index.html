@@ -2412,12 +2412,12 @@ const LV=[
 let L,lives,score,ended,raf=0,last=0,fast=1,need,ok,boss,timer,cur,choices,sparks,beat;
 function start(i){L=LV[i];score=0;ended=false;ok=0;cur=0;sparks=[];beat=0;lives=3+Kit.up('life');const b=L.boss||L;need=Math.min(b.need,PATH.length);boss=L.boss?{name:L.boss.name}:null;
   showChoices();hud();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);}
-function showChoices(){const b=L.boss||L;timer=(b.time+Kit.up('slow'))*(1);const correct=PATH[cur];
+function showChoices(){const b=L.boss||L;timer=b.time+Kit.up('slow');const correct=PATH[cur];
   const pool=PATH.filter((_,i)=>i!==cur);for(let i=pool.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[pool[i],pool[j]]=[pool[j],pool[i]];}
   choices=[correct,...pool.slice(0,b.fake?3:2)];
-  if(b.shuffle)for(let i=choices.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[choices[i],choices[j]]=[choices[j],choices[i]];}
+  for(let i=choices.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[choices[i],choices[j]]=[choices[j],choices[i]];}
   const q=$('quiz');q.innerHTML='';const h=document.createElement('div');h.style.cssText='text-align:center;font-weight:700';
-  h.textContent=(cur===0?'血液从哪开始？':'下一站是？')+(Kit.up('hint')?('（'+(correct.sys?'体':'肺')+'循环）'):'');
+  h.textContent=(cur===0?'本轮从右心接收回流，先到哪一腔？':'从「'+PATH[cur-1].n+'」流向哪里？')+(Kit.up('hint')?('（'+(correct.sys?'体':'肺')+'循环）'):'');
   q.appendChild(h);
   choices.forEach(c=>{const btn=document.createElement('button');btn.textContent=c.e+' '+c.n;btn.onclick=()=>pick(c);q.appendChild(btn);});}
 function pick(c){if(Kit.state!=='play'||ended)return;
@@ -2426,19 +2426,40 @@ function pick(c){if(Kit.state!=='play'||ended)return;
   else{(Kit.practice?lives:lives--);Kit.sfx('bad');if(lives<=0)return endLv(false,'路径错误过多');showChoices();}hud();}
 function upd(dt){if(ended)return;beat+=dt;timer-=(Kit.practice?0:dt)*(1-Kit.up('slow')*.15);if(timer<=0){(Kit.practice?lives:lives--);Kit.sfx('bad');if(lives<=0)return endLv(false,'超时');showChoices();}hud();}
 function hud(){$('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('hitT').textContent=ok+'/'+need;$('score').textContent=score;
-  $('goalLbl').textContent=boss?'👑 '+boss.name:(PATH[Math.min(cur,PATH.length-1)].n);$('progI').style.width=Math.min(100,ok/need*100)+'%';
+  $('goalLbl').textContent=boss?'👑 '+boss.name:cur?'已到 '+PATH[cur-1].n:'接收全身回流';$('progI').style.width=Math.min(100,ok/need*100)+'%';
   $('infoT').textContent='⏱'+Math.ceil(timer);}
 function endLv(won,why){if(ended)return;ended=true;$('quiz').innerHTML='';
-  if(won){const st=lives>=3?3:lives>=2?2:1;Kit.afterRound(()=>Kit.win(st,score,boss?'击败 '+boss.name:'完成循环'),280);}
+  if(won){const st=lives>=3?3:lives>=2?2:1;Kit.afterRound(()=>Kit.win(st,score,need===PATH.length?'完成肺循环和体循环':('完成右心房至'+PATH[need-1].n+'的路径')),280);}
   else Kit.afterRound(()=>Kit.lose(why||'循环中断',score),250);}
 function frame(t){const dt=Math.min(.033,(t-last)/1000);last=t;if(Kit.state==='play'&&!ended)for(let k=0;k<fast;k++){if(!ended)upd(dt);}draw();raf=requestAnimationFrame(frame);}
 function draw(){
-  if(FX)FX.stage(ctx,W,H,'#e57373','#c62828');else{ctx.fillStyle='#c62828';ctx.fillRect(0,0,W,H);}
-  const scale=1+Math.sin(beat*6)*.04;ctx.save();ctx.translate(W/2,H/2);ctx.scale(scale,scale);
-  ctx.font='64px serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('❤️',0,0);ctx.restore();
-  for(let i=0;i<Math.min(need,PATH.length);i++){const a=-Math.PI/2+i/need*Math.PI*2;const x=W/2+Math.cos(a)*120,y=H/2+Math.sin(a)*100;
-    ctx.globalAlpha=i<ok?1:i===cur?.9:.4;ctx.font='20px serif';ctx.textAlign='center';ctx.fillText(PATH[i].e,x,y);
-    ctx.font='9px sans-serif';ctx.fillStyle='#fff';ctx.fillText(PATH[i].n,x,y+16);ctx.fillStyle='#000';ctx.globalAlpha=1;}
+  if(FX)FX.stage(ctx,W,H,'#422542','#1a2039');else{ctx.fillStyle='#1a2039';ctx.fillRect(0,0,W,H);}
+  const positions=PATH.map((_,i)=>{
+    const a=-Math.PI/2+i/PATH.length*Math.PI*2;
+    return [W/2+Math.cos(a)*122,H/2+Math.sin(a)*108];
+  });
+  for(let i=0;i<positions.length;i++){
+    const [x,y]=positions[i],[nx,ny]=positions[(i+1)%positions.length];
+    const angle=Math.atan2(ny-y,nx-x),px=(x+nx)/2,py=(y+ny)/2;
+    const completed=i+1<ok||(ok===PATH.length&&i===PATH.length-1);
+    ctx.strokeStyle=completed?(i>=3&&i<=7?'#fb9d9a':'#7dd3fc'):'#64748b';
+    ctx.lineWidth=completed?3:1.5;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(nx,ny);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(px-7*Math.cos(angle-.57),py-7*Math.sin(angle-.57));ctx.lineTo(px,py);
+    ctx.lineTo(px-7*Math.cos(angle+.57),py-7*Math.sin(angle+.57));ctx.stroke();
+  }
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  positions.forEach(([x,y],i)=>{
+    const visited=i<ok,color=visited?'#813c52':'#283851';
+    if(FX)FX.orb(ctx,x,y,16,color);else{ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,16,0,7);ctx.fill();}
+    ctx.fillStyle='#fff';ctx.font='16px sans-serif';ctx.fillText(visited?PATH[i].e:(i>=need?'·':i+1),x,y);
+    if(visited){
+      ctx.font='11px sans-serif';ctx.fillText(PATH[i].n,x,y+(i===0?-24:24));
+    }
+  });
+  ctx.fillStyle='#ffe4e6';ctx.font='20px sans-serif';ctx.fillText('♥',W/2,H/2-22+Math.sin(beat*6)*2);
+  ctx.font='13px sans-serif';ctx.fillText('血流方向',W/2,H/2+1);
+  ctx.fillStyle='#fda4af';ctx.font='11px sans-serif';ctx.fillText('红色：含氧量较高',W/2,H/2+22);
+  ctx.fillStyle='#7dd3fc';ctx.fillText('蓝色：含氧量较低',W/2,H/2+39);
   if(FX)FX.drawBurst(ctx,sparks);
 }
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}

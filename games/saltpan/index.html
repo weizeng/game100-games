@@ -2226,7 +2226,7 @@ html.game-ui[data-skin="b"][data-archetype="grimoire"] :is(body canvas:is(#cv,#g
     <button class="dbtn" id="nextBtn">🌙 下一天<br><small>结算蒸发</small></button>
   </div>
   <p class="apline">体力 <b id="ap">3</b>/3 · 引水/兑水/扩场/收盐各耗 1 点体力</p>
-  <p class="hint">浓度≥36% 析出结晶；在 36%～60% 收盐品质最好，晒过头杂质多</p>
+  <p class="hint">每 100 g 水最多约溶解 36 g 盐；继续蒸发会析晶</p>
 </div>
 <div class="overlay" id="startScr"><h1>🧂 盐湖晒盐</h1><p id="startText"></p><button class="btn" id="startBtn">十天订单</button><button class="btn ghost" id="labBtn">不限天数实验</button></div>
 <div class="overlay hidden" id="pauseOv"><h1>⏸ 已暂停</h1><button class="btn" id="resumeBtn">继续</button><button class="btn ghost" id="reportBtn">实验总结</button><button class="btn ghost" id="quitBtn">重新开始</button></div>
@@ -2252,7 +2252,12 @@ let state='menu',day,ap,area,Wt,S,C,cost,harv,qSum,qN,wx,last=0;
 let msg='',msgT=0,spark=[];
 function show(id,on){$(id).classList.toggle('hidden',!on);}
 function toast(t){msg=t;msgT=2.4;}
-function conc(){return Wt>0?S/Wt:0;}
+const SALT_PER_WATER=.36;
+function settleSalt(){
+ const total=S+C;
+ S=Math.min(total,SALT_PER_WATER*Wt);
+ C=Math.max(0,total-S);
+}
 // ---- 音效：WebAudio 合成，无外部资源；遵守静音开关 ----
 let muted=UI.storageGet(MU)==='1',ac=null;$('muteBtn').textContent=muted?'🔇':'🔊';
 function beep(f,d,type,vol){if(muted)return;try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.value=f;g.gain.setValueAtTime(vol||.15,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){}}
@@ -2265,7 +2270,7 @@ function start(){
  $('startText').innerHTML=
   `你是盐场主，10 天内完成 <b>4 吨</b>食盐订单，平均品质 ≥80 分。<br>`+
   `每天 3 点体力：💧引水（5m³卤水，250kg盐/m³）🚰兑淡水 🏗️扩场 🧂收盐。<br>`+
-  `浓度 ≥<b>36%</b> 开始析晶；在 36%～60% 收盐品质最高，晒过头（水太浅）杂质多。<br>`+
+  `每 <b>100 g 水</b>约能溶解 36 g 盐，多余的盐析出。卤水太浅时收盐会扣品质。<br>`+
   `⚠️ 第 7 天有暴雨 Boss：提前看天气预报，暴雨前务必收盐！<br>`+
   `<span class="formula">蒸发量＝k·面积·(T−5℃)·风速系数</span><br>`+
   `<span class="formula">析晶量＝总盐 − 0.36 × 水量（NaCl 20℃溶解度≈36g/100g水）</span>`;
@@ -2274,28 +2279,34 @@ function begin(){$('reportBtn').style.display=lab?'':'none';show('startScr',fals
 function applyMorning(){ // 每天清晨：蒸发 / 降雨 / 结晶结算
  const w=wx[(day-1)%wx.length];
  const E=0.6*Math.max(0,w.t-5)*(0.4+w.w/10);   // 蒸发强度 mm/天
- if(w.r>0){Wt+=w.r*area;                         // 降雨补水（mm×㎡＝kg）
-   if(C>0){const dis=C*0.4;C-=dis;S+=dis;toast('⛈️ 暴雨！部分结晶被雨水溶解了');}
-   else toast(`⛈️ 降雨 ${w.r}mm，卤水被稀释了`);
- }else{Wt=Math.max(0,Wt-E*area);
-   if(E*area>0)toast(`☀️ 蒸发 ${(E).toFixed(1)}mm（${Math.round(E*area/100)/10}t水）`);}
- if(Wt>0&&conc()>=0.36){const ex=S-0.36*Wt;C+=ex;S=0.36*Wt;
-   toast(`🧂 析出结晶 ${Math.round(ex)}kg！`);beep(990,.1);
-   if(FX)for(let i=0;i<10;i++)FX.burst(spark,60+Math.random()*240,300+Math.random()*120,'#ffffff',1);}
+ const oldCrystals=C;
+ if(w.r>0){
+   Wt+=w.r*area; // 每平方米 1 mm 降水约等于 1 kg 水
+   toast('降雨 '+w.r+' mm，卤水被稀释');
+ }else{
+   const evaporated=Math.min(Wt,E*area);
+   Wt-=evaporated;
+   if(evaporated>0)toast('蒸发 '+Math.round(evaporated)+' kg 水');
+ }
+ settleSalt();
+ const change=C-oldCrystals;
+ if(change>1e-6){
+   toast('🧂 析出结晶 '+Math.round(change)+' kg');beep(990,.1);
+   if(FX)for(let i=0;i<10;i++)FX.burst(spark,60+Math.random()*240,300+Math.random()*120,'#ffffff',1);
+ }else if(change< -1e-6)toast('⛈️ 雨水溶解 '+Math.round(-change)+' kg 盐晶体');
  ap=3;$('ap').textContent=ap;
  if(!lab)UI.storageSet(PG,Math.max(+UI.storageGet(PG)||1,day));}
-function quality(){const c=conc();let q=c<=0.60?100:Math.max(40,100-(c-0.60)*120);
- const depth=Wt/area;if(depth<8)q-=20;return Math.max(30,Math.round(q));} // 水深<8mm 晒过头
+function quality(){return Wt/area<8?80:100;} // 游戏简化的卤水过浅品质扣分
 function useAP(){if(ap<=0){toast('体力用完了，点「下一天」吧');beep(160,.15,'square');return false;}ap--;$('ap').textContent=ap;return true;}
 $('brineBtn').addEventListener('click',()=>{if(state!=='play')return;if(!useAP())return;
- Wt+=5000;S+=1250;cost+=80;toast('💧 引入 5m³ 卤水（含盐 1250kg）');beep(440,.1);});
+ Wt+=5000;S+=1250;settleSalt();cost+=80;toast('💧 引入 5m³ 卤水（含盐 1250kg）');beep(440,.1);});
 $('freshBtn').addEventListener('click',()=>{if(state!=='play')return;if(!useAP())return;
- Wt+=4000;cost+=10;toast('🚰 兑入 4m³ 淡水，浓度下降');beep(520,.1);});
+ Wt+=4000;settleSalt();cost+=10;toast('🚰 兑入 4m³ 淡水，可重新溶解部分结晶');beep(520,.1);});
 $('expandBtn').addEventListener('click',()=>{if(state!=='play')return;
  if(area>=800){toast('晒场已达上限 800㎡');return;}if(!useAP())return;
  area+=100;cost+=200;toast('🏗️ 晒场＋100㎡，蒸发更快了');beep(600,.12,'triangle');});
 $('harvestBtn').addEventListener('click',()=>{if(state!=='play')return;
- if(C<1){toast('还没有结晶可收（浓度≥36%才会析晶）');beep(160,.15,'square');return;}
+ if(C<1){toast('还没有结晶可收，继续蒸发卤水');beep(160,.15,'square');return;}
  if(!useAP())return;
  const q=quality(),amt=C;harv+=amt;qSum+=q*amt;qN+=amt;cost+=20;C=0;
  toast(`🧂 收盐 ${Math.round(amt)}kg，品质 ${q} 分`);beep(880,.12);setTimeout(()=>beep(1174,.15),120);
@@ -2317,8 +2328,8 @@ function finish(){state='over';
   `💰 总成本 ${cost}（引水80/次·兑水10/次·扩场200/次·收盐20/次）<br>`+
   `<span class="formula">蒸发量＝k·A·(T−T₀)·风速系数</span><br>`+
   `<span class="formula">析晶量＝总盐 − 0.36×水量</span><br>`+
-  `<b>知识点</b>：NaCl 20℃溶解度约 36g/100g水；浓度刚超饱和时收盐最纯，`+
-  `水分蒸干后 MgCl₂ 等杂质也会析出——所以"晒过头"品质差；`+
+  `<b>知识点</b>：NaCl 20℃溶解度约 36g/100g水；卤水继续蒸发时盐会结晶，`+
+  `本游戏用浅水扣分近似表示实际盐场的品质控制；`+
   `暴雨前抢收，是因为雨水会溶解已析出的结晶。<br>`+
   `最佳 ${best}`;
  show('overScr',true);beep(880,.15);setTimeout(()=>beep(1174,.25),160);}
@@ -2344,13 +2355,13 @@ function draw(){
  if(day%10===6){ctx.fillStyle='#ffb74d';ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.fillText('⚠️ 明日暴雨预警：今天务必收盐！',W/2,34);ctx.textAlign='left';}
  // 盐田：按面积画格子
  const cols=6,rows=4,cw=52,ch=40,ox=24,oy=64;
- const depth=Math.min(1,Wt/area/120),c=conc();
+ const depth=Math.min(1,Wt/area/120),c=Wt>0?S/Wt:0;
  for(let r=0;r<rows;r++)for(let col=0;col<cols;col++){
   const x=ox+col*cw,y=oy+r*ch;
   const active=(r*cols+col)<Math.round(area/800*24);
   if(!active){ctx.fillStyle='rgba(255,255,255,.06)';ctx.fillRect(x+2,y+2,cw-4,ch-4);continue;}
   // 卤水底色：浓度越高越偏橙
-  const hue=200-c*120;
+  const hue=Wt>0?200-c*120:34;
   if(FX)FX.tile(ctx,x+2,y+2,cw-4,ch-4,`hsl(${Math.max(20,hue)},60%,${30+depth*20}%)`,6);
   else{ctx.fillStyle=`hsl(${Math.max(20,hue)},60%,40%)`;ctx.fillRect(x+2,y+2,cw-4,ch-4);}
   // 结晶闪点
@@ -2363,8 +2374,9 @@ function draw(){
  ctx.textAlign='left';ctx.font='13px sans-serif';
  const q=quality();
  ctx.fillStyle='#fff';
- ctx.fillText(`🧪 浓度 ${(c*100).toFixed(1)}%${c>=0.36?'（已饱和✓）':''}`,12,252);
- ctx.fillStyle=c>=0.36&&c<=0.60?'#7CFC00':'#ffb74d';
+ const saturated=Wt>0&&c>=SALT_PER_WATER-1e-9;
+ ctx.fillText(Wt>0?'🧪 每 100 g 水溶盐 '+(c*100).toFixed(1)+' g'+(saturated?' · 已饱和':''):'🧪 水已晒干，盐留在结晶中',12,252);
+ ctx.fillStyle=saturated?'#bef264':'#ffcb8a';
  ctx.fillText(`💧 水量 ${(Wt/1000).toFixed(1)}t（含盐 ${(S/1000).toFixed(2)}t）`,12,272);
  ctx.fillStyle='#fff';
  ctx.fillText(`🧂 待收结晶 ${(C/1000).toFixed(2)}t · 收盐品质约 ${C>0?q:0} 分`,12,292);
@@ -2374,7 +2386,7 @@ function draw(){
  ctx.fillStyle='#9fb6cc';ctx.font='12px sans-serif';
  ctx.fillText('蒸发＝k·A·(T−5)·风速系数 ｜ 析晶＝总盐−0.36×水量',12,356);
  // 结晶条件提示
- if(C<=0&&Wt>0&&c<0.36){ctx.fillStyle='#ffd34d';ctx.fillText('💡 还差 '+Math.round((0.36-c)*Wt)+'kg 蒸发量才饱和',12,376);}
+ if(C<=0&&Wt>0&&!saturated){ctx.fillStyle='#ffd34d';ctx.fillText(S>0?'💡 还需蒸发约 '+Math.round(Wt-S/SALT_PER_WATER)+' kg 水才饱和':'💡 引入卤水后再晒盐',12,376);}
  if(msgT>0){ctx.font='bold 14px sans-serif';const tw=ctx.measureText(msg).width+24;
   ctx.fillStyle='rgba(0,0,0,.65)';ctx.fillRect(W/2-tw/2,400,tw,32);
   ctx.fillStyle='#ffe9a8';ctx.textAlign='center';ctx.fillText(msg,W/2,408);ctx.textAlign='left';}

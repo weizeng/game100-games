@@ -2430,33 +2430,38 @@ function mkRound(){for(let g=0;g<300;g++){const n=L.n;bulbs=[];for(let i=0;i<n;i
     // 初始：全部串在第 1 条支路（首领战里避开断线）
     const st=boss&&cut===0?1:0;bulbs.forEach(b=>b.br=st);if(sat(bulbs.map(b=>b.br)).ok)continue;sol=as;return;}
   }
-let sol=null;
-function start(i){L=LV[i];score=0;ended=false;ri=0;sparks=[];moves=0;checks=0;power=0;miss=0;cut=-1;
+let sol=null,settling=0;
+function start(i){L=LV[i];score=0;ended=false;ri=0;sparks=[];moves=0;checks=0;power=0;miss=0;cut=-1;settling=0;
   boss=L.boss?{hp:L.boss.hp,max:L.boss.hp,name:L.boss.name,x:300,y:330,flash:0,ph:0}:null;bossT=boss?L.boss.t+Kit.up('time')*8:0;biteT=boss?L.boss.bite:0;
   rounds=boss?99:L.r;timeLeft=boss?0:L.t+Kit.up('time')*10;mkRound();hud();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);
   if(i===0)setTimeout(()=>Kit.toast('点灯泡换支路，再按「通电检验」'),200);}
 function bulbPos(i){const br=bulbs[i].br;const ids=bulbs.map((b,j)=>j).filter(j=>bulbs[j].br===br);const k=ids.indexOf(i),n=ids.length;const x0=BX+50,x1=W-30;return [x0+(x1-x0)*(k+.5)/n,RY[br]];}
 cv.addEventListener('pointerdown',e=>{if(Kit.state!=='play'||ended)return;const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)*W/r.width,y=(e.clientY-r.top)*H/r.height;
   for(let i=0;i<bulbs.length;i++){const [bx,by]=bulbPos(i);if(Math.hypot(x-bx,y-by)<30){tap(i);return;}}});
-function tap(i){if(Kit.state!=='play'||ended)return;const nb=L.b;let b=(bulbs[i].br+1)%nb;bulbs[i].br=b;moves++;power=0;Kit.sfx('tap');hud();}
-$('resetBtn').addEventListener('click',()=>{if(Kit.state!=='play')return;bulbs.forEach(b=>b.br=boss&&cut===0?1:0);power=0;Kit.sfx('tap');});
+function tap(i){if(Kit.state!=='play'||ended||settling>0)return;const nb=L.b;let b=(bulbs[i].br+1)%nb;bulbs[i].br=b;moves++;power=0;Kit.sfx('tap');hud();}
+$('resetBtn').addEventListener('click',()=>{if(Kit.state!=='play'||ended||settling>0)return;bulbs.forEach(b=>b.br=boss&&cut===0?1:0);power=0;Kit.sfx('tap');});
 $('chkBtn').addEventListener('click',()=>check());
-function check(){if(Kit.state!=='play'||ended)return;checks++;power=1.2;const r=sat(bulbs.map(b=>b.br));
+function check(){if(Kit.state!=='play'||ended||settling>0)return;checks++;power=1.2;const r=sat(bulbs.map(b=>b.br));
   $('dataT').textContent='总电流 '+r.It.toFixed(2)+' 份'+(fuseMax?' / 保险丝 '+fuseMax.toFixed(2):'')+' · 各灯亮度 '+bulbs.map((b,i)=>Math.round((r.P[i]||0)*100)+'%').join(' ');
   if(r.ok){score+=200+Math.round(boss?bossT:timeLeft)*2+(moves<=bulbs.length?100:0);Kit.sfx('good');if(FX)FX.burst(sparks,200,180,'#ffd34d',24);
-    if(boss){boss.hp--;boss.flash=.4;Kit.sfx('hit');score+=150;if(boss.hp<=0){Kit.sfx('boom');score+=Math.round(bossT)*15;hud();return endLv(true);}Kit.toast('灯光全对！断路鼠被电了一下',1000);setTimeout(()=>{if(!ended){mkRound();moves=0;hud();}},700);hud();return;}
-    ri++;if(ri>=rounds){hud();return endLv(true);}setTimeout(()=>{if(!ended){mkRound();moves=0;power=0;hud();}},700);}
+    if(boss){boss.hp--;boss.flash=.4;Kit.sfx('hit');score+=150;if(boss.hp<=0){Kit.sfx('boom');score+=Math.round(bossT)*15;hud();return endLv(true);}Kit.toast('灯光全对！断路鼠被电了一下',1000);settling=.7;hud();return;}
+    ri++;if(ri>=rounds){hud();return endLv(true);}settling=.7;}
   else{miss++;Kit.sfx('bad');if(boss)bossT=Math.max(0,bossT-5);else timeLeft=Math.max(0,timeLeft-5);
     Kit.toast(fuseMax&&r.It>fuseMax+1e-9?'💥 总电流超过保险丝！并联支路太多':'亮度不对：看灯下的目标 −5 秒',1300);}
   hud();}
 function frame(t){const dt=Math.min(.033,(t-last)/1000);last=t;if(Kit.state==='play'&&!ended)for(let k=0;k<fast;k++){if(!ended)update(dt);}draw();raf=requestAnimationFrame(frame);}
 function update(dt){if(power>0)power-=dt*.5;
+  if(settling>0){
+    settling=Math.max(0,settling-dt);
+    if(settling===0){mkRound();moves=0;power=0;hud();}
+    return;
+  }
   if(boss){if(boss.flash>0)boss.flash-=dt;boss.ph+=dt;bossT-=dt;if(bossT<=0){bossT=0;hud();return endLv(false,'时间到，'+boss.name+'还剩 '+boss.hp+' 血');}
     biteT-=dt;if(biteT<=0){biteT=L.boss.bite;cut=(Math.random()*3)|0;Kit.sfx('boss');Kit.toast('🐭 第 '+(cut+1)+' 条支路被咬断了！',1100);mkRound();moves=0;}
     boss.x+=((cut>=0?W-40:300)-boss.x)*dt*2;boss.y+=((cut>=0?RY[cut]+22:330)-boss.y)*dt*2;}
   else{timeLeft-=(Kit.practice?0:dt);if(timeLeft<=0){timeLeft=0;hud();return endLv(false,'时间到，演出开始了灯还没调好');}}
   if(Math.random()<.15)hud();}
-function hud(){$('lvT').textContent=Kit.lv+1;$('score').textContent=score;$('timeT').textContent=Math.ceil(boss?bossT:timeLeft);$('moveT').textContent=moves;
+function hud(){$('chkBtn').disabled=settling>0;$('resetBtn').disabled=settling>0;$('lvT').textContent=Kit.lv+1;$('score').textContent=score;$('timeT').textContent=Math.ceil(boss?bossT:timeLeft);$('moveT').textContent=moves;
   $('fuseT').textContent=fuseMax?'保险丝 '+fuseMax.toFixed(2):'';
   if(boss){$('goalT').textContent='👑 '+boss.name+' '+boss.hp+'/'+boss.max;$('progI').style.width=(100-boss.hp/boss.max*100)+'%';$('taskT').textContent='🐭 下次咬线 '+Math.ceil(biteT)+'s'+(cut>=0?' · 第 '+(cut+1)+' 条已断':'');}
   else{$('goalT').textContent='方案 '+Math.min(ri+1,rounds)+'/'+rounds;$('progI').style.width=ri/rounds*100+'%';$('taskT').textContent='目标亮度写在灯下 · 大灯电阻是普通灯 2 倍';}}

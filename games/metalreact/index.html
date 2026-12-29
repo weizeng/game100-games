@@ -2404,7 +2404,7 @@ const Kit=(function(){
 
 const W=360,H=380;
 const cv=$('cv'),ctx=cv.getContext('2d');if(FX)FX.hidpi(cv,ctx,W,H);else{cv.width=W;cv.height=H;}
-const METALS=[{s:'Mg',n:'镁',e:'⚡',r:5},{s:'Al',n:'铝',e:'🪞',r:4},{s:'Zn',n:'锌',e:'⚙️',r:3},{s:'Fe',n:'铁',e:'🔩',r:2},{s:'Cu',n:'铜',e:'🔶',r:1},{s:'Ag',n:'银',e:'🪙',r:0}];
+const METALS=[{s:'Mg',n:'镁',e:'⚡',r:5},{s:'Al',n:'铝',e:'🪞',r:4},{s:'Zn',n:'锌',e:'⚙️',r:3},{s:'Fe',n:'铁',e:'🔩',r:2},{s:'Cu',n:'铜',e:'🔶',r:0},{s:'Ag',n:'银',e:'🪙',r:0}];
 const LV=[
  {n:4,time:50},{n:4,time:45},{n:4,time:40},{n:5,time:40},
  {boss:{name:'活性初潮',n:4,time:35,trick:1}},
@@ -2425,16 +2425,18 @@ function buildBtns(){const el=$('metalBtns');el.innerHTML='';
     btn.onclick=()=>{if(Kit.state!=='play'||ended)return;if(phase==='obs'){sel=i;Kit.sfx('tap');[...el.children].forEach(c=>c.classList.toggle('on',+c.dataset.i===i));}
       else if(phase==='sort'){if(order.includes(i))return;order.push(i);Kit.sfx('tap');btn.disabled=true;btn.style.opacity=.45;hud();}};
     el.appendChild(btn);});
-  $('btnSort').onclick=()=>{if(phase!=='obs'||ended)return;phase='sort';order=[];Kit.toast('按反应由快到慢点金属');Kit.sfx('good');buildBtns();hud();};
+  $('btnSort').onclick=()=>{if(phase!=='obs'||ended)return;phase='sort';order=[];Kit.toast('按金属活动性由强到弱排序');Kit.sfx('good');buildBtns();hud();};
   $('btnSubmit').onclick=submit;}
-function dropMetal(){if(sel===null||phase!=='obs')return;const t=tubes[sel];t.reacted=1;t.bub=t.m.r;needObs=Math.max(0,needObs-1);score+=5;Kit.sfx('good');
-  if(FX)FX.burst(sparks,t.x,t.y-40,'#81d4fa',8);sel=null;[...$('metalBtns').children].forEach(c=>c.classList.remove('on'));
-  if(Kit.up('hint'))Kit.toast(t.m.n+' 气泡强度 '+t.m.r);hud();}
+function dropMetal(){if(sel===null||phase!=='obs')return;const t=tubes[sel];
+  if(t.reacted){Kit.toast('已观察 '+t.m.n);return;}
+  t.reacted=1;t.bub=t.m.r;needObs=Math.max(0,needObs-1);score+=5;Kit.sfx('good');
+  if(FX&&t.bub)FX.burst(sparks,t.x,t.y-40,'#81d4fa',8);sel=null;[...$('metalBtns').children].forEach(c=>c.classList.remove('on'));
+  if(!t.bub)Kit.toast(t.m.n+' 在模拟稀盐酸中不放出氢气');else if(Kit.up('hint'))Kit.toast(t.m.n+' 气泡强度 '+t.m.r);hud();}
 cv.addEventListener('pointerdown',e=>{if(Kit.state!=='play'||ended||phase!=='obs'||sel===null)return;
   const r=cv.getBoundingClientRect();const x=(e.clientX-r.left)*W/r.width,y=(e.clientY-r.top)*H/r.height;
   const t=tubes[sel];if(Math.hypot(x-t.x,y-(t.y-50))<50||y>H-160)dropMetal();});
 function submit(){if(phase!=='sort'||ended)return;if(order.length!==pool.length){Kit.toast('请点完所有金属');Kit.sfx('bad');return;}
-  const correct=[...pool.keys()].sort((a,b)=>pool[b].r-pool[a].r);
+  const correct=[...pool.keys()].sort((a,b)=>METALS.indexOf(pool[a])-METALS.indexOf(pool[b]));
   let bad=0;for(let i=0;i<order.length;i++)if(order[i]!==correct[i])bad++;
   if(bad===0){score+=80+Math.floor(timeLeft);Kit.sfx('win');endLv(true);}
   else{(Kit.practice?lives:lives--);score=Math.max(0,score-bad*15);Kit.sfx('bad');
@@ -2445,9 +2447,9 @@ function upd(dt){if(ended)return;timeLeft-=(Kit.practice?0:dt);if(timeLeft<=0){t
   bubbles.forEach(b=>{b.y-=b.v*dt;b.a-=dt*.8;});bubbles=bubbles.filter(b=>b.a>0);hud();}
 function hud(){$('iconT').innerHTML='🔩<b id="lvT">'+(Kit.lv+1)+'</b>';$('lifeT').textContent=lives;$('hitT').textContent=phase==='sort'?order.length+'/'+pool.length:needObs;
   $('hitLbl').innerHTML=(phase==='sort'?'序 ':'观 ')+'<b id="hitT">'+(phase==='sort'?order.length+'/'+pool.length:needObs)+'</b>';
-  $('score').textContent=score;$('goalLbl').textContent=boss?'👑 '+boss.name:(phase==='obs'?'观察气泡':'快→慢排序');
+  $('score').textContent=score;$('goalLbl').textContent=boss?'👑 '+boss.name:(phase==='obs'?'观察气泡':'活动性排序');
   $('progI').style.width=Math.min(100,(1-timeLeft/((L.boss||L).time+Kit.up('time')*8))*100)+'%';
-  $('infoT').textContent=(Kit.practice?'自由练习':'⏱'+Math.ceil(timeLeft));$('hint').textContent=phase==='obs'?'先点金属再点试管观察气泡，再点开始排序':'按反应由快到慢依次点击金属后提交';}
+  $('infoT').textContent=(Kit.practice?'自由练习':'⏱'+Math.ceil(timeLeft));$('hint').textContent=phase==='obs'?'先点金属再点试管观察气泡，再点开始排序':'按活动性排序 · 铜和银都不放气，铜排在银前';}
 function endLv(won,why){if(ended)return;ended=true;
   if(won){const st=timeLeft>20?3:timeLeft>8?2:1;Kit.afterRound(()=>Kit.win(st,score,boss?'击败 '+boss.name:'排序正确'),280);}
   else Kit.afterRound(()=>Kit.lose(why||'实验失败',score),250);}
@@ -2455,14 +2457,14 @@ function frame(t){const dt=Math.min(.033,(t-last)/1000)*fast;last=t;if(Kit.state
 function draw(){
   if(FX)FX.stage(ctx,W,H,'#546e7a','#37474f');else{ctx.fillStyle='#37474f';ctx.fillRect(0,0,W,H);}
   ctx.fillStyle='#fff';ctx.font='13px sans-serif';ctx.textAlign='center';
-  ctx.fillText(phase==='obs'?'观察：金属 + 稀盐酸 → 气泡越快越活泼':'排序：活泼性强 → 弱',W/2,22);
+  ctx.fillText(phase==='obs'?'模拟稀盐酸 · 观察是否有氢气产生':'排序：活泼性强 → 弱',W/2,22);
   tubes.forEach((t,i)=>{
     ctx.fillStyle='rgba(200,230,255,.25)';ctx.fillRect(t.x-18,t.y-110,36,110);ctx.strokeStyle='#90caf9';ctx.strokeRect(t.x-18,t.y-110,36,110);
     ctx.fillStyle='rgba(129,212,250,.45)';ctx.fillRect(t.x-16,t.y-70,32,66);
     const hide=(L.boss&&L.boss.hide&&!Kit.up('hint'));
     ctx.font='20px serif';ctx.fillText(t.m.e,t.x,t.y-120);
     ctx.font='12px sans-serif';ctx.fillStyle='#fff';ctx.fillText(hide?'?':t.m.s,t.x,t.y+16);
-    if(t.reacted){ctx.fillStyle='#81d4fa';ctx.fillText('●'.repeat(Math.max(1,t.bub)),t.x,t.y-80);}
+    if(t.reacted){ctx.fillStyle=t.bub?'#b3e5fc':'#fff';ctx.fillText(t.bub?'有气泡':'无气泡',t.x,t.y-80);}
   });
   bubbles.forEach(b=>{ctx.globalAlpha=Math.max(0,b.a);ctx.fillStyle='#b3e5fc';ctx.beginPath();ctx.arc(b.x,b.y,3,0,7);ctx.fill();ctx.globalAlpha=1;});
   if(FX)FX.drawBurst(ctx,sparks);
@@ -2471,12 +2473,12 @@ function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.wi
 addEventListener('resize',layout);layout();
 $('startH').textContent='🔩 金属活动性';
 
-$('hint').textContent='点金属→点试管观察→开始排序→快到慢提交';
+$('hint').textContent='点金属→点试管观察→开始排序→按活动性提交';
 Kit.init({id:'metalreact',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,start,stop:()=>{ended=true;},pause:()=>{},
-  note:()=>'活泼性：Mg>Al>Zn>Fe>Cu>Ag，气泡越快越活泼',
+  note:()=>'活动性：Mg ＞ Al ＞ Zn ＞ Fe ＞ H ＞ Cu ＞ Ag',
   tut:[['投金属','点金属再点试管投入稀盐酸。','🔩'],
-       ['看气泡','气泡越快，金属越活泼。','💨'],
-       ['排序','按快→慢提交活动性顺序。','📋'],
+       ['看气泡','氢前金属可从稀盐酸中置换氢，铜和银不会。气泡快慢还会受表面状态等条件影响。','💨'],
+       ['排序','参考活动性顺序，从强到弱排列。铜和银不能只靠气泡观察区分。','📋'],
        ['Boss','隐藏符号/扰乱，可升级提示加时。','👑']],
   ups:[{k:'hint',ic:'💡',name:'提示',desc:'Boss也显示符号/强度',max:2,cost:l=>26+l*28},
        {k:'time',ic:'⏱',name:'加时',desc:'+8 秒',max:2,cost:l=>28+l*30},
@@ -2486,7 +2488,7 @@ window.__T.fast=k=>{fast=k;};
 window.__T.cheatWin=()=>{score+=100;endLv(true);};
 window.__T.solve=()=>{if(ended||Kit.state!=='play')return;
   if(phase==='obs'){phase='sort';order=[];buildBtns();return;}
-  const correct=[...pool.keys()].sort((a,b)=>pool[b].r-pool[a].r);order=correct;submit();};
+  const correct=[...pool.keys()].sort((a,b)=>METALS.indexOf(pool[a])-METALS.indexOf(pool[b]));order=correct;submit();};
 
 </script>
 </body>

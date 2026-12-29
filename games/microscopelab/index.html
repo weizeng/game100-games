@@ -2243,9 +2243,10 @@ body:not(.practice) #swapTask,.practice .stat span:has(:is(#timeT,#lifeT,#shotT,
   <div class="ctrl">
     <button class="btn" id="zmIn">🔍+</button>
     <button class="btn" id="zmOut">🔍−</button>
+    <button class="btn" id="focusBtn">焦面</button>
     <button class="btn" id="stainBtn">🧪 染色</button>
   </div>
-  <div class="hint">拖动载物台 · 调焦距找到目标细胞</div>
+  <div class="hint">拖动平移 · 轻点识别 · 焦面改变清晰度</div>
 </div>
 <div class="overlay" id="startScr"><h1>🔬 显微镜</h1><p id="startP">移动视野，利用形状和颜色识别指定结构。</p><p id="bestLine"></p><button class="btn" id="startBtn">自由练习</button><button class="btn ghost" id="tasksBtn">任务挑战</button></div>
 <div class="overlay hidden" id="lvlScr"><h2 id="lvlTitle">选择关卡</h2><p id="lvlInfo"></p><div class="lvgrid" id="lvgrid"></div><p class="lvTag" id="lvlNote"></p><div class="shop" id="shop"></div><div class="rowbtns"><button class="btn ghost" id="howBtn">玩法教程</button><button class="btn ghost" id="homeBtn">返回</button><button class="iconbtn muteBtn" aria-label="切换音效">🔊</button></div></div>
@@ -2409,27 +2410,78 @@ const LV=[
  {need:6,cells:20,zoom:[2.5,4],time:32},{need:6,cells:22,zoom:[2.5,4],time:30},{need:7,cells:24,zoom:[3,4.5],time:30},{need:7,cells:24,zoom:[3,4.5],time:28},
  {boss:{name:'终极病原体',need:1,cells:28,zoom:[3,5],time:60,hp:12}}
 ];
-let L,cells,ox,oy,zoom,zMin,zMax,lives,score,ended,raf=0,last=0,fast=1,found,need,timeLeft,sparks,boss,stained,drag,dx0,dy0,ox0,oy0;
-function start(i){L=LV[i];score=0;ended=false;sparks=[];found=0;lives=3+Kit.up('life');stained=false;drag=false;
+let L,cells,ox,oy,zoom,zMin,zMax,lives,score,ended,raf=0,last=0,fast=1,found,need,timeLeft,sparks,boss,stained,gesture,focus;
+const APERTURE=160;
+function start(i){L=LV[i];score=0;ended=false;sparks=[];found=0;lives=3+Kit.up('life');stained=false;gesture=null;focus=0;
   const b=L.boss||L;need=b.need;timeLeft=(b.time||40)+Kit.up('time')*5;zMin=b.zoom[0];zMax=b.zoom[1]+Kit.up('view')*.5;zoom=(zMin+zMax)/2;
   ox=0;oy=0;boss=L.boss?{name:L.boss.name,hp:L.boss.hp,max:L.boss.hp}:null;
-  cells=[];const N=b.cells;
-  for(let k=0;k<N;k++){const target=k<need||(boss&&k===0);cells.push({
-    x:(Math.random()-.5)*500,y:(Math.random()-.5)*500,r:target?(boss?22:14+Math.random()*6):8+Math.random()*10,
-    target:!!target&&!(boss&&k>0),boss:boss&&k===0,hue:target?320:100+Math.random()*80,found:false});}
-  if(boss){cells[0].target=true;cells[0].boss=true;cells[0].r=26;cells[0].hue=0;}
+  const positions=Array.from({length:36},(_,k)=>({x:(k%6-2.5)*87,y:(Math.floor(k/6)-2.5)*87}));
+  cells=[];
+  for(let k=0;k<b.cells;k++){
+    const target=k<need,isBoss=!!boss&&k===0;
+    const point=positions.splice(Math.floor(Math.random()*positions.length),1)[0];
+    cells.push({
+      ...point,r:isBoss?26:target?18:10+Math.random()*7,
+      aspect:target?1:.68+Math.random()*.23,z:Math.floor(Math.random()*3),
+      target,boss:isBoss,hue:isBoss?5:target?319:115+Math.random()*65,found:false
+    });
+  }
   hud();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);}
 function world(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
-cv.addEventListener('pointerdown',e=>{e.preventDefault();if(Kit.state!=='play'||ended)return;const p=world(e);drag=true;dx0=p.x;dy0=p.y;ox0=ox;oy0=oy;
-  // click to collect if near cell in view
+function inScope(p){return Math.hypot(p.x-W/2,p.y-H/2)<=APERTURE;}
+function tapSample(p){
   const wx=(p.x-W/2)/zoom+ox,wy=(p.y-H/2)/zoom+oy;
-  for(const c of cells){if(c.found)continue;if(Math.hypot(c.x-wx,c.y-wy)<c.r+8/zoom){
-    if(c.target||c.boss){if(c.boss){boss.hp--;score+=40;Kit.sfx('hit');if(FX)FX.burst(sparks,p.x,p.y,'#ff5252',10);if(boss.hp<=0){c.found=true;found=need;return endLv(true);}}
-      else{c.found=true;found++;score+=100;Kit.sfx('good');if(FX)FX.burst(sparks,p.x,p.y,'#69f0ae',12);if(found>=need)return endLv(true);}}
-    else{(Kit.practice?lives:lives--);Kit.sfx('bad');Kit.toast('不是目标！');if(lives<=0)return endLv(false,'误判过多');}
-    hud();return;}}});
-cv.addEventListener('pointermove',e=>{if(!drag)return;const p=world(e);ox=ox0-(p.x-dx0)/zoom;oy=oy0-(p.y-dy0)/zoom;});
-cv.addEventListener('pointerup',()=>{drag=false;});cv.addEventListener('pointercancel',()=>{drag=false;});
+  let hit=null,nearest=1;
+  for(const c of cells){
+    if(c.found)continue;
+    const distance=Math.hypot((c.x-wx)/c.r,(c.y-wy)/(c.r*c.aspect));
+    if(distance<nearest){hit=c;nearest=distance;}
+  }
+  if(!hit)return;
+  if(hit.boss){
+    boss.hp--;score+=40;Kit.sfx('hit');
+    if(FX)FX.burst(sparks,p.x,p.y,'#ff5252',10);
+    if(boss.hp<=0){hit.found=true;found=need;return endLv(true);}
+  }else if(hit.target){
+    hit.found=true;found++;score+=100;Kit.sfx('good');
+    if(FX)FX.burst(sparks,p.x,p.y,'#69f0ae',12);
+    if(found>=need)return endLv(true);
+  }else{
+    if(!Kit.practice)lives--;
+    Kit.sfx('bad');Kit.toast('不是目标');
+    if(lives<=0)return endLv(false,'误判过多');
+  }
+  hud();
+}
+cv.addEventListener('pointerdown',e=>{
+  if(Kit.state!=='play'||ended||gesture)return;
+  const p=world(e);
+  if(!inScope(p))return;
+  e.preventDefault();
+  gesture={id:e.pointerId,x:p.x,y:p.y,ox,oy,moved:false};
+  if(cv.setPointerCapture)cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener('pointermove',e=>{
+  if(gesture?.id!==e.pointerId||Kit.state!=='play'||ended)return;
+  const p=world(e),dx=p.x-gesture.x,dy=p.y-gesture.y;
+  if(!gesture.moved&&Math.hypot(dx,dy)<7)return;
+  gesture.moved=true;
+  ox=Math.max(-275,Math.min(275,gesture.ox-dx/zoom));
+  oy=Math.max(-275,Math.min(275,gesture.oy-dy/zoom));
+});
+cv.addEventListener('pointerup',e=>{
+  if(gesture?.id!==e.pointerId)return;
+  const p=world(e),start=gesture;
+  gesture=null;
+  if(!start.moved&&Math.hypot(p.x-start.x,p.y-start.y)<7&&inScope(p)&&Kit.state==='play'&&!ended)tapSample(p);
+});
+for(const event of ['pointercancel','lostpointercapture'])cv.addEventListener(event,e=>{
+  if(gesture?.id===e.pointerId)gesture=null;
+});
+$('focusBtn').onclick=()=>{
+  if(Kit.state!=='play'||ended)return;
+  focus=(focus+1)%3;Kit.sfx('tap');hud();
+};
 $('zmIn').addEventListener('click',()=>{zoom=Math.min(zMax,zoom+.4);Kit.sfx('tap');hud();});
 $('zmOut').addEventListener('click',()=>{zoom=Math.max(zMin,zoom-.4);Kit.sfx('tap');hud();});
 $('stainBtn').addEventListener('click',()=>{if(!Kit.up('stain')&&!stained){/* allow once free? */}stained=true;Kit.toast('染色增强对比');Kit.sfx('good');hud();});
@@ -2438,21 +2490,36 @@ function upd(dt){if(ended)return;timeLeft-=(Kit.practice?0:dt);if(timeLeft<=0)re
   hud();}
 function hud(){$('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('findT').textContent=boss?((boss.max-boss.hp)+'/'+boss.max):found+'/'+need;$('score').textContent=score;
   $('goalLbl').textContent=boss?'👑 '+boss.name:'找到 '+found+'/'+need;$('progI').style.width=(boss?(1-boss.hp/boss.max)*100:found/need*100)+'%';
-  $('infoT').textContent=Math.ceil(timeLeft)+'s · ×'+zoom.toFixed(1);}
+  $('infoT').textContent=Math.ceil(timeLeft)+'s · ×'+zoom.toFixed(1);
+  $('focusBtn').textContent='焦面 '+(focus+1);}
 function endLv(won,why){if(ended)return;ended=true;if(won){const st=lives>=3&&timeLeft>10?3:lives>=2?2:1;Kit.afterRound(()=>Kit.win(st,score,boss?'消灭 '+boss.name:'找到全部目标'),300);}
   else Kit.afterRound(()=>Kit.lose(why,score),250);}
 function frame(t){const dt=Math.min(.033,(t-last)/1000);last=t;if(Kit.state==='play'&&!ended)for(let k=0;k<fast;k++){if(!ended)upd(dt);}draw();raf=requestAnimationFrame(frame);}
 function draw(){
   if(FX)FX.stage(ctx,W,H,'#1b5e20','#003300');else{ctx.fillStyle='#003300';ctx.fillRect(0,0,W,H);}
   // circular viewport
-  ctx.save();ctx.beginPath();ctx.arc(W/2,H/2,160,0,7);ctx.clip();
+  ctx.save();ctx.beginPath();ctx.arc(W/2,H/2,APERTURE,0,7);ctx.clip();
   ctx.fillStyle='#0d3b1e';ctx.fillRect(0,0,W,H);
   for(const c of cells){if(c.found)continue;const sx=W/2+(c.x-ox)*zoom,sy=H/2+(c.y-oy)*zoom,sr=c.r*zoom;
-    if(sx<-40||sy<-40||sx>W+40||sy>H+40)continue;
-    const alpha=stained?(c.target||c.boss?1:.35):(c.target||c.boss?.85:.6);
-    ctx.globalAlpha=alpha;const col=`hsl(${c.hue},70%,${c.boss?55:60}%)`;
-    if(FX)FX.orb(ctx,sx|0,sy|0,Math.max(3,sr)|0,col);else{ctx.fillStyle=col;ctx.beginPath();ctx.arc(sx,sy,Math.max(3,sr),0,7);ctx.fill();}
-    ctx.globalAlpha=1;}
+    const rh=sr*c.aspect;
+    if(sx+sr<0||sy+rh<0||sx-sr>W||sy-rh>H)continue;
+    const sharp=focus===c.z;
+    ctx.globalAlpha=stained&&!c.target?.42:1;
+    const col='hsl('+c.hue+',65%,'+(sharp?56:44)+'%)';
+    ctx.fillStyle=col;
+    ctx.beginPath();ctx.ellipse(sx,sy,sr,rh,0,0,7);ctx.fill();
+    if(sharp){
+      ctx.strokeStyle=stained&&c.target?'#ffe4f3':'#bfe9d7';ctx.lineWidth=1.6;ctx.stroke();
+      if(c.target){
+        if(FX)FX.orb(ctx,sx,sy,sr*.36,c.boss?'#fb7185':'#f9a8d4');
+        else{ctx.fillStyle='#f9a8d4';ctx.beginPath();ctx.arc(sx,sy,sr*.36,0,7);ctx.fill();}
+      }else{
+        ctx.strokeStyle='#113b31';ctx.beginPath();
+        ctx.moveTo(sx-sr*.48,sy+rh*.25);ctx.quadraticCurveTo(sx,sy-rh*.6,sx+sr*.48,sy+rh*.15);ctx.stroke();
+      }
+    }
+    ctx.globalAlpha=1;
+  }
   ctx.restore();
   // scope ring
   ctx.strokeStyle='rgba(200,230,201,.5)';ctx.lineWidth=8;ctx.beginPath();ctx.arc(W/2,H/2,164,0,7);ctx.stroke();
@@ -2460,10 +2527,10 @@ function draw(){
 }
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}
 addEventListener('resize',layout);layout();
-Kit.init({id:'microscopelab',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,start:start,stop:()=>{ended=true;},pause:()=>{drag=false;},
-  note:()=>'拖动视野、调节焦距，点击找到目标细胞',
+Kit.init({id:'microscopelab',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,start:start,stop:()=>{ended=true;},pause:()=>{gesture=null;},
+  note:()=>'拖动找到样本，切换焦面看清纹理，轻点圆形目标',
   tut:[['移动','拖动载物台平移视野。','🔬'],
-       ['对焦','用 🔍± 调节放大倍率。','🔍'],
+       ['倍率与焦面','🔍± 改变放大倍率。切换焦面可让不同深度的样本显出清晰边缘与内部结构。','🔍'],
        ['识别','点中目标细胞收集，点错扣命。','🎯'],
        ['Boss','变异菌落会移动，多次点击削减血量。','👑']],
   ups:[{k:'view',ic:'🔭',name:'视野',desc:'更高倍率',max:2,cost:l=>28+l*30},

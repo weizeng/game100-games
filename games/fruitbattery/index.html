@@ -2410,47 +2410,64 @@ const ELECS=[{n:'铜锌',m:1,ic:'CuZn'},{n:'铜铁',m:.85,ic:'CuFe'},{n:'铝锌'
 const cv=$('cv'),ctx=cv.getContext('2d');if(FX)FX.hidpi(cv,ctx,W,H);else{cv.width=W;cv.height=H;}
 const LV=[
  {need:1.5,maxN:3,device:'LED',r:0},{need:1.8,maxN:3,device:'LED',r:0},{need:2.2,maxN:4,device:'小风扇',r:0},{need:2.5,maxN:4,device:'小风扇',r:.1},
- {boss:{name:'内阻怪',need:2.8,maxN:5,device:'LED',r:.35}},
+ {boss:{name:'负载挑战',need:2.8,maxN:5,device:'LED',r:.35}},
  {need:2.8,maxN:4,device:'音乐盒',r:.1},{need:3.0,maxN:5,device:'音乐盒',r:.15},{need:3.2,maxN:5,device:'小风扇',r:.15},{need:3.5,maxN:5,device:'LED',r:.2},
- {boss:{name:'漏电魔',need:3.6,maxN:6,device:'音乐盒',r:.45}},
- {need:3.6,maxN:5,device:'小风扇',r:.2},{need:3.8,maxN:6,device:'音乐盒',r:.25},{need:4.0,maxN:6,device:'LED',r:.25},{need:4.2,maxN:6,device:'音乐盒',r:.3},
- {boss:{name:'超级内阻王',need:4.5,maxN:7,device:'音乐盒',r:.55}}
+ {boss:{name:'重负载',need:3.3,maxN:6,device:'音乐盒',r:.38}},
+ {need:3.6,maxN:5,device:'小风扇',r:.2},{need:3.8,maxN:6,device:'音乐盒',r:.25},{need:4.0,maxN:6,device:'LED',r:.25},{need:3.85,maxN:6,device:'音乐盒',r:.3},
+ {boss:{name:'终极负载',need:3.85,maxN:7,device:'音乐盒',r:.4}}
 ];
 let L,fruit,elec,n,need,score,ended,lives,boss,tries,volt;
 function start(i){L=LV[i];const b=L.boss||L;need=b.need;fruit=0;elec=0;n=1;score=0;ended=false;tries=5+Kit.up('tries');lives=3+Kit.up('life');
   boss=L.boss?{name:L.boss.name}:null;buildUI();calc();hud();draw();}
 function buildUI(){const fr=$('fruitRow'),el=$('elecRow');fr.innerHTML='';el.innerHTML='';
-  FRUITS.forEach((f,i)=>{const b=document.createElement('button');b.className='btn ghost';b.textContent=f.ic;b.onclick=()=>{if(ended||Kit.state!=='play')return;fruit=i;Kit.sfx('tap');calc();hud();draw();};fr.appendChild(b);});
-  ELECS.forEach((e,i)=>{const b=document.createElement('button');b.className='btn ghost';b.textContent=e.ic;b.onclick=()=>{if(ended||Kit.state!=='play')return;elec=i;Kit.sfx('tap');calc();hud();draw();};el.appendChild(b);});}
+  FRUITS.forEach((f,i)=>{const b=document.createElement('button');b.className='btn ghost';b.textContent=f.ic;b.setAttribute('aria-label',f.n);b.onclick=()=>{if(ended||Kit.state!=='play')return;fruit=i;Kit.sfx('tap');calc();hud();draw();};fr.appendChild(b);});
+  ELECS.forEach((e,i)=>{const b=document.createElement('button');b.className='btn ghost';b.textContent=e.ic;b.setAttribute('aria-label',e.n+'电极');b.onclick=()=>{if(ended||Kit.state!=='play')return;elec=i;Kit.sfx('tap');calc();hud();draw();};el.appendChild(b);});}
 $('addBtn').onclick=()=>{if(ended||Kit.state!=='play')return;const max=(L.boss||L).maxN;if(n<max){n++;Kit.sfx('tap');calc();hud();draw();}};
 $('rmBtn').onclick=()=>{if(ended||Kit.state!=='play')return;if(n>1){n--;Kit.sfx('tap');calc();hud();draw();}};
 $('lightBtn').onclick=()=>{if(ended||Kit.state!=='play')return;(Kit.practice?tries:tries--);calc();
-  const tol=.15+Kit.up('tol')*.1;const r=(L.boss||L).r||0;const eff=volt*(1-r);
-  if(eff>=need-tol){score=Math.floor(eff*100);const perfect=Math.abs(eff-need)<.25+Kit.up('tol')*.1;if(perfect)score+=50;
+  const eff=loadedVoltage();
+  if(canPower()){score=Math.floor(eff*100);const perfect=Math.abs(eff-need)<.25+Kit.up('tol')*.1;if(perfect)score+=50;
     Kit.sfx('good');return endLv(true);}
-  Kit.sfx('bad');Kit.toast(eff<need?'电压不足 '+eff.toFixed(2)+'V':'内阻损耗太大');
+  Kit.sfx('bad');Kit.toast('负载端电压不足 '+eff.toFixed(2)+' V');
   if(tries<=0)return endLv(false,'尝试用尽');hud();draw();};
 function calc(){volt=FRUITS[fruit].v*ELECS[elec].m*n*(1+Kit.up('prec')*.05);}
-function hud(){const r=(L.boss||L).r||0;const eff=volt*(1-r);
+function loadedVoltage(){return volt*(1-(L.boss||L).r);}
+function minimumVoltage(){return need-.15-Kit.up('tol')*.1;}
+function canPower(){return loadedVoltage()>=minimumVoltage()-1e-9;}
+function hud(){const eff=loadedVoltage();
   $('lvT').textContent=Kit.lv+1;$('lifeT').textContent=lives;$('hitT').textContent=eff.toFixed(2);$('score').textContent=score;
-  $('goalLbl').textContent=boss?'👑 '+boss.name:'需 ≥'+need+'V';$('progI').style.width=Math.min(100,eff/need*100)+'%';
+  $('goalLbl').textContent='最低 '+minimumVoltage().toFixed(2)+' V';$('progI').style.width=Math.min(100,eff/minimumVoltage()*100)+'%';
   $('infoT').textContent='试'+tries+' · '+(L.boss||L).device;}
 function endLv(won,why){if(ended)return;ended=true;
-  if(won){const st=tries>=3?3:tries>=1?2:1;Kit.afterRound(()=>Kit.win(st,score,boss?'击败 '+boss.name:volt.toFixed(2)+'V'),300);}
+  if(won){const st=tries>=3?3:tries>=1?2:1;Kit.afterRound(()=>Kit.win(st,score,boss?'完成 '+boss.name:loadedVoltage().toFixed(2)+' V'),300);}
   else Kit.afterRound(()=>Kit.lose(why,score),250);}
 /* ART DOM-1 */var fbBg=null,fbBgKey='';
 function ensureFbBg(){var k=W+'x'+H;if(fbBg&&fbBgKey===k)return fbBg;fbBgKey=k;var c=document.createElement('canvas');c.width=W;c.height=H;var g=c.getContext('2d');if(FX)FX.stage(g,W,H,'#33691e','#1b3a0a');else{g.fillStyle='#1b3a0a';g.fillRect(0,0,W,H);}fbBg=c;return fbBg;}
 function draw(){
   /* ART DOM-1 */ctx.drawImage(ensureFbBg(),0,0);
-  const r=(L.boss||L).r||0;const eff=volt*(1-r);
-  for(let i=0;i<n;i++){const x=40+i*44;if(FX)FX.orb(ctx,x,H/2,(18)|0,'#ffee58');else{ctx.fillStyle='#ffee58';ctx.beginPath();ctx.arc(x,H/2,18,0,7);ctx.fill();}
-    ctx.fillStyle='#333';ctx.font='10px sans-serif';ctx.textAlign='center';ctx.fillText(FRUITS[fruit].ic,x,H/2+4);
-    if(i<n-1){ctx.strokeStyle='#90caf9';ctx.beginPath();ctx.moveTo(x+20,H/2);ctx.lineTo(x+24,H/2);ctx.stroke();}}
-  const lit=eff>=need-.15;if(FX){FX.glow(ctx,lit?'#ffd54f':'#555',lit?12:0);FX.orb(ctx,W-60,H/2,24,lit?'#ffeb3b':'#616161');FX.noGlow(ctx);}
-  else{ctx.fillStyle=lit?'#ffeb3b':'#616161';ctx.beginPath();ctx.arc(W-60,H/2,24,0,7);ctx.fill();}
-  ctx.fillStyle='#fff';ctx.font='13px sans-serif';ctx.textAlign='center';
-  ctx.fillText(ELECS[elec].n+' ×'+n+' = '+volt.toFixed(2)+'V'+(r?' →'+eff.toFixed(2)+'V':''),W/2,H-20);
-  ctx.fillText((L.boss||L).device,W-60,H/2+40);
+  const rule=L.boss||L,eff=loadedVoltage(),ready=canPower();
+  const y=H*.39,xStart=25,xEnd=335,deviceY=H*.71;
+  ctx.strokeStyle=ready?'#fde68a':'#9fbba0';ctx.lineWidth=3;
+  ctx.beginPath();ctx.moveTo(xStart,y);ctx.lineTo(xEnd,y);ctx.lineTo(xEnd,deviceY);
+  ctx.lineTo(xStart,deviceY);ctx.closePath();ctx.stroke();
+  for(let i=0;i<n;i++){
+    const x=W/2+(i-(n-1)/2)*42;
+    if(FX)FX.orb(ctx,x,y,17,'#d4db56');
+    else{ctx.fillStyle='#d4db56';ctx.beginPath();ctx.arc(x,y,17,0,7);ctx.fill();}
+    ctx.fillStyle='#f7ba75';ctx.fillRect(x-12,y-11,3,13);
+    ctx.fillStyle='#d4e4ec';ctx.fillRect(x+9,y-11,3,13);
+    ctx.font='19px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(FRUITS[fruit].ic,x,y+1);
+  }
+  const x=W/2;
+  ctx.fillStyle=ready?'#fde68a':'#cbd5e1';
+  if(FX)FX.tile(ctx,x-24,deviceY-19,48,38,'#244639',9);
+  else{ctx.fillStyle='#244639';ctx.fillRect(x-24,deviceY-19,48,38);}
+  ctx.fillStyle=ready?'#fde68a':'#cbd5e1';ctx.font='21px sans-serif';
+  ctx.fillText(rule.device==='LED'?'💡':rule.device==='小风扇'?'✣':'♫',x,deviceY);
+  ctx.font='13px sans-serif';ctx.fillStyle='#fff';
+  ctx.fillText(FRUITS[fruit].n+' · '+ELECS[elec].n+' · '+n+'/'+rule.maxN+' 节 · '+rule.device,W/2,19);
+  ctx.fillText('空载 '+volt.toFixed(2)+' V → 负载端 '+eff.toFixed(2)+' V',W/2,H-15);
 }
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}
 addEventListener('resize',layout);layout();
@@ -2459,7 +2476,7 @@ Kit.init({id:'fruitbattery',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name
   tut:[['选材','点水果与电极组合。','🍋'],
        ['串联','＋增加串联个数抬电压。','➕'],
        ['点亮','电压达标再点亮用电器。','💡'],
-       ['Boss','内阻损耗电压，升级精密容差。','👑']],
+       ['负载模型','关卡用固定折损比例模拟负载端电压。真实电池的端电压还会随负载电流和内阻变化。','🔌']],
   ups:[{k:'prec',ic:'🔬',name:'精密',desc:'电压微升',max:2,cost:l=>28+l*30},
        {k:'tol',ic:'📏',name:'容差',desc:'判定更宽',max:2,cost:l=>26+l*28},
        {k:'tries',ic:'🔄',name:'多试',desc:'+1 尝试',max:2,cost:l=>30+l*32,stars:5}]});
@@ -2467,10 +2484,10 @@ window.__T.state=()=>({volt,need,n,fruit,elec,ended,tries});
 window.__T.fast=k=>{};
 window.__T.cheatWin=()=>{endLv(true);};
 window.__T.solve=()=>{if(ended||Kit.state!=='play')return;
-  // pick best: lemon+CuZn max series
-  fruit=0;elec=0;n=(L.boss||L).maxN;calc();const r=(L.boss||L).r||0;
-  if(volt*(1-r)>=need-.15-Kit.up('tol')*.1){score=Math.floor(volt*100);endLv(true);}
-  else{n=(L.boss||L).maxN;calc();score=Math.floor(volt*100);endLv(volt*(1-r)>=need*.8);}};
+  fruit=0;elec=0;n=(L.boss||L).maxN;
+  $('lightBtn').click();
+};
+
 </script>
 </body>
 </html>

@@ -2411,39 +2411,36 @@ const LV=[
  {boss:{hp:6,name:'豌豆魔王',time:55}}
 ];
 let L,q,ok,lives,score,ended,raf=0,last=0,fast=1,boss,timeL,hintL,sparks,flipDom;
-function gametes(gt){ // "Aa" -> ['A','a']
-  if(gt.length===2)return [gt[0],gt[1]];return [gt[0],gt[0]];}
-function cross(p1,p2){const g1=gametes(p1),g2=gametes(p2);const grid=[];
-  for(const a of g1)for(const b of g2){const s=[a,b].sort((x,y)=>x.toLowerCase()===y.toLowerCase()? (x===x.toUpperCase()?-1:1) : x.toLowerCase().localeCompare(y.toLowerCase()));
-    // prefer uppercase first if same letter
-    const A=a.toUpperCase()===b.toUpperCase()?(a===a.toUpperCase()?a:b):null;
-    let cell;if(a.toUpperCase()===b.toUpperCase())cell=(a===a.toUpperCase()?a:b)+(b===b.toLowerCase()?b:a===a.toLowerCase()?a:b);
-    else{const u=[a,b].find(c=>c===c.toUpperCase());const l=[a,b].find(c=>c===c.toLowerCase());cell=(u||a)+(l||b);}
-    grid.push(cell);}
-  return grid;}
-function phenotypeRatio(grid,dom){ // count dominant phenotype vs recessive (dom letter upper)
-  let D=0,R=0;for(const g of grid){if(g.indexOf(dom)>=0)D++;else R++;}return [D,R];}
-function mkQ(){const [D,r]=PAIRS[Math.floor(Math.random()*PAIRS.length)];
-  const types=[D+D,D+r,r+r];const p1=types[Math.floor(Math.random()*3)];const p2=types[Math.floor(Math.random()*3)];
-  let grid=cross(p1,p2);
-  if(flipDom){ // boss: treat recessive as dominant visually
-    grid=grid.map(g=>g.split('').reverse().join(''));}
-  // genotype counts
-  const counts={};for(const g of grid)counts[g]=(counts[g]||0)+1;
-  const total=grid.length;const entries=Object.entries(counts).sort((a,b)=>b[1]-a[1]);
-  // ask either geno ratio or pheno
-  const askPheno=Math.random()<.45;let correct,prompt;
-  if(askPheno){const [d,rr]=phenotypeRatio(grid,D);correct=`显${d}:隐${rr}`;prompt=`亲本 ${p1} × ${p2}，显隐性表型比？`;}
-  else{correct=entries.map(([k,v])=>`${k}:${v}`).join(' ');prompt=`亲本 ${p1} × ${p2}，基因型计数？`;}
-  // distractors
-  const opts=new Set([correct]); let guard=0;
-  while(opts.size<Math.min(4,2+(L.dist||2)) && guard++<40){
-    if(askPheno){const a=Math.floor(Math.random()*5),b=Math.max(0,4-a);opts.add(`显${a}:隐${b}`);}
-    else{const fake=entries.map(([k,v])=>`${k}:${Math.max(0,v+Math.floor(Math.random()*3)-1)}`).join(' ');opts.add(fake);}
+function gametes(gt){return gt.split('');}
+function cross(p1,p2){
+  return gametes(p1).flatMap(a=>gametes(p2).map(b=>a<=b?a+b:b+a));
+}
+function phenotypeRatio(grid,dominant){
+  const count=grid.filter(genotype=>genotype.includes(dominant)).length;
+  return [count,grid.length-count];
+}
+function mkQ(){
+  const [D,r]=PAIRS[Math.floor(Math.random()*PAIRS.length)];
+  const types=[D+D,D+r,r+r];
+  const p1=types[Math.floor(Math.random()*3)],p2=types[Math.floor(Math.random()*3)];
+  const grid=cross(p1,p2),dominant=flipDom?r:D;
+  const askPheno=Math.random()<.45;
+  const formatCounts=counts=>types.map((type,i)=>type+':'+counts[i]).join(' ');
+  const formatTraits=([d,recessive])=>'显'+d+':隐'+recessive;
+  const count=types.map(type=>grid.filter(genotype=>genotype===type).length);
+  const correct=askPheno?formatTraits(phenotypeRatio(grid,dominant)):formatCounts(count);
+  const prompt='亲本 '+p1+' × '+p2+(askPheno?'，显隐性表型比？':'，基因型计数？');
+  const possible=[];
+  for(let a=0;a<=4;a++){
+    if(askPheno){possible.push(formatTraits([a,4-a]));continue;}
+    for(let b=0;b<=4-a;b++)possible.push(formatCounts([a,b,4-a-b]));
   }
-  while(opts.size<2){opts.add('显2:隐2');opts.add('AA:1 Aa:2 aa:1');}
-  const list=[...opts];for(let i=list.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[list[i],list[j]]=[list[j],list[i]];}
-  return {p1,p2,D,r,grid,prompt,correct,opts:list,askPheno};}
+  const list=possible.filter(option=>option!==correct);
+  const opts=[];
+  for(let i=0;i<3;i++)opts.push(list.splice(Math.floor(Math.random()*list.length),1)[0]);
+  opts.splice(Math.floor(Math.random()*4),0,correct);
+  return {p1,p2,dominant,grid,prompt,correct,opts};
+}
 function renderOpts(){const box=$('opts');box.innerHTML='';
   q.opts.forEach(o=>{const b=document.createElement('button');b.textContent=o;b.addEventListener('click',()=>answer(o));box.appendChild(b);});}
 function start(i){L=LV[i];score=0;ended=false;lives=3+Kit.up('life');ok=0;sparks=[];hintL=Kit.up('hint');
@@ -2474,7 +2471,7 @@ function draw(){
   /* ART DOM-1 */ctx.drawImage(ensurePuBg(),0,0);
   if(!q)return;
   ctx.fillStyle='#fff';ctx.font='15px sans-serif';ctx.textAlign='center';ctx.fillText(q.prompt,W/2,28);
-  if(flipDom){ctx.fillStyle='#ff8a80';ctx.font='12px sans-serif';ctx.fillText('⚠ 突变：显隐性可能反转！',W/2,48);}
+  ctx.fillStyle='#ffe4b5';ctx.font='12px sans-serif';ctx.fillText('本题 '+q.dominant+' 为显性 · 字母区分等位基因',W/2,48);
   // draw punnett 2x2
   const g1=gametes(q.p1),g2=gametes(q.p2);const s=70,ox=W/2-s,oy=90;
   ctx.strokeStyle='#fff';ctx.lineWidth=2;
@@ -2494,7 +2491,7 @@ Kit.init({id:'punnett',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,star
   tut:[['棋盘','2×2 Punnett：行列是亲本配子，格子是子代。','🌱'],
        ['基因型','如 Aa×Aa → AA:Aa:aa = 1:2:1。','🧬'],
        ['表型','有显性基因即显性表型，显:隐 常为 3:1。','📊'],
-       ['突变','Boss 会翻转显隐性判断，仔细看题。可升级提示/加时/双倍币。','👑']],
+       ['突变','每题标明哪个等位基因为显性。一份显性等位基因就表现显性性状，显隐性规则不会改变棋盘中的基因型。','👑']],
   ups:[{k:'hint',ic:'💡',name:'提示',desc:'开局提示次数',max:2,cost:l=>30+l*35},
        {k:'time',ic:'⏱',name:'加时',desc:'+8 秒',max:2,cost:l=>25+l*30},
        {k:'coin',ic:'💰',name:'双倍币',desc:'得分×2',max:1,cost:()=>60,stars:6},{k:'life',ic:'❤️',name:'额外命',desc:'+1',max:2,cost:l=>30+l*30}]});

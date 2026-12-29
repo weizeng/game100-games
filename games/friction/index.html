@@ -2244,8 +2244,8 @@ body:not(.practice) #swapTask,.practice .stat span:has(:is(#timeT,#lifeT,#shotT,
   <div class="subbar"><span id="goalLbl">目标</span><div class="prog"><i id="progI"></i></div><span id="infoT"></span></div>
   <div class="stagebox" id="box"><canvas id="cv"></canvas></div>
   <div class="mats" id="matBtns"></div>
-<div class="sliders"><label>预测滑行距离 <b id="predT">120</b>px</label><input type="range" id="pred" min="20" max="320" value="120" step="5"></div>
-<div class="row2"><button class="btn" id="btnPred">提交预测</button><button class="btn ghost" id="btnRun">放下滑块</button></div>
+<div class="sliders"><label>预测滑行距离 <b id="predT">120</b> cm</label><input type="range" id="pred" min="0" max="320" value="120" step="1"></div>
+<div class="row2"><button class="btn" id="btnPred">提交预测</button><button class="btn ghost" id="btnRun">释放滑块</button></div>
   <div class="aids" id="aids"></div>
   <div class="hint" id="hint"></div>
 </div>
@@ -2413,16 +2413,27 @@ const LV=[
  {mat:4,v:12,tol:15,time:36},{mat:3,v:13,tol:14,time:34},{mat:2,v:14,tol:13,time:32},{mat:4,v:14,tol:12,time:30},
  {boss:{name:'终末摩擦魔',mat:4,v:15,tol:10,time:28,hide:1,dual:1}}
 ];
-let L,lives,score,ended,raf=0,last=0,fast=1,boss,timeLeft,sparks,mat,v0,trueDist,pred,phase,running,x,vx,ok,need,ang;
-function start(i){L=LV[i];score=0;ended=false;lives=3+Kit.up('life');sparks=[];ok=0;need=2+(i>7?1:0);phase='pred';running=false;x=40;vx=0;
-  const b=L.boss||L;boss=L.boss?{name:L.boss.name}:null;mat=MATS[b.mat];v0=b.v;ang=12+(i%3)*3;
+let L,lives,score,ended,raf=0,last=0,fast=1,boss,timeLeft,sparks,mat,v0,trueDist,pred,phase,running,x,ok,need,runTime,motion,lastDist;
+function start(i){L=LV[i];score=0;ended=false;lives=3+Kit.up('life');sparks=[];ok=0;need=2+(i>7?1:0);phase='pred';running=false;x=0;lastDist=null;
+  const b=L.boss||L;boss=L.boss?{name:L.boss.name}:null;mat=MATS[b.mat];v0=b.v/10;
   timeLeft=b.time+Kit.up('time')*8;recalc();pred=+$('pred').value;$('predT').textContent=pred;buildMats();hud();
   last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);Kit.sfx('tap');}
-function recalc(){ // distance along plane then flat: v^2/(2*mu*g) rough pixel model
-  const mu=mat.mu*(1-Kit.up('prec')*0.05);const g=9.8;const a=g*(Math.sin(ang*Math.PI/180)-mu*Math.cos(ang*Math.PI/180));
-  // simplify: sliding distance ~ v0^2 / (2*mu*k)
-  trueDist=Math.max(30,Math.min(300, Math.round(v0*v0/(0.12+mu*1.8)*10) ));
-  if(L.boss&&L.boss.dual)trueDist=Math.round(trueDist*0.75+40);
+const G=9.8,SEAM=.24,SECOND_MU=.65,SCALE=.91;
+function recalc(){
+  const a=G*mat.mu;
+  const stop=v0*v0/(2*a);
+  const hasSecond=(L.boss||L).dual&&stop>SEAM;
+  const firstTime=hasSecond?(v0-Math.sqrt(v0*v0-2*a*SEAM))/a:v0/a;
+  const secondSpeed=hasSecond?v0-a*firstTime:0;
+  const distance=hasSecond?SEAM+secondSpeed*secondSpeed/(2*G*SECOND_MU):stop;
+  motion={a,firstTime,secondSpeed,distance,duration:firstTime+secondSpeed/(G*SECOND_MU)};
+  trueDist=Math.round(distance*100);
+}
+function positionAt(t){
+  if(t>=motion.duration)return motion.distance;
+  if(t<=motion.firstTime)return v0*t-motion.a*t*t/2;
+  const after=t-motion.firstTime;
+  return SEAM+motion.secondSpeed*after-G*SECOND_MU*after*after/2;
 }
 function buildMats(){const el=$('matBtns');el.innerHTML='';
   MATS.forEach((m)=>{const btn=document.createElement('button');btn.textContent=(L.boss&&L.boss.hide&&!Kit.up('hint')&&m.id===mat.id)?'❓ 未知':(m.n);
@@ -2430,30 +2441,57 @@ function buildMats(){const el=$('matBtns');el.innerHTML='';
     btn.onclick=()=>{if(phase!=='pred'||ended)return;mat=m;recalc();[...el.children].forEach(c=>c.classList.remove('on'));btn.classList.add('on');Kit.sfx('tap');hud();};
     el.appendChild(btn);});}
 $('pred').oninput=()=>{pred=+$('pred').value;$('predT').textContent=pred;};
-$('btnPred').onclick=()=>{if(Kit.state!=='play'||ended||phase!=='pred')return;pred=+$('pred').value;const tol=(L.boss||L).tol*(1-Kit.up('prec')*0.08);
-  const err=Math.abs(pred-trueDist);if(err<=tol){score+=35;Kit.sfx('good');Kit.toast('预测接近！误差 '+err+'px');phase='run';}
+$('btnPred').onclick=()=>{if(Kit.state!=='play'||ended||phase!=='pred')return;pred=+$('pred').value;const tol=(L.boss||L).tol*(1+Kit.up('prec')*0.08);
+  const err=Math.abs(pred-trueDist);if(err<=tol){score+=35;Kit.sfx('good');Kit.toast('预测接近！误差 '+err+' cm');phase='run';}
   else{(Kit.practice?lives:lives--);Kit.sfx('bad');Kit.toast('偏差 '+err+'（容差±'+tol.toFixed(0)+'）');if(lives<=0)return endLv(false,'预测失败');}hud();};
-$('btnRun').onclick=()=>{if(Kit.state!=='play'||ended)return;if(phase==='pred'){Kit.toast('先提交预测');return;}running=true;x=40;vx=v0*8;Kit.sfx('tap');};
-function upd(dt){if(ended)return;timeLeft-=(Kit.practice?0:dt);if(timeLeft<=0){timeLeft=0;return endLv(false,'时间到');}
-  if(running){const mu=mat.mu;vx-=mu*80*dt;x+=vx*dt;if(vx<=0||x>40+trueDist+5){running=false;vx=0;x=40+trueDist;ok++;score+=20;Kit.sfx('good');
-    if(ok>=need)return endLv(true);phase='pred';Kit.toast('验证 '+ok+'/'+need);v0+=0.5;recalc();}}
-  hud();}
+$('btnRun').onclick=()=>{
+  if(Kit.state!=='play'||ended||running)return;
+  if(phase==='pred'){Kit.toast('先提交预测');return;}
+  running=true;x=0;runTime=0;Kit.sfx('tap');
+};
+function upd(dt){
+  if(ended)return;
+  timeLeft-=(Kit.practice?0:dt);
+  if(timeLeft<=0){timeLeft=0;return endLv(false,'时间到');}
+  if(running){
+    runTime+=dt;x=positionAt(runTime)*100;
+    if(runTime>=motion.duration){
+      running=false;lastDist=x;ok++;score+=20;Kit.sfx('good');
+      if(ok>=need)return endLv(true);
+      phase='pred';Kit.toast('实测 '+lastDist.toFixed(1)+' cm · 验证 '+ok+'/'+need);
+      v0+=.05;recalc();
+    }
+  }
+  hud();
+}
 function hud(){$('iconT').innerHTML='🧱<b id="lvT">'+(Kit.lv+1)+'</b>';$('lifeT').textContent=lives;$('hitT').textContent=ok+'/'+need;
   $('hitLbl').innerHTML='验 <b id="hitT">'+ok+'/'+need+'</b>';$('score').textContent=score;
   $('goalLbl').textContent=boss?'👑 '+boss.name:mat.n+'面 μ≈'+mat.mu;$('progI').style.width=(ok/need*100)+'%';
-  $('infoT').textContent=(Kit.practice?'自由练习':'⏱'+Math.ceil(timeLeft));$('hint').textContent='选表面并预测滑块滑行距离';}
+  $('infoT').textContent=(Kit.practice?'自由练习':'⏱'+Math.ceil(timeLeft));$('hint').textContent='水平滑道 · 预测滑块从初速度减到静止的距离';}
 function endLv(won,why){if(ended)return;ended=true;
   if(won){const st=lives>=3?3:lives>=2?2:1;Kit.afterRound(()=>Kit.win(st,score,boss?'击败 '+boss.name:'摩擦验证通过'),280);}
   else Kit.afterRound(()=>Kit.lose(why||'失败',score),250);}
 function frame(t){const dt=Math.min(.033,(t-last)/1000)*fast;last=t;if(Kit.state==='play'&&!ended)upd(dt);draw();raf=requestAnimationFrame(frame);}
 function draw(){
   if(FX)FX.stage(ctx,W,H,'#a1887f','#6d4c41');else{ctx.fillStyle='#6d4c41';ctx.fillRect(0,0,W,H);}
-  // ramp + flat
-  ctx.fillStyle=mat.col;ctx.beginPath();ctx.moveTo(20,H-40);ctx.lineTo(100,H-40-Math.tan(ang*Math.PI/180)*80);ctx.lineTo(W-20,H-40-Math.tan(ang*Math.PI/180)*80);ctx.lineTo(W-20,H-30);ctx.lineTo(20,H-30);ctx.fill();
-  const y=H-55-Math.tan(ang*Math.PI/180)*40;
-  if(FX)FX.tile(ctx,x-16,y-14,32,20,'#ffe0b2',6);else{ctx.fillStyle='#ffe0b2';ctx.fillRect(x-16,y-14,32,20);}
-  ctx.fillStyle='#fff';ctx.font='13px sans-serif';ctx.textAlign='center';
-  ctx.fillText((L.boss&&L.boss.hide&&!Kit.up('hint')?'真值隐藏':'真值约 '+trueDist+'px')+' · 倾角'+ang+'°',W/2,28);
+  const left=32,y=H-85,seam=SEAM*100*SCALE,dual=(L.boss||L).dual;
+  const hidden=(L.boss||L).hide&&!Kit.up('hint');
+  ctx.fillStyle=hidden?'#927b9c':mat.col;ctx.fillRect(left,y,dual?seam:292,20);
+  if(dual){ctx.fillStyle='#ffd0a1';ctx.fillRect(left+seam,y,292-seam,20);}
+  ctx.strokeStyle='#e3caa9';ctx.fillStyle='#fff';ctx.font='11px sans-serif';ctx.textAlign='center';
+  for(let d=0;d<=300;d+=50){
+    const px=left+d*SCALE;
+    ctx.beginPath();ctx.moveTo(px,y+22);ctx.lineTo(px,y+29);ctx.stroke();
+    ctx.fillText(d===300?'300 cm':d,px,y+44);
+  }
+  const bx=left+x*SCALE;
+  if(FX)FX.tile(ctx,bx-14,y-19,28,19,'#ffe0b2',5);
+  else{ctx.fillStyle='#ffe0b2';ctx.fillRect(bx-14,y-19,28,19);}
+  ctx.fillStyle='#fff';ctx.font='14px sans-serif';
+  ctx.fillText('初速度 '+v0.toFixed(2)+' m/s'+(dual?' · 后段 μ 0.65':''),W/2,35);
+  ctx.font='13px sans-serif';
+  const reading=running?'已滑 '+x.toFixed(1)+' cm':lastDist!==null?'上次实测 '+lastDist.toFixed(1)+' cm':'沿水平面滑动';
+  ctx.fillText(Kit.up('hint')?'预测参考 '+trueDist+' cm · '+reading:reading,W/2,62);
   if(FX)FX.drawBurst(ctx,sparks);
 }
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}
@@ -2464,8 +2502,8 @@ Kit.init({id:'friction',levels:15,boss:[5,10,15],bossName:i=>LV[i].boss.name,sta
   note:()=>'选择表面，预测滑块滑行距离再验证',
   tut:[['选面','不同表面摩擦系数不同。','🧊'],
        ['预测','拖动滑条估滑行距离。','📏'],
-       ['验证','放下滑块看实际距离。','▶️'],
-       ['Boss','隐藏表面/双段摩擦。','👑']],
+       ['验证','释放滑块，观察摩擦怎样让它减速并停下。','▶️'],
+       ['Boss','双段滑道先经过选定表面，再进入摩擦系数为 0.65 的后段。','👑']],
   ups:[{k:'hint',ic:'💡',name:'提示',desc:'显示真值/揭面',max:2,cost:l=>26+l*28},
        {k:'prec',ic:'🎯',name:'精密',desc:'放宽容差',max:2,cost:l=>28+l*30},
        {k:'time',ic:'⏱',name:'加时',desc:'+8 秒',max:2,cost:l=>30+l*32,stars:5}]});

@@ -2245,7 +2245,11 @@ body:not(.practice) #swapTask,.practice .stat span:has(:is(#timeT,#lifeT,#shotT,
   <div class="stagebox" id="box"><canvas id="cv"></canvas></div>
   <div class="sliders">
   <label>频率 f <b id="fT">2</b> Hz</label>
-  <input type="range" id="freq" min="1" max="10" step="0.1" value="2">
+  <div style="display:flex;align-items:center;gap:6px">
+    <button class="btn ghost" id="freqDown" aria-label="频率降低 0.01 赫兹" style="min-width:44px;min-height:44px;padding:0">−</button>
+    <input type="range" id="freq" aria-label="频率" min="1" max="10" step="0.01" value="2" style="flex:1;min-width:0">
+    <button class="btn ghost" id="freqUp" aria-label="频率增加 0.01 赫兹" style="min-width:44px;min-height:44px;padding:0">＋</button>
+  </div>
   <label>振幅 A <b id="aT">20</b></label>
   <input type="range" id="amp" min="5" max="40" value="20">
 </div>
@@ -2408,7 +2412,7 @@ const Kit=(function(){
 
 const W=360,H=300;
 const cv=$('cv'),ctx=cv.getContext('2d');if(FX)FX.hidpi(cv,ctx,W,H);else{cv.width=W;cv.height=H;}
-const V=20; // cm/s wave speed
+const V=20,PIXELS_PER_CM=12;
 const LV=[
  {need:2,tol:0.6,targets:[10,8]},{need:2,tol:0.55,targets:[12,6]},{need:3,tol:0.5,targets:[10,5,8]},{need:3,tol:0.45,targets:[4,16,7]},
  {boss:{name:'变频潮',need:3,tol:0.4,targets:[5,9,15],drift:1}},
@@ -2417,37 +2421,62 @@ const LV=[
  {need:4,tol:0.32,targets:[4,7,13,9]},{need:5,tol:0.3,targets:[3,5,8,12,16]},{need:5,tol:0.28,targets:[4,6,9,11,14]},{need:5,tol:0.25,targets:[3,7,10,13,17]},
  {boss:{name:'终末波魔',need:5,tol:0.22,targets:[2.5,5,8,12,18],drift:1,long:1}}
 ];
-let L,lives,score,ended,raf=0,last=0,fast=1,boss,ok,need,target,phase,t,mode,sparks,f=2,A=20,lam=10;
-function start(i){L=LV[i];score=0;ended=false;ok=0;sparks=[];lives=3+Kit.up('life');phase='set';t=0;mode=(L.boss&&L.boss.long)?'long':'trans';
+let L,lives,score,ended,raf=0,last=0,fast=1,boss,ok,need,target,phase,t,mode,sparks,roundTimer,f=2,A=20,lam=10;
+function start(i){clearTimeout(roundTimer);L=LV[i];score=0;ended=false;ok=0;sparks=[];lives=3+Kit.up('life');phase='set';t=0;mode=(L.boss&&L.boss.long)?'long':'trans';
   const b=L.boss||L;need=b.need;boss=L.boss?{name:L.boss.name}:null;nextT();sync();
   last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);}
 function nextT(){const b=L.boss||L;target=b.targets[ok%b.targets.length];if(b.drift&&!Kit.up('lock'))target+=(Math.random()-0.5)*1.2;phase='set';Kit.sfx('tap');hud();}
-function sync(){f=+$('freq').value;A=+$('amp').value;lam=V/f;$('fT').textContent=f.toFixed(1);$('aT').textContent=A;hud();}
+function sync(){f=+$('freq').value;A=+$('amp').value;lam=V/f;$('fT').textContent=f.toFixed(2);$('aT').textContent=A;hud();}
 $('freq').oninput=sync;$('amp').oninput=sync;
+function stepFrequency(up){
+  const input=$('freq');
+  if(up)input.stepUp();else input.stepDown();
+  sync();
+}
+$('freqDown').onclick=()=>stepFrequency(false);
+$('freqUp').onclick=()=>stepFrequency(true);
 $('btnMode').onclick=()=>{mode=mode==='trans'?'long':'trans';$('btnMode').textContent=mode==='trans'?'横波':'纵波';Kit.sfx('tap');};
 $('btnFire').onclick=()=>{if(Kit.state!=='play'||ended||phase!=='set')return;sync();phase='fire';t=0;
   const tol=(L.boss||L).tol*(1+Kit.up('prec')*.1);
   if(Math.abs(lam-target)<=tol){ok++;score+=35;Kit.sfx('good');if(FX)FX.burst(sparks,W/2,H/2,'#4dd0e1',10);}
   else{(Kit.practice?lives:lives--);Kit.sfx('bad');if(lives<=0){phase='done';return endLv(false,'波长偏差过大');}}
-  setTimeout(()=>{if(ended)return;phase='set';if(ok>=need)endLv(true);else nextT();},800);};
+  roundTimer=setTimeout(()=>{if(ended)return;phase='set';if(ok>=need)endLv(true);else nextT();},500);};
 function hud(){$('iconT').innerHTML='🌊<b id="lvT">'+(Kit.lv+1)+'</b>';$('lifeT').textContent=lives;$('hitT').textContent=ok+'/'+need;
   $('hitLbl').innerHTML='验 <b id="hitT">'+ok+'/'+need+'</b>';$('score').textContent=score;
-  $('goalLbl').textContent=boss?'👑 '+boss.name:'目标λ='+target.toFixed(1)+'cm';
+  $('goalLbl').textContent=boss?'👑 '+boss.name:'目标λ='+target.toFixed(2)+'cm';
   $('progI').style.width=(ok/need*100)+'%';$('infoT').textContent='λ='+(lam||0).toFixed(2);
   $('hint').textContent='λ=v/f，v=20cm/s · 调频率使波长达标'+(Kit.up('hint')?' · 建议f≈'+(V/target).toFixed(2):'');}
 function endLv(won,why){if(ended)return;ended=true;
   if(won){const st=lives>=3?3:lives>=2?2:1;Kit.afterRound(()=>Kit.win(st,score,boss?'击败 '+boss.name:'波长达标'),280);}
   else Kit.afterRound(()=>Kit.lose(why||'实验失败',score),250);}
-function frame(tt){const dt=Math.min(.033,(tt-last)/1000)*fast;last=tt;t+=dt;draw();raf=requestAnimationFrame(frame);}
+function frame(tt){const dt=Math.min(.033,(tt-last)/1000)*fast;last=tt;if(Kit.state==='play'&&!ended)t+=dt;draw();raf=requestAnimationFrame(frame);}
 function draw(){
   if(FX)FX.stage(ctx,W,H,'#00838f','#004d40');else{ctx.fillStyle='#004d40';ctx.fillRect(0,0,W,H);}
-  ctx.strokeStyle='#4dd0e1';ctx.lineWidth=2;ctx.beginPath();
-  const mid=H/2;
-  if(mode==='trans'){for(let x=0;x<W;x++){const y=mid+Math.sin((x/W*8*Math.PI)-(t*f*4))*A;if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}ctx.stroke();}
-  else{for(let i=0;i<24;i++){const x=20+i*14+Math.sin(t*f*4+i*.5)*A*.15;ctx.fillStyle='#80deea';ctx.beginPath();ctx.arc(x,mid,4,0,7);ctx.fill();}}
-  ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.textAlign='left';ctx.fillText('目标 λ='+target.toFixed(1)+'  当前 '+(lam||0).toFixed(2),12,20);
-  // detector zone
-  ctx.strokeStyle='#ffd54f';ctx.strokeRect(W-70,40,50,H-80);
+  const mid=H/2,cycle=Math.PI*2,spatialPeriod=lam*PIXELS_PER_CM;
+  const phaseAt=x=>cycle*(x/spatialPeriod-f*t);
+  ctx.strokeStyle='#b3e5fc55';ctx.beginPath();ctx.moveTo(0,mid);ctx.lineTo(W,mid);ctx.stroke();
+  ctx.strokeStyle='#67e8f9';ctx.lineWidth=2;ctx.beginPath();
+  if(mode==='trans'){
+    for(let x=0;x<W;x++){
+      const y=mid+A*Math.sin(phaseAt(x));
+      if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+    }
+    ctx.stroke();
+  }else{
+    ctx.fillStyle='#bae6fd';
+    const displacement=Math.min(A*.22,spatialPeriod/cycle*.75);
+    for(let x=5;x<W;x+=6){
+      ctx.beginPath();ctx.arc(x+displacement*Math.sin(phaseAt(x)),mid,2.5,0,cycle);ctx.fill();
+    }
+  }
+  ctx.fillStyle='#fff';ctx.font='13px sans-serif';ctx.textAlign='left';
+  ctx.fillText('目标 '+target.toFixed(2)+' cm · 当前 '+lam.toFixed(2)+' cm',12,24);
+  const rulerX=18,rulerY=H-40;
+  ctx.strokeStyle='#fde68a';ctx.lineWidth=1;ctx.beginPath();
+  ctx.moveTo(rulerX,rulerY-4);ctx.lineTo(rulerX,rulerY+4);
+  ctx.moveTo(rulerX,rulerY);ctx.lineTo(rulerX+spatialPeriod,rulerY);
+  ctx.moveTo(rulerX+spatialPeriod,rulerY-4);ctx.lineTo(rulerX+spatialPeriod,rulerY+4);ctx.stroke();
+  ctx.fillText('一波长 '+lam.toFixed(2)+' cm',rulerX,rulerY+20);
   if(FX)FX.drawBurst(ctx,sparks);
 }
 function layout(){const b=$('box').getBoundingClientRect();const s=Math.min(b.width/W,b.height/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px';}
